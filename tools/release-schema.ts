@@ -75,6 +75,7 @@ export const BTOP_PROGRAM_ID = FAMILY.BTOP
 export const GIT_PROGRAM_ID = "git"
 export const DASH_PROGRAM_ID = "dash"
 export const BASH_PROGRAM_ID = "bash"
+export const FINDUTILS_PROGRAM_IDS = ["find", "xargs"] as const
 export const HOSTCTL_PROGRAM_ID = "hostctl"
 export const INIT_PROGRAM_ID = "init"
 
@@ -133,7 +134,7 @@ export const CANONICAL_PROGRAMS: Readonly<Record<CanonicalFamily, readonly strin
   [FAMILY.DASH]: [DASH_PROGRAM_ID],
   diffutils: ["cmp", "diff"],
   [FAMILY.FASTFETCH]: [FAMILY.FASTFETCH],
-  findutils: ["find", "xargs"],
+  [FAMILY.FINDUTILS]: FINDUTILS_PROGRAM_IDS,
   [FAMILY.GIT_WASI]: [GIT_PROGRAM_ID],
   grep: ["grep"],
   [FAMILY.HOSTCTL]: [HOSTCTL_PROGRAM_ID],
@@ -168,18 +169,13 @@ export const BROWSER_ENGINES = [
 ] as const
 export type BrowserEngine = (typeof BROWSER_ENGINES)[number]
 
-export const BASE_FAMILIES = [
-  FAMILY.COREUTILS,
-  FAMILY.FINDUTILS,
-  FAMILY.GREP,
-  FAMILY.RIPGREP,
-  FAMILY.SED,
-] as const
+export const BASE_FAMILIES = [FAMILY.COREUTILS, FAMILY.GREP, FAMILY.RIPGREP, FAMILY.SED] as const
 export const COPYLEFT_OPT_IN_FAMILIES = [
   FAMILY.BASH,
   FAMILY.BLENDER,
   FAMILY.DASH,
   FAMILY.DIFFUTILS,
+  FAMILY.FINDUTILS,
   FAMILY.GIT_WASI,
 ] as const
 
@@ -196,6 +192,7 @@ export const ORDINARY_CONTINUATION_PROGRAM_IDS: ReadonlySet<string> = new Set([
   DASH_PROGRAM_ID,
   BASH_PROGRAM_ID,
   INIT_PROGRAM_ID,
+  ...FINDUTILS_PROGRAM_IDS,
 ])
 export const THREADED_PROGRAM_IDS: ReadonlySet<string> = new Set([
   BLENDER_PROGRAM_ID,

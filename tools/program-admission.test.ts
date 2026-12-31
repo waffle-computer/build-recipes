@@ -279,7 +279,7 @@ function assertPythonAdmissionCases(
         copyleftOptInFamilies: ["diffutils", "git-wasi"],
         families: [{ family: "python", category: "permissive", expression: "PSF-2.0" }],
       },
-      baseFamilies: ["coreutils", "findutils", "grep", "ripgrep", "sed"],
+      baseFamilies: ["coreutils", "grep", "ripgrep", "sed"],
       families: [
         {
           name: "python",

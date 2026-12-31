@@ -213,9 +213,6 @@ export function cargoGraphsForFamily(family: KnownFamily): readonly CargoGraphIn
   if (family === FAMILY.SED) {
     return [{ manifestRoot: pkgDir("sed"), roots: ["shell-sed"], targets: [wasiTarget] }]
   }
-  if (family === FAMILY.FINDUTILS) {
-    return [{ manifestRoot: REPO_ROOT, roots: ["waffle-findutils-source"], targets: [wasiTarget] }]
-  }
   if (family === FAMILY.RIPGREP) {
     const ripgrepRoot = resolve(pkgDir("ripgrep"), ".sources/ripgrep")
     return [
@@ -351,7 +348,7 @@ function ensureCargoOfflineMetadataReady(family: KnownFamily): void {
     )
     return
   }
-  if (family === FAMILY.COREUTILS || family === FAMILY.FINDUTILS) {
+  if (family === FAMILY.COREUTILS) {
     execFileSync(
       "cargo",
       ["fetch", "--locked", "--manifest-path", resolve(REPO_ROOT, "Cargo.toml")],
@@ -361,8 +358,6 @@ function ensureCargoOfflineMetadataReady(family: KnownFamily): void {
         stdio: "inherit",
       },
     )
-  }
-  if (family === FAMILY.COREUTILS) {
     prepareChecksumSource()
     prepareUtilitiesSource()
     const coreutilsRoot = pkgDir("coreutils")

@@ -17,6 +17,7 @@ import {
   CONTINUATION_FORK,
   DASH_PROGRAM_ID,
   FAMILY,
+  FINDUTILS_PROGRAM_IDS,
   GIT_PROGRAM_ID,
   HOSTCTL_PROGRAM_ID,
   INIT_PROGRAM_ID,
@@ -216,8 +217,13 @@ export const LINKED_ARTIFACTS: readonly LinkedRoute[] = [
     ],
     target: wasiTarget,
   },
-  { id: "findutils-find-rust", packageName: "findutils", commands: ["find"], target: wasiTarget },
-  { id: "findutils-xargs-rust", packageName: "findutils", commands: ["xargs"], target: wasiTarget },
+  {
+    id: "findutils-gnu-c",
+    packageName: FAMILY.FINDUTILS,
+    commands: FINDUTILS_PROGRAM_IDS,
+    target: wasiTarget,
+    forkProfile: FORK_PROFILE.CONTINUATION,
+  },
   { id: "sed-uutils-rust", packageName: "sed", commands: ["sed"], target: wasiTarget },
   { id: "ripgrep-rust", packageName: "ripgrep", commands: ["rg"], target: wasiTarget },
   {

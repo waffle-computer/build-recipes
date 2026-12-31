@@ -16,6 +16,7 @@ import {
   FAMILY_PAYLOAD_REQUIRES,
   LICENSE_POLICY,
   MEDIA_TYPES,
+  ORDINARY_CONTINUATION_PROGRAM_IDS,
   PYTHON_CONTRACT,
   PYTHON_STDLIB_PAYLOAD,
   payloadFilename,
@@ -117,7 +118,7 @@ function makeCopiesArtifacts(filename: string, index: number) {
 function fixturePreparedReceipt(id: string): Record<string, unknown> {
   if (id === "btop") return { profile: "supervised-thread", fork: null }
   if (id === "git") return { profile: "supervised-thread", fork: "continuation" }
-  if (id === "dash" || id === "bash" || id === "init") {
+  if (ORDINARY_CONTINUATION_PROGRAM_IDS.has(id)) {
     return { profile: "ordinary", fork: "continuation" }
   }
   return { revision: 5, interruptRevision: 46 }
@@ -386,14 +387,14 @@ describe("waffle-program-release/6 schema", () => {
       Object.assign(git.prepared, { profile, fork: null })
       expect(() => validateReleaseCatalog(gitCatalog)).toThrow(/continuation fork/)
     }
-    for (const continuationFamily of ["dash", "bash", "init"] as const) {
-      const shellCatalog = makeFullCatalogFixture()
-      const shell = shellCatalog.families.find((family) => family.name === continuationFamily)!
-        .programs[0]!
-      Object.assign(shell.prepared, { profile: "shared", fork: "continuation" })
-      expect(() => validateReleaseCatalog(shellCatalog)).toThrow(/ordinary receipt/)
-      Object.assign(shell.prepared, { profile: "ordinary", fork: null })
-      expect(() => validateReleaseCatalog(shellCatalog)).toThrow(/continuation fork/)
+    for (const id of ["dash", "bash", "init", "find", "xargs"]) {
+      const catalog = makeFullCatalogFixture()
+      const programs = catalog.families.flatMap((family) => family.programs)
+      const { prepared } = programs.find((program) => program.id === id)!
+      Object.assign(prepared, { profile: "shared", fork: "continuation" })
+      expect(() => validateReleaseCatalog(catalog)).toThrow(/ordinary receipt/)
+      Object.assign(prepared, { profile: "ordinary", fork: null })
+      expect(() => validateReleaseCatalog(catalog)).toThrow(/continuation fork/)
     }
     const missingRgThreads = makeFullCatalogFixture()
     const ripgrep1 = missingRgThreads.families.find((family) => family.name === "ripgrep")!
@@ -637,6 +638,7 @@ describe("waffle-program-release/6 schema", () => {
           expression: "BSD-3-Clause AND GPL-2.0-or-later",
         },
         { family: "diffutils", category: LICENSE_POLICY.copyleft, expression: "GPL-3.0-or-later" },
+        { family: "findutils", category: LICENSE_POLICY.copyleft, expression: "GPL-3.0-or-later" },
         { family: "git-wasi", category: LICENSE_POLICY.copyleft, expression: "GPL-2.0-only" },
       ]),
     ).not.toThrow()
@@ -655,8 +657,8 @@ describe("waffle-program-release/6 schema", () => {
 
     expect(COPYLEFT_OPT_IN_FAMILIES).toContain(FAMILY.BLENDER)
 
-    expect(() => validateBaseLicensePolicy([], ["coreutils", "findutils"])).toThrow(
-      /fixed 5-family base set/,
+    expect(() => validateBaseLicensePolicy([], ["coreutils", "sed"])).toThrow(
+      /fixed 4-family base set/,
     )
   })
 

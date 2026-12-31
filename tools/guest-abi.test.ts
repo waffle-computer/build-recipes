@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test"
 import { linkedImports } from "./linked-imports/programs.ts"
-import { CANONICAL_PROGRAMS } from "./release-schema.ts"
+import { CANONICAL_PROGRAMS, FINDUTILS_PROGRAM_IDS } from "./release-schema.ts"
 
 /** Calls of older C libraries. The kernel refuses a program that imports one, or answers only for old programs. */
 const retired = new Set([
@@ -31,9 +31,11 @@ test("release commands omit the retired process imports", () => {
   expect(Array.from(commands)).toEqual([])
 })
 
-test("env replaces its image and xargs starts and waits for a child", () => {
+test("env replaces its image, and find and xargs start and wait for a child", () => {
   expect(linkedImports.get("coreutils-env-rust/env")).toContain("runtime_proc.exec")
-  const xargs = linkedImports.get("findutils-xargs-rust/xargs")
-  expect(xargs).toContain("runtime_proc.spawn")
-  expect(xargs).toContain("runtime_proc.waitid")
+  const calls = ["runtime_proc.fork_reserve", "runtime_proc.exec", "runtime_proc.waitid"]
+  for (const name of FINDUTILS_PROGRAM_IDS) {
+    const imports = linkedImports.get(`findutils-gnu-c/${name}`)
+    expect(imports).toEqual(expect.arrayContaining(calls))
+  }
 })

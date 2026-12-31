@@ -1,6 +1,7 @@
 import { gitThreadCases } from "./threads/git-acceptance.ts"
 import { initHostctlAcceptanceCases } from "./browser/init-hostctl-acceptance.ts"
 import { initShutdownAcceptanceCases } from "./browser/init-shutdown-acceptance.ts"
+import { findutilsAcceptanceCases } from "../packages/findutils/tests/acceptance.ts"
 import { asyncioCase } from "../packages/python/test/asyncio-case.ts"
 import { subprocessCases, type SubprocessMode } from "../packages/python/test/subprocess-case.ts"
 import { assertKnownNetworkGap, KNOWN_NETWORK_GAP } from "./network-fixtures/known-gap.ts"
@@ -207,22 +208,6 @@ async function runCoreutilsAcceptance(session: FamilyAcceptanceSession): Promise
   expectCommandExit(await session.exec(dd), dd.argv, 0)
   const ddOut = decoder.decode(await session.filesystem.readFile("/accept-coreutils/dd.out"))
   assert(ddOut === "threaded-dd-payload\n", `Unexpected dd output: ${JSON.stringify(ddOut)}`)
-}
-
-async function runFindutilsAcceptance(session: FamilyAcceptanceSession): Promise<void> {
-  await session.filesystem.mkdirp("/accept-find/sub")
-  await session.filesystem.writeFile("/accept-find/sub/item.txt", "found\n")
-
-  const find = commandRequest(["find", "sub", "-type", "f", "-print"], "/accept-find")
-  expectExecution(await session.exec(find), 0, "sub/item.txt\n")
-
-  const xargs = stdinCommandRequest(["xargs", "-n1", "find"], "sub\n", "/accept-find")
-  const xargsRes = await session.exec(xargs)
-  expectCommandExit(xargsRes, xargs.argv, 0)
-  assert(
-    decoder.decode(xargsRes.stdout) === "sub\nsub/item.txt\n",
-    `Unexpected xargs+find output: ${JSON.stringify(decoder.decode(xargsRes.stdout))}`,
-  )
 }
 
 async function runRipgrepAcceptance(session: FamilyAcceptanceSession): Promise<void> {
@@ -504,11 +489,6 @@ const BASE_FAMILY_ACCEPTANCE_CASES: readonly FamilyAcceptanceCase[] = [
   },
   { name: "diffutils unified diff and cmp", family: "diffutils", run: runDiffutilsAcceptance },
   {
-    name: "findutils find traversal and xargs spawn",
-    family: "findutils",
-    run: runFindutilsAcceptance,
-  },
-  {
     name: "git-wasi isolated repo init/add/commit/log",
     family: "git-wasi",
     run: runGitWasiAcceptance,
@@ -545,6 +525,7 @@ export const CANONICAL_FAMILY_ACCEPTANCE_CASES: readonly FamilyAcceptanceCase[] 
     initShutdownAcceptanceCases,
     shellAcceptanceCases,
     coreutilsAcceptanceCases,
+    findutilsAcceptanceCases,
     TAIL_FAMILY_ACCEPTANCE_CASES,
   )
 

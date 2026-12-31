@@ -31,7 +31,7 @@ runs:
         node-version: ${{ inputs.node-version }}
 
     - name: Setup Rust toolchain and cache (Rust families)
-      if: inputs.family == 'coreutils' || inputs.family == 'findutils' || inputs.family == 'hostctl' || inputs.family == 'init' || inputs.family == 'ripgrep' || inputs.family == 'sed'
+      if: inputs.family == 'coreutils' || inputs.family == 'hostctl' || inputs.family == 'init' || inputs.family == 'ripgrep' || inputs.family == 'sed'
       uses: ./.github/actions/rust-build-cache
       with:
         cache-key-suffix: family-${{ inputs.family }}
@@ -82,7 +82,7 @@ runs:
       uses: ./.github/actions/python-driver
 
     - name: Compute upstream release archive cache key
-      if: inputs.family == 'bash' || inputs.family == 'blender' || inputs.family == 'btop' || inputs.family == 'coreutils' || inputs.family == 'dash' || inputs.family == 'diffutils' || inputs.family == 'fastfetch' || inputs.family == 'git-wasi' || inputs.family == 'jq' || inputs.family == 'python' || inputs.family == 'tar'
+      if: inputs.family == 'bash' || inputs.family == 'blender' || inputs.family == 'btop' || inputs.family == 'coreutils' || inputs.family == 'dash' || inputs.family == 'diffutils' || inputs.family == 'fastfetch' || inputs.family == 'findutils' || inputs.family == 'git-wasi' || inputs.family == 'jq' || inputs.family == 'python' || inputs.family == 'tar'
       id: upstream-archives
       shell: bash
       env:

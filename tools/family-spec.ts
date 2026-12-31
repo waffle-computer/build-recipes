@@ -231,17 +231,21 @@ export const FAMILY_LICENSE_METADATA: Readonly<Record<KnownFamily, FamilyLicense
       { sourceRelative: "licenses/yyjson.txt", publicFilename: "fastfetch-license-yyjson.txt" },
     ],
   },
-  findutils: {
-    declaredSpdx: "MIT",
+  [FAMILY.FINDUTILS]: {
+    declaredSpdx:
+      "MIT AND GPL-3.0-or-later AND LGPL-3.0-or-later AND LGPL-2.1-or-later AND LGPL-2.0-or-later",
     packageLicenseFiles: [
       { sourceRelative: "LICENSE", publicFilename: "findutils-license-LICENSE.txt" },
-    ],
-    extraLicenseFiles: [
       {
-        sourceRelative: "vendor/uutils-find/LICENSE",
-        publicFilename: "findutils-license-uutils-find-LICENSE.txt",
+        sourceRelative: "licenses/LICENSE.GPL-3.0.txt",
+        publicFilename: "findutils-license-LICENSE.GPL-3.0.txt",
       },
     ],
+    // Gnulib files keep the license their own header names.
+    extraLicenseFiles: ["LGPL-3.0", "LGPL-2.1", "LGPL-2.0"].map((name) => ({
+      sourceRelative: `licenses/LICENSE.${name}.txt`,
+      publicFilename: `findutils-license-LICENSE.${name}.txt`,
+    })),
   },
   "git-wasi": {
     declaredSpdx: "GPL-2.0-only",
@@ -358,7 +362,7 @@ export const FAMILY_BUILD_GATES: Readonly<Record<KnownFamily, readonly string[]>
   dash: ["dash:prepare", "dash:native", "dash:build", "dash:notices"],
   diffutils: ["diffutils:native-oracle", "diffutils:build", "diffutils:notices"],
   [FAMILY.FASTFETCH]: ["fastfetch:prepare", "fastfetch:build", "fastfetch:notices"],
-  findutils: ["findutils:build", "findutils:notices"],
+  [FAMILY.FINDUTILS]: ["findutils:prepare", "findutils:build", "findutils:notices"],
   "git-wasi": ["git-wasi:prepare", "git-wasi:native", "git-wasi:build", "git-wasi:notices"],
   grep: ["grep:build:native", "grep:build"],
   hostctl: ["hostctl:build", "hostctl:notices"],
@@ -416,15 +420,7 @@ export const FAMILY_VERIFY_GATES: Readonly<Record<KnownFamily, readonly string[]
     "diffutils:typecheck",
   ],
   [FAMILY.FASTFETCH]: ["fastfetch:test:source", "fastfetch:test:wasi", "fastfetch:typecheck"],
-  findutils: [
-    "findutils:test:source",
-    "findutils:test:build-route",
-    "findutils:test:native",
-    "findutils:test:find:wasi",
-    "findutils:test:xargs:wasi",
-    "findutils:test:packed:wasi",
-    "findutils:typecheck",
-  ],
+  [FAMILY.FINDUTILS]: ["findutils:test:source", "findutils:test:wasi", "findutils:typecheck"],
   "git-wasi": [
     "git-wasi:test:source",
     "git-wasi:typecheck",
@@ -473,7 +469,7 @@ export const FAMILY_RESTORE_GATES: Readonly<Record<OnboardedFamily, readonly str
   dash: ["dash:staged-cache:restore", "dash:prepare", "dash:notices"],
   diffutils: ["diffutils:staged-cache:restore", "diffutils:native-oracle", "diffutils:notices"],
   [FAMILY.FASTFETCH]: ["fastfetch:staged-cache:restore", "fastfetch:prepare", "fastfetch:notices"],
-  findutils: ["findutils:staged-cache:restore", "findutils:notices"],
+  [FAMILY.FINDUTILS]: ["findutils:staged-cache:restore", "findutils:prepare", "findutils:notices"],
   "git-wasi": ["git-wasi:staged-cache:restore", "git-wasi:prepare", "git-wasi:notices"],
   grep: ["grep:staged-cache:restore", "grep:build:native", "grep:notices"],
   hostctl: ["hostctl:staged-cache:restore", "hostctl:notices"],
@@ -494,7 +490,7 @@ export const FAMILY_EXTRA_EVIDENCE_FILES: Readonly<Record<KnownFamily, readonly 
   dash: ["dist/dash.sizes.json", "dist/dash.source.json"],
   diffutils: ["dist/diffutils.sizes.json"],
   [FAMILY.FASTFETCH]: ["dist/fastfetch.sizes.json"],
-  findutils: [],
+  [FAMILY.FINDUTILS]: ["dist/findutils.sizes.json"],
   "git-wasi": ["dist/git.sizes.json", "dist/git.source.json"],
   grep: ["dist/grep.sizes.json"],
   hostctl: [],
@@ -653,7 +649,7 @@ function readPackageJsonFile(repoRoot: string, family: KnownFamily, relPath: str
 
 function deriveRustRecipeUpstreams(
   repoRoot: string,
-  family: "coreutils" | "findutils" | "ripgrep" | "sed",
+  family: "coreutils" | "ripgrep" | "sed",
 ): readonly UpstreamLicenseDeclaration[] {
   if (family === FAMILY.COREUTILS) {
     const uutils = readPackageJsonFile(
@@ -682,16 +678,6 @@ function deriveRustRecipeUpstreams(
     ]
   }
   const recipe = readPackageJsonFile(repoRoot, family, "build-recipe.json") as RustRecipeLock
-  if (family === FAMILY.FINDUTILS) {
-    return [
-      {
-        name: recipe.upstream,
-        version: recipe.revision,
-        declaredSpdx: "MIT",
-        licenseTextPaths: ["findutils-license-uutils-find-LICENSE.txt"],
-      },
-    ]
-  }
   if (family === FAMILY.RIPGREP) {
     return [
       {
@@ -759,12 +745,7 @@ function familyOwnUpstreams(
       },
     ]
   }
-  if (
-    family === FAMILY.COREUTILS ||
-    family === FAMILY.FINDUTILS ||
-    family === FAMILY.RIPGREP ||
-    family === FAMILY.SED
-  ) {
+  if (family === FAMILY.COREUTILS || family === FAMILY.RIPGREP || family === FAMILY.SED) {
     return deriveRustRecipeUpstreams(repoRoot, family)
   }
   const raw = readPackageJsonFile(repoRoot, family, "sources.lock.json")
@@ -856,6 +837,19 @@ function familyOwnUpstreams(
           "diffutils-license-LICENSE.LGPL-2.1.txt",
           "diffutils-license-LICENSE.LGPL-3.0.txt",
         ],
+      },
+    ]
+  }
+  if (family === FAMILY.FINDUTILS) {
+    const { upstream } = raw as SingleUpstreamLock
+    return [
+      {
+        name: upstream.name,
+        version: upstream.version,
+        declaredSpdx: upstream.license,
+        licenseTextPaths: ["GPL-3.0", "LGPL-3.0", "LGPL-2.1", "LGPL-2.0"].map(
+          (name) => `findutils-license-LICENSE.${name}.txt`,
+        ),
       },
     ]
   }

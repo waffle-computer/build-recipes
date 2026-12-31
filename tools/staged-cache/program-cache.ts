@@ -168,12 +168,12 @@ export const familySnapshotSpecs: Readonly<Record<StagedProgramFamily, FamilySna
   findutils: {
     family: "findutils",
     packageDir: "packages/findutils",
-    rawDir: ".build/findutils/wasm32-wasip1/release",
+    rawDir: "packages/findutils/.build",
     rawPrograms: [
       { name: "find", rawFile: "find.wasm" },
       { name: "xargs", rawFile: "xargs.wasm" },
     ],
-    usesLocales: true,
+    usesLocales: false,
     excludedDistFiles: ["dist/THIRD_PARTY_NOTICES.txt"],
     recreatePublic: false,
   },

@@ -4,7 +4,12 @@ import { WASI_THREADS_TARGET, wasiTarget, type WasiTarget } from "@waffle-os/run
 import type { OfflineRawRebuildCallback } from "../tools/offline/family-offline-proof.ts"
 import type { OnboardedFamily } from "../tools/family-spec.ts"
 import { findLinkedRoute, LINKED_ARTIFACTS } from "../tools/linked-artifacts.ts"
-import { BLENDER_LINKED_ROUTE_ID, FAMILY, type KnownFamily } from "../tools/release-schema.ts"
+import {
+  BLENDER_LINKED_ROUTE_ID,
+  FAMILY,
+  FINDUTILS_PROGRAM_IDS,
+  type KnownFamily,
+} from "../tools/release-schema.ts"
 
 export const REPO_ROOT = resolve(import.meta.dirname, "..")
 export interface GateCommand {
@@ -64,24 +69,26 @@ function offlineRawRebuild(
   family: OnboardedFamily,
   routeId: string,
   target: WasiTarget = wasiTarget,
+  /** The names of several programs, which the build script then writes into the folder. */
+  programs?: readonly string[],
 ): OfflineRawRebuildCallback {
   return (context) => {
     const sysroot = context.sysroots.get(target)
     assert.ok(sysroot, `Offline raw rebuild for ${family} missing hydrated ${target} sysroot`)
-    const outPath = join(context.outputDir, `${family}.wasm`)
+    const output = (name: string) => join(context.outputDir, `${name}.wasm`)
     context.runOfflineCommand(
       "node",
       [
         `packages/${family}/scripts/build-${family}.ts`,
         "--raw-only",
         "--out",
-        outPath,
+        programs ? context.outputDir : output(family),
         "--sysroot",
         sysroot,
       ],
       { cwd: context.hydratedRoot, stdio: "inherit" },
     )
-    return [{ routeId, wasmPath: outPath }]
+    return (programs ?? [family]).map((name) => ({ routeId, wasmPath: output(name) }))
   }
 }
 
@@ -89,8 +96,18 @@ function singleProgramSpec(
   family: typeof FAMILY.BTOP | typeof FAMILY.FASTFETCH,
   target: WasiTarget,
 ): FamilyProducerSpec {
+  return upstreamSpec(family, target)
+}
+
+/** A family whose one build script makes a program of its own name, or these. */
+function upstreamSpec(
+  family: OnboardedFamily,
+  target: WasiTarget,
+  programs?: readonly string[],
+): FamilyProducerSpec {
   const cwd = pkgDir(family)
-  const route = findLinkedRoute(family, family, target)
+  const names = programs ?? [family]
+  const route = findLinkedRoute(family, names[0]!, target)
   assert(route, `No ${target} route for ${family}`)
   const routeId = route.id
   const gate = (script: string, name = script): GateCommand => ({
@@ -107,8 +124,8 @@ function singleProgramSpec(
     buildSteps: [prepare, gate("build"), notices],
     postRestoreBuildSteps: [prepare, notices],
     verifySteps: [gate("test:source"), gate("test:wasi"), gate("typecheck")],
-    rawRoutes: [{ routeId, wasmPath: resolve(cwd, `.build/${family}.wasm`) }],
-    rebuildRaw: offlineRawRebuild(family, routeId, target),
+    rawRoutes: names.map((name) => ({ routeId, wasmPath: resolve(cwd, `.build/${name}.wasm`) })),
+    rebuildRaw: offlineRawRebuild(family, routeId, target, programs),
   }
 }
 
@@ -538,86 +555,7 @@ export function buildFamilySpecs(): Readonly<Record<OnboardedFamily, FamilyProdu
         },
       ],
     },
-    findutils: {
-      family: "findutils",
-      prepareSteps: [],
-      buildSteps: [
-        {
-          name: "findutils:build",
-          command: "bun",
-          args: ["run", "build"],
-          cwd: pkgDir("findutils"),
-        },
-        {
-          name: "findutils:notices",
-          command: "bun",
-          args: ["run", "notices"],
-          cwd: pkgDir("findutils"),
-        },
-      ],
-      postRestoreBuildSteps: [
-        {
-          name: "findutils:notices",
-          command: "bun",
-          args: ["run", "notices"],
-          cwd: pkgDir("findutils"),
-        },
-      ],
-      verifySteps: [
-        {
-          name: "findutils:test:source",
-          command: "bun",
-          args: ["run", "test:source"],
-          cwd: pkgDir("findutils"),
-        },
-        {
-          name: "findutils:test:build-route",
-          command: "bun",
-          args: ["run", "test:build-route"],
-          cwd: pkgDir("findutils"),
-        },
-        {
-          name: "findutils:test:native",
-          command: "bun",
-          args: ["run", "test:native"],
-          cwd: pkgDir("findutils"),
-        },
-        {
-          name: "findutils:test:find:wasi",
-          command: "bun",
-          args: ["run", "test:find:wasi"],
-          cwd: pkgDir("findutils"),
-        },
-        {
-          name: "findutils:test:xargs:wasi",
-          command: "bun",
-          args: ["run", "test:xargs:wasi"],
-          cwd: pkgDir("findutils"),
-        },
-        {
-          name: "findutils:test:packed:wasi",
-          command: "bun",
-          args: ["run", "test:packed:wasi"],
-          cwd: pkgDir("findutils"),
-        },
-        {
-          name: "findutils:typecheck",
-          command: "bun",
-          args: ["run", "typecheck"],
-          cwd: pkgDir("findutils"),
-        },
-      ],
-      rawRoutes: [
-        {
-          routeId: "findutils-find-rust",
-          wasmPath: resolve(REPO_ROOT, ".build/findutils/wasm32-wasip1/release/find.wasm"),
-        },
-        {
-          routeId: "findutils-xargs-rust",
-          wasmPath: resolve(REPO_ROOT, ".build/findutils/wasm32-wasip1/release/xargs.wasm"),
-        },
-      ],
-    },
+    [FAMILY.FINDUTILS]: upstreamSpec(FAMILY.FINDUTILS, wasiTarget, FINDUTILS_PROGRAM_IDS),
     "git-wasi": {
       family: "git-wasi",
       prepareSteps: [
