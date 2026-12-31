@@ -31,6 +31,7 @@ export const ONBOARDED_FAMILIES_LIST = [
   FAMILY.HOSTCTL,
   FAMILY.INIT,
   FAMILY.JQ,
+  FAMILY.LIBARCHIVE,
   FAMILY.PYTHON,
   FAMILY.RIPGREP,
   FAMILY.SED,
@@ -297,6 +298,18 @@ export const FAMILY_LICENSE_METADATA: Readonly<Record<KnownFamily, FamilyLicense
       },
     ],
   },
+  [FAMILY.LIBARCHIVE]: {
+    declaredSpdx: "MIT",
+    packageLicenseFiles: [
+      { sourceRelative: "LICENSE", publicFilename: "libarchive-license-LICENSE.txt" },
+    ],
+    extraLicenseFiles: [
+      {
+        sourceRelative: "licenses/LICENSE.libarchive",
+        publicFilename: "libarchive-license-LICENSE.libarchive.txt",
+      },
+    ].concat(staticLibraryLicenseCopies(FAMILY.LIBARCHIVE)),
+  },
   python: {
     declaredSpdx: "MIT AND PSF-2.0",
     packageLicenseFiles: [
@@ -364,6 +377,7 @@ export const FAMILY_BUILD_GATES: Readonly<Record<KnownFamily, readonly string[]>
   hostctl: ["hostctl:build", "hostctl:notices"],
   init: ["init:build", "init:notices"],
   jq: ["jq:prepare", "jq:build:native", "jq:build", "jq:notices"],
+  [FAMILY.LIBARCHIVE]: ["libarchive:prepare", "libarchive:build", "libarchive:notices"],
   python: ["python:prepare", "python:build", "python:notices"],
   ripgrep: [
     "ripgrep:prepare",
@@ -446,6 +460,7 @@ export const FAMILY_VERIFY_GATES: Readonly<Record<KnownFamily, readonly string[]
     "jq:test:wasi",
     "jq:typecheck",
   ],
+  [FAMILY.LIBARCHIVE]: ["libarchive:test:source", "libarchive:test:wasi", "libarchive:typecheck"],
   python: [
     "python:test:unit",
     "python:test:composition",
@@ -479,6 +494,11 @@ export const FAMILY_RESTORE_GATES: Readonly<Record<OnboardedFamily, readonly str
   hostctl: ["hostctl:staged-cache:restore", "hostctl:notices"],
   init: ["init:staged-cache:restore", "init:notices"],
   jq: ["jq:staged-cache:restore", "jq:prepare", "jq:build:native", "jq:notices"],
+  [FAMILY.LIBARCHIVE]: [
+    "libarchive:staged-cache:restore",
+    "libarchive:prepare",
+    "libarchive:notices",
+  ],
   python: ["python:staged-cache:restore", "python:prepare", "python:notices"],
   ripgrep: ["ripgrep:staged-cache:restore", "ripgrep:prepare", "ripgrep:fetch", "ripgrep:notices"],
   sed: ["sed:staged-cache:restore", "sed:notices"],
@@ -500,6 +520,7 @@ export const FAMILY_EXTRA_EVIDENCE_FILES: Readonly<Record<KnownFamily, readonly 
   hostctl: [],
   init: [],
   jq: ["dist/jq.sizes.json"],
+  [FAMILY.LIBARCHIVE]: ["dist/libarchive.sizes.json"],
   python: [],
   ripgrep: [],
   sed: [],
@@ -929,13 +950,13 @@ function familyOwnUpstreams(
   }
   const lock = raw as MultiUpstreamLock
   const libarchive = lock.upstream.libarchive
-  assert.ok(libarchive, "tar sources.lock.json must declare the libarchive upstream")
+  assert.ok(libarchive, `${family} sources.lock.json must declare the libarchive upstream`)
   return [
     {
       name: libarchive.name,
       version: libarchive.version,
       declaredSpdx: libarchive.spdx,
-      licenseTextPaths: ["tar-license-LICENSE.libarchive.txt"],
+      licenseTextPaths: [`${family}-license-LICENSE.libarchive.txt`],
     },
   ]
 }

@@ -61,6 +61,12 @@ export interface LinkedRoute {
 export const LINKED_ARTIFACTS: readonly LinkedRoute[] = [
   { id: "tar-libarchive-c", packageName: "tar", commands: ["tar"], target: wasiTarget },
   {
+    id: "libarchive-c",
+    packageName: FAMILY.LIBARCHIVE,
+    commands: ["unzip"],
+    target: wasiTarget,
+  },
+  {
     id: "git-wasi-upstream-c",
     packageName: "git-wasi",
     commands: [GIT_PROGRAM_ID],

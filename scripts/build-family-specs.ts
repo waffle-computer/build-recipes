@@ -64,11 +64,12 @@ function offlineRawRebuild(
   family: OnboardedFamily,
   routeId: string,
   target: WasiTarget = wasiTarget,
+  program: string = family,
 ): OfflineRawRebuildCallback {
   return (context) => {
     const sysroot = context.sysroots.get(target)
     assert.ok(sysroot, `Offline raw rebuild for ${family} missing hydrated ${target} sysroot`)
-    const outPath = join(context.outputDir, `${family}.wasm`)
+    const outPath = join(context.outputDir, `${program}.wasm`)
     context.runOfflineCommand(
       "node",
       [
@@ -86,11 +87,12 @@ function offlineRawRebuild(
 }
 
 function singleProgramSpec(
-  family: typeof FAMILY.BTOP | typeof FAMILY.FASTFETCH,
+  family: typeof FAMILY.BTOP | typeof FAMILY.FASTFETCH | typeof FAMILY.LIBARCHIVE,
   target: WasiTarget,
+  program: string = family,
 ): FamilyProducerSpec {
   const cwd = pkgDir(family)
-  const route = findLinkedRoute(family, family, target)
+  const route = findLinkedRoute(family, program, target)
   assert(route, `No ${target} route for ${family}`)
   const routeId = route.id
   const gate = (script: string, name = script): GateCommand => ({
@@ -107,8 +109,8 @@ function singleProgramSpec(
     buildSteps: [prepare, gate("build"), notices],
     postRestoreBuildSteps: [prepare, notices],
     verifySteps: [gate("test:source"), gate("test:wasi"), gate("typecheck")],
-    rawRoutes: [{ routeId, wasmPath: resolve(cwd, `.build/${family}.wasm`) }],
-    rebuildRaw: offlineRawRebuild(family, routeId, target),
+    rawRoutes: [{ routeId, wasmPath: resolve(cwd, `.build/${program}.wasm`) }],
+    rebuildRaw: offlineRawRebuild(family, routeId, target, program),
   }
 }
 
@@ -952,6 +954,7 @@ export function buildFamilySpecs(): Readonly<Record<OnboardedFamily, FamilyProdu
         },
       ],
     },
+    [FAMILY.LIBARCHIVE]: singleProgramSpec(FAMILY.LIBARCHIVE, wasiTarget, "unzip"),
     python: {
       family: "python",
       prepareSteps: [

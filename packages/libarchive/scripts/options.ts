@@ -1,0 +1,40 @@
+/** Build bsdunzip, with the same codec and metadata choices on Linux and WASI. */
+const disabled = [
+  "TAR",
+  "UNZIP_SHARED",
+  "CPIO",
+  "CAT",
+  "INSTALL",
+  "WERROR",
+  "LIBXML2",
+  "BSDXML",
+  "EXPAT",
+  "WIN32_XMLLITE",
+  "PCREPOSIX",
+  "PCRE2POSIX",
+  "LIBB2",
+  "LZ4",
+  "LZO",
+  "CNG",
+  "OPENSSL",
+  "MBEDTLS",
+  "NETTLE",
+  "MD",
+  "LIBGCC",
+  "ICONV",
+  "ACL",
+  "XATTR",
+]
+
+export const cmakeOptions = [
+  "-DBUILD_SHARED_LIBS=OFF",
+  "-DCMAKE_BUILD_TYPE=MinSizeRel",
+  "-DPOSIX_REGEX_LIB=LIBC",
+  // Use upstream's POSIX statvfs path on both targets. Waffle's linux/magic.h lacks the remote filesystem IDs.
+  "-DHAVE_LINUX_MAGIC_H=OFF",
+  "-DENABLE_UNZIP=ON",
+  "-DENABLE_ZLIB=ON",
+  "-DENABLE_BZip2=ON",
+  "-DENABLE_LZMA=ON",
+  "-DENABLE_ZSTD=ON",
+].concat(disabled.map((name) => `-DENABLE_${name}=OFF`))

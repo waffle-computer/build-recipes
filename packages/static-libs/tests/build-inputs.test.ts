@@ -168,6 +168,21 @@ describe("static-library build environment", () => {
     KEY_TEST_TIMEOUT_MS,
   )
 
+  test("an offline replay cannot reuse a previous library store", async () => {
+    await withScratchAsync("waffle-static-replay-", async (scratch) => {
+      const offline = { hydratedSysroot: join(scratch, "sysroot") }
+      const libraries = [STATIC_LIBRARY.ZLIB]
+      await assert.rejects(
+        ensureStaticLibraries(libraries, wasiTarget, offline),
+        /fresh static library store/,
+      )
+      await assert.rejects(
+        ensureStaticLibraries(libraries, wasiTarget, { ...offline, storeRoot: scratch }),
+        /fresh static library store/,
+      )
+    })
+  })
+
   test("an unmeasured development sysroot is refused", () => {
     assert.throws(
       () => staticLibraryHost(wasiTarget, repoRoot, { ...process.env, WAFFLE_DEV_SYSROOT: "/x" }),

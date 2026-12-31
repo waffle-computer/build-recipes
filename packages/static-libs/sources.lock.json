@@ -36,7 +36,7 @@
           "sha256": "7055266497633c9025b777c78eb7235af13922117480ed5c674677adc381c9d8"
         }
       ],
-      "targets": ["wasm32-wasip1-threads"],
+      "targets": ["wasm32-wasip1", "wasm32-wasip1-threads"],
       "dependencies": [],
       "patches": []
     },
@@ -76,6 +76,25 @@
       ],
       "targets": ["wasm32-wasip1-threads"],
       "dependencies": ["zlib"],
+      "patches": []
+    },
+    "liblzma": {
+      "name": "XZ Utils (liblzma)",
+      "version": "5.8.1",
+      "repository": "https://github.com/tukaani-project/xz",
+      "tag": "v5.8.1",
+      "archive": "https://github.com/tukaani-project/xz/releases/download/v5.8.1/xz-5.8.1.tar.xz",
+      "archiveSha256": "0b54f79df85912504de0b14aec7971e3f964491af1812d83447005807513cd9e",
+      "archiveBytes": 1461872,
+      "spdx": "0BSD",
+      "licenses": [
+        {
+          "path": "COPYING.0BSD",
+          "sha256": "0b01625d853911cd0e2e088dcfb743261034a091bb379246cb25a14cc4c74bf1"
+        }
+      ],
+      "targets": ["wasm32-wasip1"],
+      "dependencies": [],
       "patches": []
     },
     "minizip-ng": {
