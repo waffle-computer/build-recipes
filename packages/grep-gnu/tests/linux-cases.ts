@@ -1,7 +1,10 @@
 import type { LinuxCase, LinuxCommand } from "../../../tools/acceptance/linux-cases.ts"
 
 const command = (...args: string[]): LinuxCommand => ({ argv: ["grep-gnu", ...args] })
-const utf8 = (...args: string[]): LinuxCommand => ({ ...command(...args), env: { LC_ALL: "C.UTF-8" } })
+const utf8 = (...args: string[]): LinuxCommand => ({
+  ...command(...args),
+  env: { LC_ALL: "C.UTF-8" },
+})
 const lines = "one\nhit: 17\ntwo\nthree\nfour\nhit: 39\nfive\nhit: 40"
 const records = "name=☕\nid=17\0name=Élodie\nid=23\0end\0"
 const large = "normal row\n".repeat(50_000).concat("failed 25\n", "x".repeat(200_000), "failed 88")

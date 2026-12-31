@@ -6,55 +6,32 @@
       "definition": "1e695b38a28d4896c2c248559014021f7d0dab08e7ac5f30c2fd76ee030ea7a8",
       "run": [
         {
-          "argv": [
-            "grep-gnu",
-            "-obnP",
-            "id=\\K[0-9]+(?=;)",
-            "events"
-          ],
+          "argv": ["grep-gnu", "-obnP", "id=\\K[0-9]+(?=;)", "events"],
           "status": 0,
           "stdout": "1:3:102\n1:11:77\n3:30:91\n",
           "stderr": ""
         },
         {
-          "argv": [
-            "grep-gnu",
-            "-oP",
-            "(?<!-)id=(?!77)\\d+",
-            "events"
-          ],
+          "argv": ["grep-gnu", "-oP", "(?<!-)id=(?!77)\\d+", "events"],
           "status": 0,
           "stdout": "id=102\nid=314\n",
           "stderr": ""
         },
         {
-          "argv": [
-            "grep-gnu",
-            "-oP",
-            "(?<=id=)\\d++",
-            "events"
-          ],
+          "argv": ["grep-gnu", "-oP", "(?<=id=)\\d++", "events"],
           "status": 0,
           "stdout": "102\n77\n314\n91\n",
           "stderr": ""
         },
         {
-          "argv": [
-            "grep-gnu",
-            "-P",
-            "(?!)",
-            "events"
-          ],
+          "argv": ["grep-gnu", "-P", "(?!)", "events"],
           "status": 1,
           "stdout": "",
           "stderr": ""
         }
       ],
       "files": [
-        [
-          "events",
-          "file 644 time 1767323045000000000 \"id=102; id=77;\\nid=314?\\nnot-id=91;\\n\""
-        ]
+        ["events", "file 644 time 1767323045000000000 \"id=102; id=77;\\nid=314?\\nnot-id=91;\\n\""]
       ]
     },
     {
@@ -62,56 +39,31 @@
       "definition": "cba4312b26c47b3e19037711135013e91c166fe59ffddff56c65c9f821304d10",
       "run": [
         {
-          "argv": [
-            "grep-gnu",
-            "-oP",
-            "\\p{Greek}+|\\p{Hebrew}+",
-            "words"
-          ],
+          "argv": ["grep-gnu", "-oP", "\\p{Greek}+|\\p{Hebrew}+", "words"],
           "status": 0,
           "stdout": "Î£Î¯ÏÏÏÎ¿Ï\n×¢×××\nÌ\n",
           "stderr": ""
         },
         {
-          "argv": [
-            "grep-gnu",
-            "-oP",
-            "\\p{Nd}+",
-            "words"
-          ],
+          "argv": ["grep-gnu", "-oP", "\\p{Nd}+", "words"],
           "status": 0,
           "stdout": "14\nÙ¢\n",
           "stderr": ""
         },
         {
-          "argv": [
-            "grep-gnu",
-            "-oP",
-            "(?<=caf)\\X",
-            "words"
-          ],
+          "argv": ["grep-gnu", "-oP", "(?<=caf)\\X", "words"],
           "status": 0,
           "stdout": "eÌ\n",
           "stderr": ""
         },
         {
-          "argv": [
-            "grep-gnu",
-            "-iP",
-            "^élodie$",
-            "words"
-          ],
+          "argv": ["grep-gnu", "-iP", "^élodie$", "words"],
           "status": 0,
           "stdout": "ÃLODIE\n",
           "stderr": ""
         },
         {
-          "argv": [
-            "grep-gnu",
-            "-Fi",
-            "é",
-            "words"
-          ],
+          "argv": ["grep-gnu", "-Fi", "é", "words"],
           "status": 0,
           "stdout": "ÃLODIE\n",
           "stderr": ""
@@ -129,74 +81,39 @@
       "definition": "9d9dae4a47fb64c2902f521cd2cadaac6362e040083e78dd3c8bd67157d15b08",
       "run": [
         {
-          "argv": [
-            "grep-gnu",
-            "-Gn",
-            "^\\([a-z]*\\) \\1$",
-            "pairs"
-          ],
+          "argv": ["grep-gnu", "-Gn", "^\\([a-z]*\\) \\1$", "pairs"],
           "status": 0,
           "stdout": "1:abc abc\n",
           "stderr": ""
         },
         {
-          "argv": [
-            "grep-gnu",
-            "-E",
-            "^([[:alnum:]]+) \\1$",
-            "pairs"
-          ],
+          "argv": ["grep-gnu", "-E", "^([[:alnum:]]+) \\1$", "pairs"],
           "status": 0,
           "stdout": "abc abc\n123 123\n",
           "stderr": ""
         },
         {
-          "argv": [
-            "grep-gnu",
-            "-Fwx",
-            "-e",
-            "x+y",
-            "pairs"
-          ],
+          "argv": ["grep-gnu", "-Fwx", "-e", "x+y", "pairs"],
           "status": 0,
           "stdout": "x+y\n",
           "stderr": ""
         },
         {
-          "argv": [
-            "grep-gnu",
-            "-v",
-            "-f",
-            "pats",
-            "pairs"
-          ],
+          "argv": ["grep-gnu", "-v", "-f", "pats", "pairs"],
           "status": 0,
           "stdout": "x+y\n",
           "stderr": ""
         },
         {
-          "argv": [
-            "grep-gnu",
-            "-nE",
-            "-e",
-            "^[[:digit:]]+$",
-            "-e",
-            "xx"
-          ],
+          "argv": ["grep-gnu", "-nE", "-e", "^[[:digit:]]+$", "-e", "xx"],
           "status": 0,
           "stdout": "1:15\n3:xx\n",
           "stderr": ""
         }
       ],
       "files": [
-        [
-          "pairs",
-          "file 644 time 1767323045000000000 \"abc abc\\nabc abcd\\n123 123\\nx+y\\n\""
-        ],
-        [
-          "pats",
-          "file 644 time 1767323045000000000 \"^abc\\n^123\""
-        ]
+        ["pairs", "file 644 time 1767323045000000000 \"abc abc\\nabc abcd\\n123 123\\nx+y\\n\""],
+        ["pats", "file 644 time 1767323045000000000 \"^abc\\n^123\""]
       ]
     },
     {
@@ -204,34 +121,19 @@
       "definition": "8367b5affc48d205ec245815c002565b52d4c76af355998ce5a89ba211ca4688",
       "run": [
         {
-          "argv": [
-            "grep-gnu",
-            "-zoP",
-            "(?s)name=\\K.*?(?=\\nid)",
-            "records"
-          ],
+          "argv": ["grep-gnu", "-zoP", "(?s)name=\\K.*?(?=\\nid)", "records"],
           "status": 0,
           "stdout": "â\u0000Ãlodie\u0000",
           "stderr": ""
         },
         {
-          "argv": [
-            "grep-gnu",
-            "-zn",
-            "id=",
-            "records"
-          ],
+          "argv": ["grep-gnu", "-zn", "id=", "records"],
           "status": 0,
           "stdout": "1:name=â\nid=17\u00002:name=Ãlodie\nid=23\u0000",
           "stderr": ""
         },
         {
-          "argv": [
-            "grep-gnu",
-            "-zco",
-            "name=",
-            "records"
-          ],
+          "argv": ["grep-gnu", "-zco", "name=", "records"],
           "status": 0,
           "stdout": "2\n",
           "stderr": ""
@@ -249,168 +151,83 @@
       "definition": "bf9fdad196c04ddb61f5b944643f886d7603d36fc6ac946301fdc717add0fd5e",
       "run": [
         {
-          "argv": [
-            "grep-gnu",
-            "b",
-            "blob"
-          ],
+          "argv": ["grep-gnu", "b", "blob"],
           "status": 0,
           "stdout": "",
           "stderr": "/usr/bin/grep-gnu: blob: binary file matches\n"
         },
         {
-          "argv": [
-            "grep-gnu",
-            "-I",
-            "b",
-            "blob"
-          ],
+          "argv": ["grep-gnu", "-I", "b", "blob"],
           "status": 1,
           "stdout": "",
           "stderr": ""
         },
         {
-          "argv": [
-            "grep-gnu",
-            "-ab",
-            "a.b",
-            "blob"
-          ],
+          "argv": ["grep-gnu", "-ab", "a.b", "blob"],
           "status": 0,
           "stdout": "0:a\u0000b\n",
           "stderr": ""
         },
         {
-          "argv": [
-            "grep-gnu",
-            "-aoP",
-            "a\\x00b",
-            "blob"
-          ],
+          "argv": ["grep-gnu", "-aoP", "a\\x00b", "blob"],
           "status": 0,
           "stdout": "a\u0000b\n",
           "stderr": ""
         },
         {
-          "argv": [
-            "grep-gnu",
-            "-anP",
-            "b",
-            "blob"
-          ],
+          "argv": ["grep-gnu", "-anP", "b", "blob"],
           "status": 0,
           "stdout": "1:a\u0000b\n2:ÿb\n",
           "stderr": ""
         }
       ],
-      "files": [
-        [
-          "blob",
-          "file 644 time 1767323045000000000 \"a\\u0000b\\nÿb\\n\""
-        ]
-      ]
+      "files": [["blob", "file 644 time 1767323045000000000 \"a\\u0000b\\nÿb\\n\""]]
     },
     {
       "name": "recursion visits an explicit link and only -R follows a discovered link",
       "definition": "aafee2f8ebd58e508e1502e399e3e25a8ca7b6e9f03a7f4ef135d4a61dbf8ccb",
       "run": [
         {
-          "argv": [
-            "grep-gnu",
-            "-rn",
-            "--include=*.ts",
-            "--exclude-dir=vendor",
-            "hit",
-            "src"
-          ],
+          "argv": ["grep-gnu", "-rn", "--include=*.ts", "--exclude-dir=vendor", "hit", "src"],
           "status": 0,
           "stdout": "src/dir/main.ts:1:hit\n",
           "stderr": ""
         },
         {
-          "argv": [
-            "grep-gnu",
-            "-r",
-            "--exclude=*.js",
-            "hit",
-            "alias"
-          ],
+          "argv": ["grep-gnu", "-r", "--exclude=*.js", "hit", "alias"],
           "status": 0,
           "stdout": "alias/main.ts:hit\n",
           "stderr": ""
         },
         {
-          "argv": [
-            "grep-gnu",
-            "-r",
-            "hit",
-            "links"
-          ],
+          "argv": ["grep-gnu", "-r", "hit", "links"],
           "status": 1,
           "stdout": "",
           "stderr": ""
         },
         {
-          "argv": [
-            "grep-gnu",
-            "-R",
-            "hit",
-            "links"
-          ],
+          "argv": ["grep-gnu", "-R", "hit", "links"],
           "status": 0,
           "stdout": "links/file:hit\n",
           "stderr": ""
         },
         {
-          "argv": [
-            "grep-gnu",
-            "-d",
-            "skip",
-            "hit",
-            "src"
-          ],
+          "argv": ["grep-gnu", "-d", "skip", "hit", "src"],
           "status": 1,
           "stdout": "",
           "stderr": ""
         }
       ],
       "files": [
-        [
-          "alias",
-          "symlink 777 time 1767323045000000000 \"src/dir\""
-        ],
-        [
-          "links",
-          "directory 755 time 1767323045000000000"
-        ],
-        [
-          "links/file",
-          "symlink 777 time 1767323045000000000 \"../src/dir/main.ts\""
-        ],
-        [
-          "src",
-          "directory 755 time 1767323045000000000"
-        ],
-        [
-          "src/dir",
-          "directory 755 time 1767323045000000000"
-        ],
-        [
-          "src/dir/main.ts",
-          "file 444 time 1767323045000000000 \"hit\\n\""
-        ],
-        [
-          "src/dir/skip.js",
-          "file 644 time 1767323045000000000 \"hit\\n\""
-        ],
-        [
-          "src/vendor",
-          "directory 755 time 1767323045000000000"
-        ],
-        [
-          "src/vendor/skip.ts",
-          "file 644 time 1767323045000000000 \"hit\\n\""
-        ]
+        ["alias", "symlink 777 time 1767323045000000000 \"src/dir\""],
+        ["links", "directory 755 time 1767323045000000000"],
+        ["links/file", "symlink 777 time 1767323045000000000 \"../src/dir/main.ts\""],
+        ["src", "directory 755 time 1767323045000000000"],
+        ["src/dir", "directory 755 time 1767323045000000000"],
+        ["src/dir/main.ts", "file 444 time 1767323045000000000 \"hit\\n\""],
+        ["src/dir/skip.js", "file 644 time 1767323045000000000 \"hit\\n\""],
+        ["src/vendor", "directory 755 time 1767323045000000000"],
+        ["src/vendor/skip.ts", "file 644 time 1767323045000000000 \"hit\\n\""]
       ]
     },
     {
@@ -418,66 +235,31 @@
       "definition": "6fde958d53790ff004f95aa0ab64ac54472a9b1b8736ebae4d4987caebdff800",
       "run": [
         {
-          "argv": [
-            "grep-gnu",
-            "-lZ",
-            "hit",
-            "--",
-            "-q",
-            "two words\n.txt",
-            "empty"
-          ],
+          "argv": ["grep-gnu", "-lZ", "hit", "--", "-q", "two words\n.txt", "empty"],
           "status": 0,
           "stdout": "-q\u0000",
           "stderr": ""
         },
         {
-          "argv": [
-            "grep-gnu",
-            "-L",
-            "hit",
-            "--",
-            "-q",
-            "two words\n.txt",
-            "empty"
-          ],
+          "argv": ["grep-gnu", "-L", "hit", "--", "-q", "two words\n.txt", "empty"],
           "status": 0,
           "stdout": "two words\n.txt\nempty\n",
           "stderr": ""
         },
         {
-          "argv": [
-            "grep-gnu",
-            "-L",
-            "hit",
-            "empty"
-          ],
+          "argv": ["grep-gnu", "-L", "hit", "empty"],
           "status": 1,
           "stdout": "empty\n",
           "stderr": ""
         },
         {
-          "argv": [
-            "grep-gnu",
-            "-Hcm2",
-            "hit",
-            "--",
-            "-q",
-            "empty"
-          ],
+          "argv": ["grep-gnu", "-Hcm2", "hit", "--", "-q", "empty"],
           "status": 0,
           "stdout": "-q:2\nempty:0\n",
           "stderr": ""
         },
         {
-          "argv": [
-            "grep-gnu",
-            "-hc",
-            "hit",
-            "--",
-            "-q",
-            "empty"
-          ],
+          "argv": ["grep-gnu", "-hc", "hit", "--", "-q", "empty"],
           "status": 0,
           "stdout": "3\n0\n",
           "stderr": ""
@@ -488,14 +270,8 @@
           "-q",
           "file 644 time 1767323045000000000 \"one\\nhit: 17\\ntwo\\nthree\\nfour\\nhit: 39\\nfive\\nhit: 40\""
         ],
-        [
-          "empty",
-          "file 644 time 1767323045000000000 \"\""
-        ],
-        [
-          "two words\n.txt",
-          "file 644 time 1767323045000000000 \"miss\\n\""
-        ]
+        ["empty", "file 644 time 1767323045000000000 \"\""],
+        ["two words\n.txt", "file 644 time 1767323045000000000 \"miss\\n\""]
       ]
     },
     {
@@ -503,51 +279,25 @@
       "definition": "113afc3deb2d618d11721d37907777ba2d3f8f16d455b4f1e05c1a083c86641b",
       "run": [
         {
-          "argv": [
-            "grep-gnu",
-            "-C1",
-            "-n",
-            "hit",
-            "log"
-          ],
+          "argv": ["grep-gnu", "-C1", "-n", "hit", "log"],
           "status": 0,
           "stdout": "1-one\n2:hit: 17\n3-two\n--\n5-four\n6:hit: 39\n7-five\n8:hit: 40\n",
           "stderr": ""
         },
         {
-          "argv": [
-            "grep-gnu",
-            "-B1",
-            "-A2",
-            "--group-separator=...",
-            "-m2",
-            "hit",
-            "log"
-          ],
+          "argv": ["grep-gnu", "-B1", "-A2", "--group-separator=...", "-m2", "hit", "log"],
           "status": 0,
           "stdout": "one\nhit: 17\ntwo\nthree\nfour\nhit: 39\nfive\nhit: 40\n",
           "stderr": ""
         },
         {
-          "argv": [
-            "grep-gnu",
-            "--color=always",
-            "-n",
-            "hit",
-            "log"
-          ],
+          "argv": ["grep-gnu", "--color=always", "-n", "hit", "log"],
           "status": 0,
           "stdout": "\u001b[32m\u001b[K2\u001b[m\u001b[K\u001b[36m\u001b[K:\u001b[m\u001b[K\u001b[01;31m\u001b[Khit\u001b[m\u001b[K: 17\n\u001b[32m\u001b[K6\u001b[m\u001b[K\u001b[36m\u001b[K:\u001b[m\u001b[K\u001b[01;31m\u001b[Khit\u001b[m\u001b[K: 39\n\u001b[32m\u001b[K8\u001b[m\u001b[K\u001b[36m\u001b[K:\u001b[m\u001b[K\u001b[01;31m\u001b[Khit\u001b[m\u001b[K: 40\n",
           "stderr": ""
         },
         {
-          "argv": [
-            "grep-gnu",
-            "-H",
-            "--label=in",
-            "--line-buffered",
-            "hit"
-          ],
+          "argv": ["grep-gnu", "-H", "--label=in", "--line-buffered", "hit"],
           "status": 0,
           "stdout": "in:hit: 17\nin:hit: 39\nin:hit: 40\n",
           "stderr": ""
@@ -565,92 +315,51 @@
       "definition": "9652d170fafeb5d77344045ea31eb6935443e2e1fa43bf17d1cf0e8b1c00b23a",
       "run": [
         {
-          "argv": [
-            "grep-gnu",
-            "hit",
-            "missing"
-          ],
+          "argv": ["grep-gnu", "hit", "missing"],
           "status": 2,
           "stdout": "",
           "stderr": "/usr/bin/grep-gnu: missing: No such file or directory\n"
         },
         {
-          "argv": [
-            "grep-gnu",
-            "-s",
-            "hit",
-            "missing"
-          ],
+          "argv": ["grep-gnu", "-s", "hit", "missing"],
           "status": 2,
           "stdout": "",
           "stderr": ""
         },
         {
-          "argv": [
-            "grep-gnu",
-            "-q",
-            "hit",
-            "missing",
-            "log"
-          ],
+          "argv": ["grep-gnu", "-q", "hit", "missing", "log"],
           "status": 0,
           "stdout": "",
           "stderr": "/usr/bin/grep-gnu: missing: No such file or directory\n"
         },
         {
-          "argv": [
-            "grep-gnu",
-            "hit",
-            "dir"
-          ],
+          "argv": ["grep-gnu", "hit", "dir"],
           "status": 2,
           "stdout": "",
           "stderr": "/usr/bin/grep-gnu: dir: Is a directory\n"
         },
         {
-          "argv": [
-            "grep-gnu",
-            "-E",
-            "[",
-            "log"
-          ],
+          "argv": ["grep-gnu", "-E", "[", "log"],
           "status": 2,
           "stdout": "",
           "stderr": "/usr/bin/grep-gnu: Invalid regular expression\n"
         },
         {
-          "argv": [
-            "grep-gnu",
-            "-P",
-            "(",
-            "log"
-          ],
+          "argv": ["grep-gnu", "-P", "(", "log"],
           "status": 2,
           "stdout": "",
           "stderr": "/usr/bin/grep-gnu: missing closing parenthesis\n"
         },
         {
-          "argv": [
-            "grep-gnu",
-            "-E",
-            "-F",
-            "hit",
-            "log"
-          ],
+          "argv": ["grep-gnu", "-E", "-F", "hit", "log"],
           "status": 2,
           "stdout": "",
           "stderr": "/usr/bin/grep-gnu: conflicting matchers specified\n"
         }
       ],
       "files": [
-        [
-          "dir",
-          "directory 755 time 1767323045000000000"
-        ],
-        [
-          "dir/file",
-          "file 644 time 1767323045000000000 \"hi\""
-        ],
+        ["dir", "directory 755 time 1767323045000000000"],
+        ["dir/file", "file 644 time 1767323045000000000 \"hi\""],
         [
           "log",
           "file 644 time 1767323045000000000 \"one\\nhit: 17\\ntwo\\nthree\\nfour\\nhit: 39\\nfive\\nhit: 40\""
@@ -662,34 +371,19 @@
       "definition": "b6d742277e7c7751a0f86cb49ecda96a1c7fc9a9a522eeec659e8758cb9cc1db",
       "run": [
         {
-          "argv": [
-            "grep-gnu",
-            "-cF",
-            "normal",
-            "large"
-          ],
+          "argv": ["grep-gnu", "-cF", "normal", "large"],
           "status": 0,
           "stdout": "50000\n",
           "stderr": ""
         },
         {
-          "argv": [
-            "grep-gnu",
-            "-nboP",
-            "failed \\K\\d+",
-            "large"
-          ],
+          "argv": ["grep-gnu", "-nboP", "failed \\K\\d+", "large"],
           "status": 0,
           "stdout": "50001:550007:25\n50002:750017:88\n",
           "stderr": ""
         },
         {
-          "argv": [
-            "grep-gnu",
-            "-E",
-            "x{20}failed",
-            "large"
-          ],
+          "argv": ["grep-gnu", "-E", "x{20}failed", "large"],
           "status": 0,
           "stdout": "…200010 bytes, sha256 3897c8fa0d7734b4256e7d8d5674827232c61cec1a2c14f8770da91a34fb6199",
           "stderr": ""

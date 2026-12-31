@@ -272,7 +272,8 @@ export const FAMILY_LICENSE_METADATA: Readonly<Record<KnownFamily, FamilyLicense
     ],
   },
   [FAMILY.GREP_GNU]: {
-    declaredSpdx: "MIT AND GPL-3.0-or-later AND LGPL-3.0-or-later AND LGPL-2.1-or-later AND LGPL-2.0-or-later AND BSD-3-Clause WITH PCRE2-exception",
+    declaredSpdx:
+      "MIT AND GPL-3.0-or-later AND LGPL-3.0-or-later AND LGPL-2.1-or-later AND LGPL-2.0-or-later AND BSD-3-Clause WITH PCRE2-exception",
     packageLicenseFiles: [
       { sourceRelative: "LICENSE", publicFilename: "grep-gnu-license-LICENSE.txt" },
       {
@@ -928,7 +929,8 @@ function familyOwnUpstreams(
     ]
   }
   if (family === FAMILY.GREP_GNU) {
-    const { grep, pcre2 } = (raw as typeof import("../packages/grep-gnu/sources.lock.json")).upstream
+    const { grep, pcre2 } = (raw as typeof import("../packages/grep-gnu/sources.lock.json"))
+      .upstream
     return [grep, pcre2].map(({ name, version, license, archive, licenseFiles }) => ({
       name,
       version,

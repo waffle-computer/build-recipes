@@ -48,16 +48,32 @@ function compile(source: string, config: ReturnType<typeof wasiBuildConfiguratio
     mkdirSync(pcre)
     const host = [`--host=${config.target}`, "--disable-dependency-tracking"]
     const library = { ...options, cwd: pcre }
-    execFileSync(join(source, "pcre2/configure"), host.concat([
-      "--disable-shared", "--enable-static", "--enable-unicode", "--disable-jit",
-      "--enable-pcre2-8", "--disable-pcre2-16", "--disable-pcre2-32",
-    ]), library)
+    execFileSync(
+      join(source, "pcre2/configure"),
+      host.concat([
+        "--disable-shared",
+        "--enable-static",
+        "--enable-unicode",
+        "--disable-jit",
+        "--enable-pcre2-8",
+        "--disable-pcre2-16",
+        "--disable-pcre2-32",
+      ]),
+      library,
+    )
     execFileSync("make", ["-j2", "libpcre2-8.la"], library)
     // Require the link check to succeed even when the build host has its own PCRE2.
-    execFileSync(join(source, "grep/configure"), host.concat([
-      "--disable-nls", "--with-included-regex", "--enable-perl-regexp",
-      `PCRE_CFLAGS=-I${pcre}/src`, `PCRE_LIBS=${pcre}/.libs/libpcre2-8.a`,
-    ]), options)
+    execFileSync(
+      join(source, "grep/configure"),
+      host.concat([
+        "--disable-nls",
+        "--with-included-regex",
+        "--enable-perl-regexp",
+        `PCRE_CFLAGS=-I${pcre}/src`,
+        `PCRE_LIBS=${pcre}/.libs/libpcre2-8.a`,
+      ]),
+      options,
+    )
     execFileSync("make", ["-C", "lib", "-j2"], options)
     execFileSync("make", ["-C", "src", "-j2", "grep"], options)
     mkdirSync(dirname(out), { recursive: true })
@@ -103,7 +119,7 @@ async function stage() {
     rawBytes: receipt.input.bytes,
     strippedBytes: receipt.output.bytes,
     brotliBytes: statSync(`${destination}.br`).size,
-    grep-gnuBytes: statSync(`${destination}.gz`).size,
+    gzipBytes: statSync(`${destination}.gz`).size,
   }
   writeFileSync(join(dist, `${family}.sizes.json`), `${JSON.stringify(sizes, null, 2)}\n`)
   console.log(JSON.stringify(sizes))

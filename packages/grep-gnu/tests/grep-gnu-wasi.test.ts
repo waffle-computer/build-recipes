@@ -29,16 +29,24 @@ test("grep exits silently on a broken pipe", async () => {
   const runtime = createRuntime()
   try {
     await runFamilyAcceptance({
-      runtime, packages: [grep], launcher: launcherPackage(),
-      cases: [{
-        name: "SIGPIPE", family: FAMILY.GREP_GNU,
-        run: async (session) => {
-          const command = stdinCommandRequest([FAMILY.GREP_GNU, "-P", "hit"], "hit\n")
-          const result = await session.exec({ ...command, redirects: [{ kind: RedirectKind.BROKEN_PIPE, fd: 1 }] })
-          expect(result.exit.status).toBe(128 + Signal.SIGPIPE)
-          expect(result.stderr.length).toBe(0)
+      runtime,
+      packages: [grep],
+      launcher: launcherPackage(),
+      cases: [
+        {
+          name: "SIGPIPE",
+          family: FAMILY.GREP_GNU,
+          run: async (session) => {
+            const command = stdinCommandRequest([FAMILY.GREP_GNU, "-P", "hit"], "hit\n")
+            const result = await session.exec({
+              ...command,
+              redirects: [{ kind: RedirectKind.BROKEN_PIPE, fd: 1 }],
+            })
+            expect(result.exit.status).toBe(128 + Signal.SIGPIPE)
+            expect(result.stderr.length).toBe(0)
+          },
         },
-      }],
+      ],
     })
   } finally {
     await runtime.dispose()
