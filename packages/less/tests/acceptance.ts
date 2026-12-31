@@ -112,7 +112,8 @@ async function follow(runtime: Runtime) {
 }
 
 async function pipe(runtime: Runtime) {
-  const script = `printf '%s' '${log}' | less ${prompt} && echo returned && read value && echo "read=$value"`
+  // Do not let less fall back to reading descriptor 2. Only /dev/tty supplies keys.
+  const script = `printf '%s' '${log}' | less ${prompt} 2>diagnostics && echo returned && read value && echo "read=$value"`
   await onTerminal(runtime, { executable: "/bin/sh", args: ["-c", script] }, async (pager) => {
     await pager.until(ready)
     await page(pager, "G", last)
