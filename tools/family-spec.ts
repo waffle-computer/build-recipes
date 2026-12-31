@@ -178,7 +178,8 @@ export const FAMILY_LICENSE_METADATA: Readonly<Record<KnownFamily, FamilyLicense
   [FAMILY.BLENDER]: BLENDER_LICENSE_METADATA,
   [FAMILY.BTOP]: BTOP_LICENSE_METADATA,
   coreutils: {
-    declaredSpdx: "MIT AND X11-distribute-modifications-variant",
+    declaredSpdx:
+      "MIT AND X11-distribute-modifications-variant AND BSD-3-Clause AND BSD-4-Clause-UC",
     packageLicenseFiles: [
       { sourceRelative: "LICENSE", publicFilename: "coreutils-license-LICENSE.txt" },
     ],
@@ -679,7 +680,7 @@ function deriveRustRecipeUpstreams(
         name: ncurses.upstream.name,
         version: ncurses.upstream.version,
         declaredSpdx: ncurses.license.spdx,
-        licenseTextPaths: ["coreutils-license-LICENSE.ncurses.txt"],
+        licenseTextPaths: ["coreutils-license-LICENSE.ncurses.txt", "coreutils-NOTICES.txt"],
       },
     ]
   }

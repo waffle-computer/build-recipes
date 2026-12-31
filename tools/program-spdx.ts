@@ -39,6 +39,8 @@ const PERMISSIVE_ORDER = [
   "Apache-2.0 WITH LLVM-exception",
   "BSD-2-Clause",
   "BSD-3-Clause",
+  // UC withdrew clause 3 in 1999. Keep the original identifier for its notices in ncurses.
+  "BSD-4-Clause-UC",
   "ISC",
   "SunPro",
   "Unlicense",
