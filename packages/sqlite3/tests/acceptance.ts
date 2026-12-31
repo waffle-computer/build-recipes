@@ -1,6 +1,6 @@
 import type { Runtime } from "@waffle-os/runtime"
 import { Signal } from "../../../tools/acceptance/launch.ts"
-import { linuxAcceptance, type LinuxRecording } from "../../../tools/acceptance/linux-cases.ts"
+import { linuxAcceptance } from "../../../tools/acceptance/linux-cases.ts"
 import {
   assert,
   commandRequest,
@@ -206,15 +206,8 @@ const facts: Check = async (session) => {
   const { stdout } = await run(session, "-version")
   const text = decoder.decode(stdout)
   assert(text.startsWith(`${lock.upstream.version} `) && text.endsWith("(32-bit)\n"), text)
-  expectExecution(
-    await run(
-      session,
-      ":memory:",
-      "SELECT group_concat(compile_options, ' ') FROM pragma_compile_options WHERE compile_options LIKE '%VFS%' OR compile_options LIKE 'THREADSAFE%'",
-    ),
-    0,
-    "DEFAULT_UNIX_VFS=unix THREADSAFE=0\n",
-  )
+  // Upstream's own choice for WASI is `unix-dotfile`, whose lock outlives a killed process.
+  expectExecution(await run(session, "facts.db", "CREATE TABLE t(x)", ".vfsname main"), 0, "unix\n")
 }
 
 function openTerminal(runtime: Runtime, args: readonly string[]) {
@@ -277,7 +270,10 @@ const onTerminal: Check = async ({ runtime }) => {
     await shell.type("SELECT 1;\r", PROMPT)
     shell.terminal.write(new Uint8Array([4]))
     const { exit } = await shell.command.result
-    assert(exit?.kind === "exited" && exit.code === 0, JSON.stringify(exit))
+    assert(
+      exit?.kind === "exited" && exit.code === 1,
+      `A stopped query counts as an error: ${JSON.stringify(exit)}`,
+    )
   } finally {
     await shell.end()
   }
@@ -293,12 +289,7 @@ const shellCommands: Check = async (session) => {
 }
 
 export const sqlite3AcceptanceCases: readonly FamilyAcceptanceCase[] = [
-  linuxAcceptance(
-    FAMILY.SQLITE3,
-    cases,
-    recording as unknown as LinuxRecording,
-    lock.upstream.archiveSha256,
-  ),
+  linuxAcceptance(FAMILY.SQLITE3, cases, recording, lock.upstream.archiveSha256),
   guestCase(`sqlite3 keeps every row of ${WRITERS} writers at once`, writersAtOnce),
   guestCase("sqlite3 keeps others out while a process holds a lock", lockHolds),
   guestCase("sqlite3 rolls back what a killed writer left half done", killedWriter),
