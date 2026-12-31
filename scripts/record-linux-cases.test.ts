@@ -107,12 +107,18 @@ async function copyInstead() {
   await files.chmod(at("b"), 0o200)
 }
 
+async function linkToTime() {
+  await files.unlink(at("pointer"))
+  await files.symlink(`time ${FUTURE_SECONDS}000000000 absent`, at("pointer"))
+}
+
 /** What a wrong Waffle would do after the script. The replay has to find each. */
 const faults: readonly (readonly [name: string, what: string, wrong: () => Promise<unknown>])[] = [
   [FIFO, "a file instead of a FIFO", async () => (pipeKind = "file")],
   [HARD_LINKS, "a file that its owner may read", () => files.chmod(at("a"), 0o600)],
   [HARD_LINKS, "two files with the same content", copyInstead],
   [TIMES, "another fraction of a second", () => setTime("later", FUTURE_SECONDS + 0.25)],
+  [TIMES, "a link of the run whose target reads like a time", linkToTime],
   [TIMES, "another time of a symbolic link", () => setTime("pointer", FUTURE_SECONDS + 1)],
   [TIMES, "a time from before the run", () => setTime("new", 1)],
   [NAMES, "no file __proto__", () => files.unlink(at("__proto__"))],
