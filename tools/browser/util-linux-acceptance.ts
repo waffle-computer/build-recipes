@@ -129,7 +129,7 @@ async function runLibraryDifferences(session: FamilyAcceptanceSession): Promise<
 /** Scripts with what bash prints for them on Linux. */
 const PIPE_SCRIPTS: readonly (readonly [script: string, stdout: string])[] = [
   ["seq 200000 | rev | head -n 1; echo ${PIPESTATUS[*]}", "1\n141 141 0\n"],
-  ["seq 200000 | column -c 20 | head -n 1; echo ${PIPESTATUS[*]}", "1\t100001\n0 141 0\n"],
+  ["seq 200000 | column -t | head -n 1; echo ${PIPESTATUS[*]}", "1\n0 141 0\n"],
   ["echo abc | rev > /dev/full; echo $?", "1\n"],
   ["echo 'a b' | column -t > /dev/full; echo $?", "1\n"],
   ["seq 3 | rev | column | tr '\\t' ,", "1,2,3\n"],

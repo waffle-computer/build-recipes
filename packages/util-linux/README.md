@@ -40,3 +40,7 @@ Differences that come from musl, Waffle's C library:
 - `rev` stops at a byte that isn't UTF-8, as on Linux, but calls it `Illegal byte sequence`.
 - Without a locale both programs read UTF-8. glibc needs `LC_ALL=C.UTF-8` or another UTF-8 locale for that.
 - With `LC_ALL=C` every byte is one character. glibc's `rev` refuses bytes above 127 there, and its `column` writes them as `\xff`.
+
+## Known faults of the release
+
+Outside of tables, `column` 2.42.4 enlarges its list by 1000 entries for every line it reads. 20,000 lines fit into the program's 256 MiB, and with 50,000 it stops with `Out of memory`. On 64-bit Linux the unused part takes only address space. With several files, a long one after a short one can also write past that list. Upstream has a [fix under review](https://github.com/util-linux/util-linux/pull/4879). Tables (`-t`) and JSON (`-J`) don't use the list. A table of 400,000 lines works.
