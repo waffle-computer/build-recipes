@@ -2,6 +2,7 @@ import assert from "node:assert/strict"
 import { readFileSync } from "node:fs"
 import { join, resolve } from "node:path"
 import { familyUpstream, verifyCompiledNotices } from "../../../tools/notices/compiled-sources.ts"
+import { pinnedArchive } from "../../../tools/offline/upstream-archives.ts"
 import { extractPinnedSource, pinnedSourceIdentity } from "../../../tools/pinned-source.ts"
 import { FAMILY } from "../../../tools/release-schema.ts"
 import { sha256Hex } from "../../../tools/runtime-bootstrap.ts"
@@ -29,13 +30,7 @@ function verifySource(source: string) {
 }
 
 export function prepareSource() {
-  const archive = {
-    label: FAMILY.SQLITE3,
-    url: upstream.archive,
-    sha256: upstream.archiveSha256,
-    bytes: upstream.archiveBytes,
-  }
-  const source = { archive, patches: [] }
+  const source = { archive: pinnedArchive(FAMILY.SQLITE3, upstream), patches: [] }
   const directory = join(root, ".sources", pinnedSourceIdentity(source))
   return extractPinnedSource(source, directory, verifySource)
 }
