@@ -48,7 +48,12 @@ function compile(source: string, config: ReturnType<typeof wasiBuildConfiguratio
   try {
     execFileSync(
       join(source, "configure"),
-      [`--host=${config.target}`, "--disable-dependency-tracking"],
+      [
+        `--host=${config.target}`,
+        "--disable-dependency-tracking",
+        // The C library has it, but its stdlib.h does not declare it. gzip brings its own.
+        "ac_cv_func_qsort_r=no",
+      ],
       options,
     )
     // `make gzip` alone leaves out the files that every other target makes first.
