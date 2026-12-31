@@ -1,0 +1,13 @@
+{
+  "schemaVersion": 1,
+  "upstream": {
+    "name": "GNU Awk",
+    "version": "5.4.2",
+    "repository": "https://git.savannah.gnu.org/git/gawk.git",
+    "archive": "https://ftp.gnu.org/gnu/gawk/gawk-5.4.2.tar.xz",
+    "archiveSha256": "b95e4909533b5f988c6b5e5539b3b3ddf76e7d7df02ca2e5b5b7d6f62db78e6a",
+    "archiveBytes": 3888524,
+    "license": "GPL-3.0-or-later AND LGPL-2.1-or-later AND BSD-2-Clause AND BSD-3-Clause",
+    "licenseSha256": "8ceb4b9ee5adedde47b31e975c1d90c73ad27b6b165a1dcd80c7c545eb65b903"
+  }
+}
