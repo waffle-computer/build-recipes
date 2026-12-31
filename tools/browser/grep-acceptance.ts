@@ -43,11 +43,14 @@ async function runNames(session: FamilyAcceptanceSession): Promise<void> {
   }
 }
 
+/** TypeScript gives every recorded folder the file names of all of them, as names that may be absent. */
+const recorded = recording as unknown as LinuxRecording
+
 /** The names are decided in `grep.c`, so its hash stands for the source, which has no archive. */
 export const grepLinuxCases = linuxAcceptance(
   FAMILY.GREP,
   cases,
-  recording as LinuxRecording,
+  recorded,
   sources.upstream.files["grep.c"].sha256,
 )
 
