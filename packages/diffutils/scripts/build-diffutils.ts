@@ -24,7 +24,7 @@ import {
 } from "@waffle-os/runtime/tooling"
 import { CHECKOUT_PATH_MAP } from "../../../tools/offline/build-paths.ts"
 import { familyUpstream, verifyCompiledNotices } from "../../../tools/notices/compiled-sources.ts"
-import { FAMILY } from "../../../tools/release-schema.ts"
+import { DIFFUTILS_PROGRAM_IDS, FAMILY } from "../../../tools/release-schema.ts"
 import { readOrDownloadPinnedArchive } from "../../../tools/offline/archive-download.ts"
 import { withPinnedProgramPreparation } from "../../../tools/wafflify-cli.ts"
 import {
@@ -41,6 +41,9 @@ import {
 import { generateDiffutilsNotices } from "./notices.ts"
 
 export { packageRoot, source, workspaceRoot } from "./build-config.ts"
+// sdiff keeps its 64 KiB editor buffer in the main stack frame. Leave the
+// usual 64 KiB for its other locals and the functions it calls.
+const SDIFF_STACK_BYTES = 128 * 1024
 const receipt = resolve(source, ".waffle-source")
 const sourceIdentity = sourceLock.upstream.archiveSha256
 
@@ -148,16 +151,21 @@ export async function buildDiffutils(options: DiffutilsBuildOptions = {}) {
   })
   if (options.execute === undefined) {
     // Automake does not relink existing executables when only LDFLAGS changes.
-    rmSync(resolve(activeReleaseDir, "diff"), { force: true })
-    rmSync(resolve(activeReleaseDir, "cmp"), { force: true })
+    for (const name of DIFFUTILS_PROGRAM_IDS)
+      rmSync(resolve(activeReleaseDir, name), { force: true })
   }
-  execute("make", ["-C", activeReleaseDir, "-j2", "paths.h", "version.h", "diff", "cmp"], {
-    cwd: workspaceRoot,
-    env,
-    stdio: "inherit",
-  })
-  verifier(resolve(activeReleaseDir, "diff"), { sdk: config.sdk, profile: "shared" })
-  verifier(resolve(activeReleaseDir, "cmp"), { sdk: config.sdk, profile: "shared" })
+  const targets = [
+    "-C",
+    activeReleaseDir,
+    "-j2",
+    `--eval=sdiff: private LDFLAGS += -Wl,-z,stack-size=${SDIFF_STACK_BYTES}`,
+    "paths.h",
+    "version.h",
+  ].concat(DIFFUTILS_PROGRAM_IDS)
+  execute("make", targets, { cwd: workspaceRoot, env, stdio: "inherit" })
+  for (const name of DIFFUTILS_PROGRAM_IDS) {
+    verifier(resolve(activeReleaseDir, name), { sdk: config.sdk, profile: "shared" })
+  }
 }
 
 interface ProgramSize {
@@ -168,7 +176,7 @@ interface ProgramSize {
 }
 
 function stageGuest(
-  program: "diff" | "cmp",
+  program: (typeof DIFFUTILS_PROGRAM_IDS)[number],
   sdk: string,
   prepare: ProgramPreparation,
 ): ProgramSize {
@@ -189,10 +197,11 @@ function stageGuest(
 export async function stageDiffutils() {
   mkdirSync(resolve(packageRoot, "dist"), { recursive: true })
   const config = wasiBuildConfiguration(familyRecipe, { profile: true })
-  const programs = await withPinnedProgramPreparation((prepare) => ({
-    diff: stageGuest("diff", config.sdk, prepare("diff")),
-    cmp: stageGuest("cmp", config.sdk, prepare("cmp")),
-  }))
+  const programs = await withPinnedProgramPreparation((prepare) =>
+    Object.fromEntries(
+      DIFFUTILS_PROGRAM_IDS.map((name) => [name, stageGuest(name, config.sdk, prepare(name))]),
+    ),
+  )
   const sizes = {
     schemaVersion: 1,
     upstreamVersion: sourceLock.upstream.version,

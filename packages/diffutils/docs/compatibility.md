@@ -1,6 +1,6 @@
 # diffutils compatibility
 
-This package compiles the GNU diffutils 3.12 `diff` and `cmp` implementations. It does not substitute a JavaScript diff algorithm or recognize a fixed set of command lines.
+This package compiles all four programs in GNU diffutils 3.12. It does not substitute a JavaScript diff algorithm or recognize a fixed set of command lines.
 
 The 24-case corpus in `tests/cases.ts` runs against native GNU diffutils 3.12 and the staged Wasm guests with identical files, arguments, stdin, locale, and timezone. It compares exit status, stdout, and stderr exactly. Covered workflows include unified and context output, custom context widths, `-q`, `-r`, `-N`, `-w`, `-b`, ordinary and silent `cmp`, `cmp -l`, stdin, missing files, and exit statuses 0, 1, and 2.
 
@@ -10,8 +10,8 @@ The Linux recording in `tests/linux-recording.json` also checks dates with fixed
 
 ## Scope and known differences
 
-- Only `diff` and `cmp` are packaged. GNU `diff3` and `sdiff` start `diff` as a subprocess, which this package does not adapt or test.
 - `--paginate` runs `pr -h HEADER` through `/bin/sh`. Install `pr` separately. A nonzero pager status gives exit 2. If the pager is missing or stops reading early, `diff` can receive SIGPIPE before it sees the status.
+- `diff3` and `sdiff -o` run `diff` through `/bin/sh`. Without `-o`, `sdiff` executes `diff` directly. Install an editor for interactive editing.
 - Directory sorting, time zones and signal handling use the C library.
 
 ## Recheck

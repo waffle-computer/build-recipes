@@ -867,7 +867,7 @@ describe("verifyFamilyBundleDirectory and safe bundle publishing", () => {
         verifyFamilyBundleDirectory(diffutils.bundleDir, "diffutils").manifest.programs.map(
           (p) => p.id,
         ),
-      ).toEqual(["diff", "cmp"])
+      ).toEqual(["diff", "cmp", "diff3", "sdiff"])
 
       const swappedWasm = cloneBundle(diffutils.bundleDir, root, "swapped-wasm")
       writeManifest(swappedWasm, {

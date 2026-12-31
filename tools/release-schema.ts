@@ -73,6 +73,7 @@ export const BLENDER_PROGRAM_ID = FAMILY.BLENDER
 export const BLENDER_LINKED_ROUTE_ID = "blender-upstream-cxx"
 export const BTOP_PROGRAM_ID = FAMILY.BTOP
 export const GIT_PROGRAM_ID = "git"
+export const DIFFUTILS_PROGRAM_IDS = ["diff", "cmp", "diff3", "sdiff"] as const
 export const DASH_PROGRAM_ID = "dash"
 export const BASH_PROGRAM_ID = "bash"
 export const HOSTCTL_PROGRAM_ID = "hostctl"
@@ -131,7 +132,7 @@ export const CANONICAL_PROGRAMS: Readonly<Record<CanonicalFamily, readonly strin
     "which",
   ],
   [FAMILY.DASH]: [DASH_PROGRAM_ID],
-  diffutils: ["cmp", "diff"],
+  diffutils: DIFFUTILS_PROGRAM_IDS.toSorted(),
   [FAMILY.FASTFETCH]: [FAMILY.FASTFETCH],
   findutils: ["find", "xargs"],
   [FAMILY.GIT_WASI]: [GIT_PROGRAM_ID],

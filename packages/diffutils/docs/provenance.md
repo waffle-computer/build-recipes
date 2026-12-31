@@ -8,4 +8,4 @@ GNU diffutils was selected because it implements the actual workflows agents alr
 
 Configure uses `ac_cv_path_PR_PROGRAM=pr` so that the guest shell finds `pr` on its search path. The shared process profile provides `popen` and `pclose`. It has no `fork`, so GNU diff uses its own pipe through the shell.
 
-The TypeScript build, packaging, test, and catalog files are original Waffle adapters. They are licensed under the package MIT license. The build disables NLS, links Waffle's `waffle-process.o` profile, optimizes for size with `-Oz`, caps guest memory at 256 MiB, removes Wasm name sections, and emits Brotli quality 11 artifacts. It builds only the `diff` and `cmp` targets.
+The TypeScript build, packaging, test, and catalog files are original Waffle adapters. They are licensed under the package MIT license. The build disables NLS, links Waffle's `waffle-process.o` profile, optimizes for size with `-Oz`, caps guest memory at 256 MiB, removes Wasm name sections, and emits Brotli quality 11 artifacts. GNU diff3 and interactive sdiff use `popen` to read from `diff`. The editor runs through `system`. Neither program needs a separate Wasm file for `fork`.

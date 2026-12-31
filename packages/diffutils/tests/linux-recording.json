@@ -333,6 +333,40 @@
       ]
     },
     {
+      "name": "sdiff runs diff directly with side-by-side options",
+      "definition": "951573c0db5d348e73ac8b212064fa4a2051cc97328e722f4b396894b1f9d5e5",
+      "run": [
+        {
+          "argv": ["sdiff", "-s", "mine", "other"],
+          "status": 1,
+          "stdout": "mine\t\t\t\t\t\t\t      |\tfirst\nlast\t\t\t\t\t\t\t      |\tother\n",
+          "stderr": ""
+        },
+        {
+          "argv": ["sdiff", "-l", "-w", "35", "mine", "other"],
+          "status": 1,
+          "stdout": "mine\t      |\tfirst\ncommon\t      (\nlast\t      |\tother\n",
+          "stderr": ""
+        },
+        {
+          "argv": ["sdiff", "-w", "25", "mine", "mine"],
+          "status": 0,
+          "stdout": "mine\t\tmine\ncommon\t\tcommon\nlast\t\tlast\n",
+          "stderr": ""
+        },
+        {
+          "argv": ["sdiff", "mine", "other"],
+          "status": 2,
+          "stdout": "",
+          "stderr": "sdiff: diff: No such file or directory\n"
+        }
+      ],
+      "files": [
+        ["mine", "file 644 time 1767323045000000000 \"mine\\ncommon\\nlast\\n\""],
+        ["other", "file 644 time 1767323045000000000 \"first\\ncommon\\nother\\n\""]
+      ]
+    },
+    {
       "name": "paginate one file and a directory with pr exiting 0",
       "definition": "dc4a5cdfee456e93d855985505d367d01e1df1f31e17b1ea0b29ce7d56f1ab4d",
       "run": [
@@ -394,6 +428,171 @@
         ["right", "directory 755 time 1767323045000000000"],
         ["right/a", "file 644 time 1767323045000000000 \"new\\n\""],
         ["right/second file", "file 644 time 1767323045000000000 \"2\\n\""]
+      ]
+    },
+    {
+      "name": "three-way comparisons, clean merge and ed scripts",
+      "definition": "99cb6b7deaf3b409b91b19b51e78d45614998df374127d4ae4f9a15204dc7d6f",
+      "run": [
+        {
+          "argv": ["diff3", "mine", "base", "other"],
+          "status": 0,
+          "stdout": "====1\n1:1c\n  mine\n2:1c\n3:1c\n  first\n====3\n1:3c\n2:3c\n  last\n3:3c\n  other\n",
+          "stderr": ""
+        },
+        {
+          "argv": ["diff3", "mine", "mine", "mine"],
+          "status": 0,
+          "stdout": "",
+          "stderr": ""
+        },
+        {
+          "argv": ["diff3", "-m", "mine", "base", "other"],
+          "status": 0,
+          "stdout": "mine\ncommon\nother\n",
+          "stderr": ""
+        },
+        {
+          "argv": ["diff3", "-e", "mine", "base", "other"],
+          "status": 0,
+          "stdout": "3c\nother\n.\n",
+          "stderr": ""
+        },
+        {
+          "argv": ["diff3", "-A", "mine", "base", "other"],
+          "status": 0,
+          "stdout": "3c\nother\n.\n",
+          "stderr": ""
+        },
+        {
+          "argv": ["diff3", "-E", "mine", "base", "other"],
+          "status": 0,
+          "stdout": "3c\nother\n.\n",
+          "stderr": ""
+        },
+        {
+          "argv": ["diff3", "-3", "mine", "base", "other"],
+          "status": 0,
+          "stdout": "3c\nother\n.\n",
+          "stderr": ""
+        },
+        {
+          "argv": ["diff3", "-x", "mine", "base", "other"],
+          "status": 0,
+          "stdout": "",
+          "stderr": ""
+        },
+        {
+          "argv": ["diff3", "-X", "mine", "base", "other"],
+          "status": 0,
+          "stdout": "",
+          "stderr": ""
+        }
+      ],
+      "files": [
+        ["base", "file 644 time 1767323045000000000 \"first\\ncommon\\nlast\\n\""],
+        ["mine", "file 644 time 1767323045000000000 \"mine\\ncommon\\nlast\\n\""],
+        ["other", "file 644 time 1767323045000000000 \"first\\ncommon\\nother\\n\""]
+      ]
+    },
+    {
+      "name": "conflict markers, labels, ed scripts and conflicting exit status",
+      "definition": "a518a02628b4f1abe81f772207dc9ef4a00811621b95d50840679764f9ea0dc5",
+      "run": [
+        {
+          "argv": ["diff3", "-m", "mine", "base", "conflict"],
+          "status": 1,
+          "stdout": "<<<<<<< mine\nmine\n||||||| base\nfirst\n=======\ntheir first\n>>>>>>> conflict\ncommon\nother\n",
+          "stderr": ""
+        },
+        {
+          "argv": ["diff3", "-e", "mine", "base", "conflict"],
+          "status": 0,
+          "stdout": "3c\nother\n.\n1c\ntheir first\n.\n",
+          "stderr": ""
+        },
+        {
+          "argv": ["diff3", "-A", "mine", "base", "conflict"],
+          "status": 1,
+          "stdout": "3c\nother\n.\n1a\n||||||| base\nfirst\n=======\ntheir first\n>>>>>>> conflict\n.\n0a\n<<<<<<< mine\n.\n",
+          "stderr": ""
+        },
+        {
+          "argv": ["diff3", "-E", "mine", "base", "conflict"],
+          "status": 1,
+          "stdout": "3c\nother\n.\n1a\n=======\ntheir first\n>>>>>>> conflict\n.\n0a\n<<<<<<< mine\n.\n",
+          "stderr": ""
+        },
+        {
+          "argv": ["diff3", "-3", "mine", "base", "conflict"],
+          "status": 0,
+          "stdout": "3c\nother\n.\n",
+          "stderr": ""
+        },
+        {
+          "argv": ["diff3", "-x", "mine", "base", "conflict"],
+          "status": 0,
+          "stdout": "1c\ntheir first\n.\n",
+          "stderr": ""
+        },
+        {
+          "argv": ["diff3", "-X", "mine", "base", "conflict"],
+          "status": 0,
+          "stdout": "1c\ntheir first\n.\n",
+          "stderr": ""
+        },
+        {
+          "argv": [
+            "diff3",
+            "-m",
+            "-L",
+            "ours",
+            "-L",
+            "base",
+            "-L",
+            "theirs",
+            "mine",
+            "base",
+            "conflict"
+          ],
+          "status": 1,
+          "stdout": "<<<<<<< ours\nmine\n||||||| base\nfirst\n=======\ntheir first\n>>>>>>> theirs\ncommon\nother\n",
+          "stderr": ""
+        }
+      ],
+      "files": [
+        ["base", "file 644 time 1767323045000000000 \"first\\ncommon\\nlast\\n\""],
+        ["conflict", "file 644 time 1767323045000000000 \"their first\\ncommon\\nother\\n\""],
+        ["mine", "file 644 time 1767323045000000000 \"mine\\ncommon\\nlast\\n\""]
+      ]
+    },
+    {
+      "name": "stdin as each of the three files and a quoted path",
+      "definition": "d21776c4dee4f187bf8644b1337613ed0bf9b3f160608485e586d29217fe427a",
+      "run": [
+        {
+          "argv": ["diff3", "-m", "mine", "-", "other's file"],
+          "status": 0,
+          "stdout": "mine\ncommon\nother\n",
+          "stderr": ""
+        },
+        {
+          "argv": ["diff3", "-m", "mine", "base", "-"],
+          "status": 0,
+          "stdout": "mine\ncommon\nother\n",
+          "stderr": ""
+        },
+        {
+          "argv": ["diff3", "-", "base", "other's file"],
+          "status": 0,
+          "stdout": "====1\n1:1c\n  mine\n2:1c\n3:1c\n  first\n====3\n1:3c\n2:3c\n  last\n3:3c\n  other\n",
+          "stderr": ""
+        }
+      ],
+      "files": [
+        ["base", "file 644 time 1767323045000000000 \"first\\ncommon\\nlast\\n\""],
+        ["mine", "file 644 time 1767323045000000000 \"mine\\ncommon\\nlast\\n\""],
+        ["other's file", "file 644 time 1767323045000000000 \"first\\ncommon\\nother\\n\""]
       ]
     }
   ]

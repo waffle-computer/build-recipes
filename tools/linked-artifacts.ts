@@ -16,6 +16,7 @@ import {
   BTOP_PROGRAM_ID,
   CONTINUATION_FORK,
   DASH_PROGRAM_ID,
+  DIFFUTILS_PROGRAM_IDS,
   FAMILY,
   GIT_PROGRAM_ID,
   HOSTCTL_PROGRAM_ID,
@@ -117,7 +118,7 @@ export const LINKED_ARTIFACTS: readonly LinkedRoute[] = [
   {
     id: "diffutils-gnu-c",
     packageName: "diffutils",
-    commands: ["diff", "cmp"],
+    commands: DIFFUTILS_PROGRAM_IDS,
     target: wasiTarget,
   },
   { id: "python-cpython-c", packageName: "python", commands: ["python"], target: wasiTarget },

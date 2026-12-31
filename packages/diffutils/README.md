@@ -1,6 +1,6 @@
 # Waffle diffutils
 
-Builds GNU `diff` and `cmp` 3.12 as raw `wasm32-wasip1` programs for Waffle runtimes, exposing `/usr/bin/diff`, `/bin/diff`, `/usr/bin/cmp`, and `/bin/cmp`.
+GNU diffutils 3.12 provides `diff`, `cmp`, `diff3` and `sdiff` under `/usr/bin` and `/bin`. To merge files with `diff3 -m` or `sdiff -o`, install `diff` on the search path and provide `/bin/sh`. Set `EDITOR` for the interactive `e` command.
 
 The build downloads only the checksum-verified GNU release archive. The source builds unmodified. For pagination, install a shell at `/bin/sh` and put `pr` on its search path.
 
