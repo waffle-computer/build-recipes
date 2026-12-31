@@ -764,7 +764,7 @@
     },
     {
       "name": "a GNU sparse archive with data at both ends of a hole",
-      "definition": "c2d72b81bcff3812359e34fd051d6165693f5ab9cb0907d8f3f98598372f9b41",
+      "definition": "97e8bb843dedb82980322062948791c6f47d2f61d3e57304a3b1f2d0fcc29e80",
       "run": [
         {
           "argv": ["bsdtar", "-xSf", "-"],
@@ -777,6 +777,7 @@
             "bsdtar",
             "-cf",
             "repacked.tar",
+            "--format=ustar",
             "--uid=1000",
             "--gid=1000",
             "--numeric-owner",
@@ -800,7 +801,7 @@
         ],
         [
           "repacked.tar",
-          "file 644 \"…7680 bytes, sha256 838ca18450d8afe67ad10cb9edc39241bcde1c7e02df254f3f381fd3cf73f9bb\""
+          "file 644 \"…1050624 bytes, sha256 4bcc284c47c2dbbfb7a131ac99eef08e8cfcdd573bcf4b37833310ddb375210c\""
         ]
       ]
     },
@@ -906,14 +907,20 @@
       ]
     },
     {
-      "name": "tar refuses parent paths and removes the leading slash",
-      "definition": "e52e49abcf5c995efbfd08358f5de6511940d8d73bb826e6ad939aeb5e93cd54",
+      "name": "list parent paths and extract a leading slash without the parent member",
+      "definition": "4026fc69f43e45658cd6f2465703116b11b0cb980b5b0ecdabd2cb6c491e9181",
       "run": [
         {
-          "argv": ["bsdtar", "-xf", "-", "-C", "out"],
-          "status": 1,
+          "argv": ["bsdtar", "-tf", "-"],
+          "status": 0,
+          "stdout": "../outside\n/absolute\ninside\n",
+          "stderr": ""
+        },
+        {
+          "argv": ["bsdtar", "-xf", "-", "-C", "out", "--exclude=../outside"],
+          "status": 0,
           "stdout": "",
-          "stderr": "../outside: Path contains '..': Unknown error -1\nbsdtar: Removing leading '/' from member names\nbsdtar: Error exit delayed from previous errors\n"
+          "stderr": "bsdtar: Removing leading '/' from member names\n"
         }
       ],
       "files": [

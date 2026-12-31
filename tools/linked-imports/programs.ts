@@ -4,13 +4,34 @@ import { BLENDER_LINKED_IMPORTS } from "./blender.ts"
 // share a row. Names within a namespace are sorted so import numbering can change under optimization.
 const contracts: readonly [readonly string[], Readonly<Record<string, string>>][] = [
   [
-    ["tar-libarchive-c/tar", "libarchive-c/bsdtar", "libarchive-c/unzip"],
+    ["tar-libarchive-c/tar"],
     {
       runtime_fs:
         "chdir fchdir fd_add_seals fd_filestat_ext fd_filestat_set_mode fd_get_seals nprocessors path_access path_create_directory_mode path_filestat_ext path_filestat_set_mode path_mkfifo path_open_mode sysinfo umask uname_release",
       runtime_proc: "claim_signal clock_nanosleep fd_cloexec fd_dup prlimit signal signal_mask",
       wasi_snapshot_preview1:
         "args_get args_sizes_get clock_time_get environ_get environ_sizes_get fd_close fd_fdstat_get fd_fdstat_set_flags fd_filestat_get fd_filestat_set_size fd_filestat_set_times fd_read fd_readdir fd_seek fd_tell fd_write path_create_directory path_filestat_get path_filestat_set_times path_link path_open path_readlink path_remove_directory path_rename path_symlink path_unlink_file poll_oneoff proc_exit random_get",
+    },
+  ],
+  [
+    ["libarchive-c/bsdtar"],
+    {
+      runtime_fs:
+        "chdir fchdir fd_add_seals fd_filestat_ext fd_filestat_set_mode fd_get_seals fd_statfs nprocessors path_access path_create_directory_mode path_filestat_ext path_filestat_set_mode path_mkfifo path_open_mode sysinfo umask uname_release",
+      runtime_proc:
+        "claim_signal clock_nanosleep dup fd_cloexec fd_dup kill kill_group pipe2 prlimit probe_process process_id signal signal_mask spawn tty_ioctl waitid",
+      wasi_snapshot_preview1:
+        "args_get args_sizes_get clock_time_get environ_get environ_sizes_get fd_close fd_fdstat_get fd_fdstat_set_flags fd_filestat_get fd_filestat_set_size fd_filestat_set_times fd_read fd_readdir fd_seek fd_tell fd_write path_create_directory path_filestat_get path_filestat_set_times path_link path_open path_readlink path_remove_directory path_rename path_symlink path_unlink_file poll_oneoff proc_exit random_get",
+    },
+  ],
+  [
+    ["libarchive-c/unzip"],
+    {
+      runtime_fs: "fd_filestat_ext path_create_directory_mode path_filestat_ext path_open_mode",
+      runtime_proc:
+        "claim_signal clock_nanosleep kill kill_group probe_process process_id signal signal_mask tty_ioctl",
+      wasi_snapshot_preview1:
+        "args_get args_sizes_get environ_get environ_sizes_get fd_close fd_fdstat_get fd_fdstat_set_flags fd_filestat_get fd_filestat_set_times fd_read fd_seek fd_tell fd_write path_create_directory path_filestat_get path_filestat_set_times path_open path_symlink path_unlink_file poll_oneoff proc_exit",
     },
   ],
   [

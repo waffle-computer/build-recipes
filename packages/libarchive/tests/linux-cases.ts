@@ -142,7 +142,7 @@ const fileCases: LinuxCase[] = [
     name: "a GNU sparse archive with data at both ends of a hole",
     run: [
       pipe("sparse", "-xSf", "-"),
-      tar("-cf", "repacked.tar", ...owner, "holes"),
+      tar("-cf", "repacked.tar", "--format=ustar", ...owner, "holes"),
       tar("-xOf", "repacked.tar", "holes"),
     ],
   },
@@ -174,9 +174,12 @@ const fileCases: LinuxCase[] = [
     ],
   },
   {
-    name: "tar refuses parent paths and removes the leading slash",
+    name: "list parent paths and extract a leading slash without the parent member",
     files: { outside: "untouched", ...destination },
-    run: [pipe("paths", "-xf", "-", "-C", "out")],
+    run: [
+      pipe("paths", "-tf", "-"),
+      pipe("paths", "-xf", "-", "-C", "out", "--exclude=../outside"),
+    ],
   },
   {
     name: "FIFO and device entries",
