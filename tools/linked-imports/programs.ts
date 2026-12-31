@@ -6,10 +6,9 @@ const contracts: readonly [readonly string[], Readonly<Record<string, string>>][
   [
     ["less-upstream-c/lessecho"],
     {
-      runtime_fs: "fd_add_seals fd_get_seals",
-      runtime_proc: "fd_cloexec fd_dup",
+      runtime_proc: "clock_nanosleep signal",
       wasi_snapshot_preview1:
-        "args_get args_sizes_get fd_close fd_fdstat_get fd_fdstat_set_flags fd_seek fd_write poll_oneoff proc_exit",
+        "args_get args_sizes_get fd_fdstat_get fd_seek fd_write poll_oneoff proc_exit",
     },
   ],
   [
