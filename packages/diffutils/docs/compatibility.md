@@ -6,13 +6,13 @@ The 24-case corpus in `tests/cases.ts` runs against native GNU diffutils 3.12 an
 
 The Waffle acceptance test runs the same corpus through the optional on-demand catalog. Unified and context file headers are excluded there because the in-memory filesystem assigns different timestamps. The Node WASI command harness (`tools/program-wasi-command.ts`) still checks those headers byte for byte against native GNU diffutils 3.12, and verifies non-root relative `diff` and `cmp` runs with `PWD` absent or forged.
 
+The Linux recording in `tests/linux-recording.json` also checks dates with fixed file times, binary input, directory ordering, color and pagination. The terminal cases interrupt a colored line and check that `diff` resets the color before it exits by signal. Pagination cases run when the catalog includes Dash.
+
 ## Scope and known differences
 
 - Only `diff` and `cmp` are packaged. GNU `diff3` and `sdiff` start `diff` as a subprocess, which this package does not adapt or test.
-- `--paginate` fails with exit status 2. It starts `pr` through `/bin/sh`, but no `pr` program is packaged, and `patches/gnu-wasi.patch` does not read the child's exit status, so it reports a failure even when a `pr` is installed.
-- Signal actions and masks are stubs on WASI. Waffle interruption still applies at the runtime boundary.
-- Directory sorting uses byte order on WASI. Native locale-specific collation and locale error recovery are unavailable.
-- Timezone environment changes do not call `tzset` on WASI. Tests use `TZ=UTC`; native and Wasm timestamps then match.
+- `--paginate` runs `pr -h HEADER` through `/bin/sh`. Install `pr` separately. If it is missing or returns a nonzero status, `diff` reports trouble and exits with status 2.
+- Directory sorting, time zones and signal handling use the C library.
 
 ## Recheck
 

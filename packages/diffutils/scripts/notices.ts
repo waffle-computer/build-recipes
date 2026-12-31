@@ -10,6 +10,7 @@ export function generateDiffutilsNotices() {
   const license = readFileSync(resolve(packageRoot, "LICENSE.gnu"), "utf8")
   const gnulibLicenses = [
     "LICENSE.GPL-2.0.txt",
+    "LICENSE.LGPL-2.0.txt",
     "LICENSE.LGPL-2.1.txt",
     "LICENSE.LGPL-3.0.txt",
   ].map((name) => {
@@ -22,7 +23,7 @@ export function generateDiffutilsNotices() {
     `License: ${sourceLock.upstream.license}`,
     `Source: ${sourceLock.upstream.archive}`,
     `SHA-256: ${sourceLock.upstream.archiveSha256}`,
-    "Local WASI adaptations are recorded in patches/gnu-wasi.patch.",
+    "Built from the unmodified GNU release archive.",
     "The Gnulib files under lib/ keep the license named in their own header.",
     "",
     license,

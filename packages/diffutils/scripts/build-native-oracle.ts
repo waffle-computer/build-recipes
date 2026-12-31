@@ -13,9 +13,9 @@ import {
 } from "node:fs"
 import { resolve } from "node:path"
 import { readOrDownloadPinnedArchive } from "../../../tools/offline/archive-download.ts"
-import { sourceLock, upstreamArchive, workspaceRoot } from "./build-config.ts"
+import { configureOptions, sourceLock, upstreamArchive, workspaceRoot } from "./build-config.ts"
 
-const recipeIdentity = "gnu-diffutils-native-oracle-v1"
+const recipeIdentity = "gnu-diffutils-native-oracle-v2"
 const nativeOracleRoot = resolve(
   process.env.NATIVE_ORACLE_ROOT ?? resolve(workspaceRoot, ".build/diffutils-native-oracle"),
 )
@@ -167,7 +167,8 @@ async function buildNativeOracle(compiler: CompilerIdentity): Promise<void> {
   try {
     writeFileSync(archive, await readOrDownloadPinnedArchive(upstreamArchive))
     run("tar", ["-xJf", archive, "--strip-components=1", "-C", source], workspaceRoot)
-    run(resolve(source, "configure"), ["--disable-nls", "--disable-rpath"], build)
+    // Exercise the same popen implementation as the guest without the fork profile.
+    run(resolve(source, "configure"), configureOptions.concat("ac_cv_func_fork_works=no"), build)
     run("make", ["-C", resolve(build, "lib"), "-j2"], workspaceRoot)
     run(
       "make",

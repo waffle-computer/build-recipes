@@ -27,3 +27,12 @@ export const familyRecipe = {
   root: workspaceRoot,
   waffle: runtimeBuildInputs().root,
 } satisfies WasiBuildRecipe
+
+// Both builds resolve the pager in the shell's PATH, independent of the build machine.
+export const configureOptions = [
+  "--disable-nls",
+  "--disable-rpath",
+  "--without-libiconv-prefix",
+  "--without-libintl-prefix",
+  "ac_cv_path_PR_PROGRAM=pr",
+]

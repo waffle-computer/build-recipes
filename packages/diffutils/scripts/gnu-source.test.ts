@@ -11,26 +11,11 @@ import {
 import { buildDiffutils, packageRoot } from "./build-diffutils.ts"
 import { sourceLock } from "./build-config.ts"
 
-test("GNU source archive and local adaptation are immutably pinned", () => {
+test("GNU source archive is pinned", () => {
   assert.equal(sourceLock.upstream.version, "3.12")
   assert.match(sourceLock.upstream.archiveSha256, /^[0-9a-f]{64}$/)
   assert.ok(sourceLock.upstream.archive.endsWith("diffutils-3.12.tar.xz"))
-  const patch = readFileSync(resolve(packageRoot, "patches/gnu-wasi.patch"), "utf8")
-  const paths = Array.from(patch.matchAll(/^--- a\/(\S+)$/gm), (match) => match[1])
-  assert.deepEqual(paths, [
-    "lib/signal.in.h",
-    "lib/getdtablesize.c",
-    "lib/pclose.c",
-    "lib/popen.c",
-    "lib/sigaction.c",
-    "lib/time_rz.c",
-    "lib/mktime.c",
-    "src/system.h",
-    "src/dir.c",
-    "src/util.c",
-  ])
-  assert.ok(patch.includes("__wasi__"))
-  assert.ok(!patch.includes("/work/tmp/"))
+  assert.equal(sourceLock.upstream.archiveBytes, 1938800)
   assert.ok(
     readFileSync(resolve(packageRoot, "LICENSE.gnu"), "utf8").includes(
       "GNU GENERAL PUBLIC LICENSE",
@@ -79,6 +64,7 @@ test("build recipe compiles only optimized diff and cmp guests", async (context)
   assert.ok(configure)
   assert.ok(configure.command.endsWith("/.sources/diffutils/configure"))
   assert.ok(configure.args.includes("--disable-nls"))
+  assert.ok(configure.args.includes("ac_cv_path_PR_PROGRAM=pr"))
   assert.match(configure.env.CFLAGS ?? "", /-Oz/)
   assert.ok((configure.env.CFLAGS ?? "").includes(CHECKOUT_PATH_MAP))
   assert.ok((configure.env.LDFLAGS ?? "").includes(fixture.config.processObject))

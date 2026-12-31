@@ -1,3 +1,4 @@
+import { diffutilsAcceptanceCases } from "../packages/diffutils/tests/acceptance.ts"
 import { gitThreadCases } from "./threads/git-acceptance.ts"
 import { initHostctlAcceptanceCases } from "./browser/init-hostctl-acceptance.ts"
 import { initShutdownAcceptanceCases } from "./browser/init-shutdown-acceptance.ts"
@@ -545,6 +546,7 @@ export const CANONICAL_FAMILY_ACCEPTANCE_CASES: readonly FamilyAcceptanceCase[] 
     initShutdownAcceptanceCases,
     shellAcceptanceCases,
     coreutilsAcceptanceCases,
+    diffutilsAcceptanceCases,
     TAIL_FAMILY_ACCEPTANCE_CASES,
   )
 
