@@ -28,6 +28,7 @@ export const ONBOARDED_FAMILIES_LIST = [
   FAMILY.FINDUTILS,
   FAMILY.GIT_WASI,
   FAMILY.GREP,
+  FAMILY.GZIP,
   FAMILY.HOSTCTL,
   FAMILY.INIT,
   FAMILY.JQ,
@@ -254,6 +255,21 @@ export const FAMILY_LICENSE_METADATA: Readonly<Record<KnownFamily, FamilyLicense
     ],
     extraLicenseFiles: staticLibraryLicenseCopies(FAMILY.GIT_WASI),
   },
+  [FAMILY.GZIP]: {
+    declaredSpdx: "MIT AND GPL-3.0-or-later AND LGPL-3.0-or-later AND LGPL-2.1-or-later",
+    packageLicenseFiles: [
+      { sourceRelative: "LICENSE", publicFilename: "gzip-license-LICENSE.txt" },
+      {
+        sourceRelative: "licenses/LICENSE.GPL-3.0.txt",
+        publicFilename: "gzip-license-LICENSE.GPL-3.0.txt",
+      },
+    ],
+    // Gnulib files keep the license their own header names.
+    extraLicenseFiles: ["LGPL-3.0", "LGPL-2.1"].map((name) => ({
+      sourceRelative: `licenses/LICENSE.${name}.txt`,
+      publicFilename: `gzip-license-LICENSE.${name}.txt`,
+    })),
+  },
   grep: {
     declaredSpdx: "MIT AND BSD-2-Clause",
     packageLicenseFiles: [
@@ -361,6 +377,7 @@ export const FAMILY_BUILD_GATES: Readonly<Record<KnownFamily, readonly string[]>
   findutils: ["findutils:build", "findutils:notices"],
   "git-wasi": ["git-wasi:prepare", "git-wasi:native", "git-wasi:build", "git-wasi:notices"],
   grep: ["grep:build:native", "grep:build"],
+  [FAMILY.GZIP]: ["gzip:prepare", "gzip:build", "gzip:notices"],
   hostctl: ["hostctl:build", "hostctl:notices"],
   init: ["init:build", "init:notices"],
   jq: ["jq:prepare", "jq:build:native", "jq:build", "jq:notices"],
@@ -436,6 +453,7 @@ export const FAMILY_VERIFY_GATES: Readonly<Record<KnownFamily, readonly string[]
     "git-wasi:test:wasi:usual-forks",
   ],
   grep: ["grep:test:build-route", "grep:test:native", "grep:test:wasi", "grep:typecheck"],
+  [FAMILY.GZIP]: ["gzip:test:source", "gzip:test:wasi", "gzip:typecheck"],
   hostctl: ["hostctl:test:native", "hostctl:typecheck", "hostctl:test:wasi"],
   init: ["init:test:native", "init:typecheck", "init:test:wasi"],
   jq: [
@@ -476,6 +494,7 @@ export const FAMILY_RESTORE_GATES: Readonly<Record<OnboardedFamily, readonly str
   findutils: ["findutils:staged-cache:restore", "findutils:notices"],
   "git-wasi": ["git-wasi:staged-cache:restore", "git-wasi:prepare", "git-wasi:notices"],
   grep: ["grep:staged-cache:restore", "grep:build:native", "grep:notices"],
+  [FAMILY.GZIP]: ["gzip:staged-cache:restore", "gzip:prepare", "gzip:notices"],
   hostctl: ["hostctl:staged-cache:restore", "hostctl:notices"],
   init: ["init:staged-cache:restore", "init:notices"],
   jq: ["jq:staged-cache:restore", "jq:prepare", "jq:build:native", "jq:notices"],
@@ -497,6 +516,7 @@ export const FAMILY_EXTRA_EVIDENCE_FILES: Readonly<Record<KnownFamily, readonly 
   findutils: [],
   "git-wasi": ["dist/git.sizes.json", "dist/git.source.json"],
   grep: ["dist/grep.sizes.json"],
+  [FAMILY.GZIP]: ["dist/gzip.sizes.json"],
   hostctl: [],
   init: [],
   jq: ["dist/jq.sizes.json"],
@@ -905,6 +925,19 @@ function familyOwnUpstreams(
         version: pinnedWasiLibcVersion(),
         declaredSpdx: fts.license,
         licenseTextPaths: ["grep-license-wasi-libc-fts-musl-fts-COPYING.txt"],
+      },
+    ]
+  }
+  if (family === FAMILY.GZIP) {
+    const { upstream } = raw as SingleUpstreamLock
+    return [
+      {
+        name: upstream.name,
+        version: upstream.version,
+        declaredSpdx: upstream.license,
+        licenseTextPaths: ["GPL-3.0", "LGPL-3.0", "LGPL-2.1"].map(
+          (name) => `gzip-license-LICENSE.${name}.txt`,
+        ),
       },
     ]
   }

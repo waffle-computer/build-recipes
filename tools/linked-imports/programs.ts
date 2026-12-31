@@ -109,6 +109,14 @@ const contracts: readonly [readonly string[], Readonly<Record<string, string>>][
     },
   ],
   [
+    ["gzip-gnu-c/gzip"],
+    {
+      runtime_fs: "fd_add_seals",
+      runtime_proc: "signal",
+      wasi_snapshot_preview1: "args_get",
+    },
+  ],
+  [
     ["awk-onetrueawk-c/awk"],
     {
       runtime_fs: "fd_add_seals fd_filestat_ext fd_get_seals path_filestat_ext path_open_mode",

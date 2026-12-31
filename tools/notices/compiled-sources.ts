@@ -85,6 +85,7 @@ const FAMILY_UPSTREAM_NAMES = {
   [FAMILY.FASTFETCH]: FAMILY.FASTFETCH,
   [FAMILY.GIT_WASI]: "git",
   [FAMILY.GREP]: "freebsd-grep",
+  [FAMILY.GZIP]: FAMILY.GZIP,
   [FAMILY.JQ]: "jq",
   [FAMILY.PYTHON]: "cpython",
   [FAMILY.TAR]: "libarchive",

@@ -475,6 +475,14 @@ export const QUALIFICATION_POLICY_BY_FAMILY: Readonly<
     expectedStatus: 0,
     expectedStdoutContains: "git version",
   }),
+  [FAMILY.GZIP]: hostedRunPolicy({
+    family: FAMILY.GZIP,
+    programId: FAMILY.GZIP,
+    path: "/usr/bin/gzip",
+    argv: ["--version"],
+    expectedStatus: 0,
+    expectedStdoutContains: "gzip 1.15",
+  }),
   [FAMILY.GREP]: hostedRunPolicy({
     family: FAMILY.GREP,
     programId: "grep",

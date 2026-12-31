@@ -1,0 +1,1150 @@
+{
+  "source": "9aa0cc780dec156b8282844833b342ab7cb08c25d2cd9a1869cdd0df31deff48",
+  "cases": [
+    {
+      "name": "a file is replaced, and keeps its time and rights",
+      "run": [
+        {
+          "argv": ["gzip", "a.txt", "private", "run"],
+          "status": 0,
+          "stdout": "",
+          "stderr": ""
+        }
+      ],
+      "files": {
+        "a.txt.gz": "file 644 time 1767323045 \"\\u001f\\b\\b¥5Wi\\u0000\\u0003a.txt\\u0000+OLKËI-V(Ï,ÉP(®,*-à\\u0002\\u0000#_ð\\u0013\\u0000\\u0000\\u0000\"",
+        "private.gz": "file 600 time 1767323045 \"\\u001f\\b\\b¥5Wi\\u0000\\u0003private\\u0000+OLKËI-V(Ï,ÉP(®,*-à\\u0002\\u0000#_ð\\u0013\\u0000\\u0000\\u0000\"",
+        "run.gz": "file 755 time 1767323045 \"\\u001f\\b\\b¥5Wi\\u0000\\u0003run\\u0000+OLKËI-V(Ï,ÉP(®,*-à\\u0002\\u0000#_ð\\u0013\\u0000\\u0000\\u0000\""
+      }
+    },
+    {
+      "name": "a file comes back with the same bytes, time and rights",
+      "run": [
+        {
+          "argv": ["gzip", "a.txt", "run"],
+          "status": 0,
+          "stdout": "",
+          "stderr": ""
+        },
+        {
+          "argv": ["gunzip", "a.txt.gz", "run"],
+          "status": 0,
+          "stdout": "",
+          "stderr": ""
+        }
+      ],
+      "files": {
+        "a.txt": "file 644 time 1767323045 \"waffles with syrup\\n\"",
+        "run": "file 750 time 1767323045 \"300000 bytes, sha256 9fac5646bcb385fc350686bba4670fa7e32674eb883bdf5bdc3273e4bb79c841\""
+      }
+    },
+    {
+      "name": "-k keeps the input",
+      "run": [
+        {
+          "argv": ["gzip", "-k", "a.txt"],
+          "status": 0,
+          "stdout": "",
+          "stderr": ""
+        },
+        {
+          "argv": ["gzip", "-dk", "b.gz"],
+          "status": 0,
+          "stdout": "",
+          "stderr": ""
+        }
+      ],
+      "files": {
+        "a.txt": "file 644 time 1767323045 \"waffles with syrup\\n\"",
+        "a.txt.gz": "file 644 time 1767323045 \"\\u001f\\b\\b¥5Wi\\u0000\\u0003a.txt\\u0000+OLKËI-V(Ï,ÉP(®,*-à\\u0002\\u0000#_ð\\u0013\\u0000\\u0000\\u0000\"",
+        "b": "file 644 time 1767323045 \"waffles with syrup\\n\"",
+        "b.gz": "file 644 time 1767323045 \"\\u001f\\b\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0003\\u0001\\u0013\\u0000ìÿwaffles with syrup\\n#_ð\\u0013\\u0000\\u0000\\u0000\""
+      }
+    },
+    {
+      "name": "-c writes to the output and keeps the input",
+      "run": [
+        {
+          "argv": ["gzip", "-c", "a.txt"],
+          "status": 0,
+          "stdout": "\u001f\b\b¥5Wi\u0000\u0003a.txt\u0000+OLKËI-V(Ï,ÉP(®,*-à\u0002\u0000#_ð\u0013\u0000\u0000\u0000",
+          "stderr": ""
+        },
+        {
+          "argv": ["gzip", "-cn", "a.txt"],
+          "status": 0,
+          "stdout": "\u001f\b\u0000\u0000\u0000\u0000\u0000\u0000\u0003+OLKËI-V(Ï,ÉP(®,*-à\u0002\u0000#_ð\u0013\u0000\u0000\u0000",
+          "stderr": ""
+        },
+        {
+          "argv": ["gzip", "-dc", "b.gz"],
+          "status": 0,
+          "stdout": "waffles with syrup\n",
+          "stderr": ""
+        },
+        {
+          "argv": ["gzip", "-dc", "b"],
+          "status": 0,
+          "stdout": "waffles with syrup\n",
+          "stderr": ""
+        }
+      ],
+      "files": {
+        "a.txt": "file 644 time 1767323045 \"waffles with syrup\\n\"",
+        "b.gz": "file 644 time 1767323045 \"\\u001f\\b\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0003\\u0001\\u0013\\u0000ìÿwaffles with syrup\\n#_ð\\u0013\\u0000\\u0000\\u0000\""
+      }
+    },
+    {
+      "name": "-N takes name and time from the file, and nothing else does",
+      "run": [
+        {
+          "argv": ["gzip", "-dN", "one.gz"],
+          "status": 0,
+          "stdout": "",
+          "stderr": ""
+        },
+        {
+          "argv": ["gzip", "-d", "two.gz"],
+          "status": 0,
+          "stdout": "",
+          "stderr": ""
+        },
+        {
+          "argv": ["gzip", "-dn", "three.gz"],
+          "status": 0,
+          "stdout": "",
+          "stderr": ""
+        }
+      ],
+      "files": {
+        "first-name": "file 644 time 1000000000 \"named\\n\"",
+        "three": "file 644 time 1767323045 \"named\\n\"",
+        "two": "file 644 time 1767323045 \"named\\n\""
+      }
+    },
+    {
+      "name": "a stored name can't leave the folder",
+      "run": [
+        {
+          "argv": ["gzip", "-dNv", "a.gz"],
+          "status": 0,
+          "stdout": "",
+          "stderr": "a.gz:\t-26.3% -- replaced with outside\n"
+        }
+      ],
+      "files": {
+        "outside": "file 644 time 1767323045 \"waffles with syrup\\n\""
+      }
+    },
+    {
+      "name": "-n stores neither name nor time",
+      "run": [
+        {
+          "argv": ["gzip", "-n", "a.txt"],
+          "status": 0,
+          "stdout": "",
+          "stderr": ""
+        }
+      ],
+      "files": {
+        "a.txt.gz": "file 644 time 1767323045 \"\\u001f\\b\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0003+OLKËI-V(Ï,ÉP(®,*-à\\u0002\\u0000#_ð\\u0013\\u0000\\u0000\\u0000\""
+      }
+    },
+    {
+      "name": "a file that exists stays, but not with -f",
+      "run": [
+        {
+          "argv": ["gzip", "a.txt"],
+          "status": 2,
+          "stdout": "",
+          "stderr": "gzip: a.txt.gz already exists;\tnot overwritten\n"
+        },
+        {
+          "argv": ["gunzip", "b.gz"],
+          "status": 2,
+          "stdout": "",
+          "stderr": "gunzip: b already exists;\tnot overwritten\n"
+        },
+        {
+          "argv": ["gzip", "-f", "a.txt"],
+          "status": 0,
+          "stdout": "",
+          "stderr": ""
+        },
+        {
+          "argv": ["gunzip", "-f", "b.gz"],
+          "status": 0,
+          "stdout": "",
+          "stderr": ""
+        }
+      ],
+      "files": {
+        "a.txt.gz": "file 644 time 1767323045 \"\\u001f\\b\\b¥5Wi\\u0000\\u0003a.txt\\u0000+OLKËI-V(Ï,ÉP(®,*-à\\u0002\\u0000#_ð\\u0013\\u0000\\u0000\\u0000\"",
+        "b": "file 644 time 1767323045 \"waffles with syrup\\n\""
+      }
+    },
+    {
+      "name": "a question about a file that exists is answered with yes and no",
+      "run": [
+        {
+          "argv": ["gzip", "---presume-input-tty", "-d", "b.gz"],
+          "status": 2,
+          "stdout": "",
+          "stderr": "gzip: b already exists; do you wish to overwrite (y or n)? \tnot overwritten\n"
+        },
+        {
+          "argv": ["gzip", "---presume-input-tty", "-d", "c.gz"],
+          "status": 0,
+          "stdout": "",
+          "stderr": "gzip: c already exists; do you wish to overwrite (y or n)? "
+        }
+      ],
+      "files": {
+        "b": "file 644 time 1767323045 \"old\\n\"",
+        "b.gz": "file 644 time 1767323045 \"\\u001f\\b\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0003\\u0001\\u0013\\u0000ìÿwaffles with syrup\\n#_ð\\u0013\\u0000\\u0000\\u0000\"",
+        "c": "file 644 time 1767323045 \"waffles with syrup\\n\""
+      }
+    },
+    {
+      "name": "a link is followed only with -c or -f",
+      "run": [
+        {
+          "argv": ["gzip", "link"],
+          "status": 1,
+          "stdout": "",
+          "stderr": "gzip: link: Too many levels of symbolic links\n"
+        },
+        {
+          "argv": ["gzip", "lost"],
+          "status": 1,
+          "stdout": "",
+          "stderr": "gzip: lost: Too many levels of symbolic links\n"
+        },
+        {
+          "argv": ["gzip", "-c", "link"],
+          "status": 0,
+          "stdout": "\u001f\b\b¥5Wi\u0000\u0003link\u0000+OLKËI-V(Ï,ÉP(®,*-à\u0002\u0000#_ð\u0013\u0000\u0000\u0000",
+          "stderr": ""
+        },
+        {
+          "argv": ["gzip", "-f", "link"],
+          "status": 0,
+          "stdout": "",
+          "stderr": ""
+        }
+      ],
+      "files": {
+        "a.txt": "file 644 time 1767323045 \"waffles with syrup\\n\"",
+        "link.gz": "file 644 time 1767323045 \"\\u001f\\b\\b¥5Wi\\u0000\\u0003link\\u0000+OLKËI-V(Ï,ÉP(®,*-à\\u0002\\u0000#_ð\\u0013\\u0000\\u0000\\u0000\"",
+        "lost": "link nowhere"
+      }
+    },
+    {
+      "name": "a folder, a lost file and a file without rights are named, and the others are done",
+      "run": [
+        {
+          "argv": ["gzip", "folder", "lost", "locked", "b"],
+          "status": 1,
+          "stdout": "",
+          "stderr": "gzip: folder is a directory -- ignored\ngzip: lost: No such file or directory\ngzip: locked: Permission denied\n"
+        }
+      ],
+      "files": {
+        "b.gz": "file 644 time 1767323045 \"\\u001f\\b\\b¥5Wi\\u0000\\u0003b\\u0000+OLKËI-V(Ï,ÉP(®,*-à\\u0002\\u0000#_ð\\u0013\\u0000\\u0000\\u0000\"",
+        "folder": "folder",
+        "folder/a": "file 644 time 1767323045 \"waffles with syrup\\n\"",
+        "locked": "file 0 time 1767323045 \"waffles with syrup\\n\""
+      }
+    },
+    {
+      "name": "a file that can't be written is still replaced",
+      "run": [
+        {
+          "argv": ["gzip", "a"],
+          "status": 0,
+          "stdout": "",
+          "stderr": ""
+        },
+        {
+          "argv": ["gunzip", "a"],
+          "status": 0,
+          "stdout": "",
+          "stderr": ""
+        }
+      ],
+      "files": {
+        "a": "file 444 time 1767323045 \"waffles with syrup\\n\""
+      }
+    },
+    {
+      "name": "files with special rights are left alone",
+      "run": [
+        {
+          "argv": ["gzip", "setuid", "setgid", "sticky"],
+          "status": 2,
+          "stdout": "",
+          "stderr": "gzip: setuid is set-user-ID on execution - ignored\ngzip: setgid is set-group-ID on execution - ignored\ngzip: sticky has the sticky bit set - file ignored\n"
+        },
+        {
+          "argv": ["gzip", "-f", "sticky"],
+          "status": 0,
+          "stdout": "",
+          "stderr": ""
+        }
+      ],
+      "files": {
+        "setgid": "file 2755 time 1767323045 \"waffles with syrup\\n\"",
+        "setuid": "file 4755 time 1767323045 \"waffles with syrup\\n\"",
+        "sticky.gz": "file 755 time 1767323045 \"\\u001f\\b\\b¥5Wi\\u0000\\u0003sticky\\u0000+OLKËI-V(Ï,ÉP(®,*-à\\u0002\\u0000#_ð\\u0013\\u0000\\u0000\\u0000\""
+      }
+    },
+    {
+      "name": "-r goes through folders",
+      "run": [
+        {
+          "argv": ["gzip", "-rq", "tree"],
+          "status": 1,
+          "stdout": "",
+          "stderr": "gzip: tree/deep/other: Too many levels of symbolic links\n"
+        },
+        {
+          "argv": ["gzip", "-rt", "tree"],
+          "status": 1,
+          "stdout": "",
+          "stderr": "gzip: tree/deep/other.gz: No such file or directory\n"
+        },
+        {
+          "argv": ["gunzip", "-r", "tree/deep"],
+          "status": 1,
+          "stdout": "",
+          "stderr": "gunzip: tree/deep/other: Too many levels of symbolic links\n"
+        }
+      ],
+      "files": {
+        "tree": "folder",
+        "tree/a.gz": "file 644 time 1767323045 \"\\u001f\\b\\b¥5Wi\\u0000\\u0003a\\u0000+OLKËI-V(Ï,ÉP(®,*-à\\u0002\\u0000#_ð\\u0013\\u0000\\u0000\\u0000\"",
+        "tree/deep": "folder",
+        "tree/deep/empty": "file 644 time 1767323045 \"\"",
+        "tree/deep/er": "folder",
+        "tree/deep/er/b": "file 644 time 1767323045 \"62040 bytes, sha256 1f449dda4c3339d26d212b33ab1a2c166fd787ae36cb7b75a0bd92343e77b36f\"",
+        "tree/deep/other": "link ../a"
+      }
+    },
+    {
+      "name": "odd names",
+      "run": [
+        {
+          "argv": [
+            "gzip",
+            "-v",
+            "with space",
+            "new\nline",
+            "waffle 🧇 ü",
+            "it's \"quoted\"",
+            "back\\slash",
+            "--",
+            "-c"
+          ],
+          "status": 0,
+          "stdout": "",
+          "stderr": "'with space':\t-10.5% -- replaced with 'with space.gz'\n'new'$'\\n''line':\t-10.5% -- replaced with 'new'$'\\n''line.gz'\n'waffle '$'\\360\\237\\247\\207'' '$'\\303\\274':\t-10.5% -- replaced with 'waffle '$'\\360\\237\\247\\207'' '$'\\303\\274''.gz'\n'it'\\''s \"quoted\"':\t-10.5% -- replaced with 'it'\\''s \"quoted\".gz'\n'back\\slash':\t-10.5% -- replaced with 'back\\slash.gz'\n-c:\t-10.5% -- replaced with -c.gz\n"
+        },
+        {
+          "argv": ["gunzip", "new\nline", "waffle 🧇 ü", "it's \"lost\""],
+          "status": 1,
+          "stdout": "",
+          "stderr": "gunzip: 'it'\\''s \"lost\".gz': No such file or directory\n"
+        }
+      ],
+      "files": {
+        "-c.gz": "file 644 time 1767323045 \"\\u001f\\b\\b¥5Wi\\u0000\\u0003-c\\u0000+OLKËI-V(Ï,ÉP(®,*-à\\u0002\\u0000#_ð\\u0013\\u0000\\u0000\\u0000\"",
+        "back\\slash.gz": "file 644 time 1767323045 \"\\u001f\\b\\b¥5Wi\\u0000\\u0003back\\\\slash\\u0000+OLKËI-V(Ï,ÉP(®,*-à\\u0002\\u0000#_ð\\u0013\\u0000\\u0000\\u0000\"",
+        "it's \"quoted\".gz": "file 644 time 1767323045 \"\\u001f\\b\\b¥5Wi\\u0000\\u0003it's \\\"quoted\\\"\\u0000+OLKËI-V(Ï,ÉP(®,*-à\\u0002\\u0000#_ð\\u0013\\u0000\\u0000\\u0000\"",
+        "new\nline": "file 644 time 1767323045 \"waffles with syrup\\n\"",
+        "waffle 🧇 ü": "file 644 time 1767323045 \"waffles with syrup\\n\"",
+        "with space.gz": "file 644 time 1767323045 \"\\u001f\\b\\b¥5Wi\\u0000\\u0003with space\\u0000+OLKËI-V(Ï,ÉP(®,*-à\\u0002\\u0000#_ð\\u0013\\u0000\\u0000\\u0000\""
+      }
+    },
+    {
+      "name": "a name with no room for the suffix is shortened",
+      "run": [
+        {
+          "argv": [
+            "gzip",
+            "nnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnn"
+          ],
+          "status": 0,
+          "stdout": "",
+          "stderr": "gzip: nnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnn compressed to nnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnn.gz\n"
+        }
+      ],
+      "files": {
+        "nnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnn.gz": "file 644 time 1767323045 \"\\u001f\\b\\b¥5Wi\\u0000\\u0003nnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnn\\u0000+OLKËI-V(Ï,ÉP(®,*-à\\u0002\\u0000#_ð\\u0013\\u0000\\u0000\\u0000\""
+      }
+    },
+    {
+      "name": "-S changes the suffix",
+      "run": [
+        {
+          "argv": ["gzip", "-S", ".waffle", "a"],
+          "status": 0,
+          "stdout": "",
+          "stderr": ""
+        },
+        {
+          "argv": ["gzip", "-d", "a.waffle"],
+          "status": 2,
+          "stdout": "",
+          "stderr": "gzip: a.waffle: unknown suffix -- ignored\n"
+        },
+        {
+          "argv": ["gzip", "-d", "-S", ".waffle", "a.waffle"],
+          "status": 0,
+          "stdout": "",
+          "stderr": ""
+        },
+        {
+          "argv": ["gunzip", "b.gz", "c.tgz", "d-z", "e"],
+          "status": 2,
+          "stdout": "",
+          "stderr": "gunzip: e: unknown suffix -- ignored\n"
+        },
+        {
+          "argv": ["gzip", "-S", "", "a"],
+          "status": 1,
+          "stdout": "",
+          "stderr": "gzip: '': invalid suffix\n"
+        },
+        {
+          "argv": ["gzip", "-S", "x/y", "a"],
+          "status": 1,
+          "stdout": "",
+          "stderr": "gzip: suffix contains '/'\n"
+        }
+      ],
+      "files": {
+        "a": "file 644 time 1767323045 \"waffles with syrup\\n\"",
+        "b": "file 644 time 1767323045 \"waffles with syrup\\n\"",
+        "c.tar": "file 644 time 1767323045 \"waffles with syrup\\n\"",
+        "d": "file 644 time 1767323045 \"waffles with syrup\\n\"",
+        "e": "file 644 time 1767323045 \"waffles with syrup\\n\""
+      }
+    },
+    {
+      "name": "a file with the suffix isn't compressed again",
+      "run": [
+        {
+          "argv": ["gzip", "b.gz"],
+          "status": 0,
+          "stdout": "",
+          "stderr": "gzip: b.gz already has .gz suffix -- unchanged\n"
+        },
+        {
+          "argv": ["gzip", "-v", "b.gz"],
+          "status": 0,
+          "stdout": "",
+          "stderr": "gzip: b.gz already has .gz suffix -- unchanged\n"
+        }
+      ],
+      "files": {
+        "b.gz": "file 644 time 1767323045 \"\\u001f\\b\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0003\\u0001\\u0013\\u0000ìÿwaffles with syrup\\n#_ð\\u0013\\u0000\\u0000\\u0000\""
+      }
+    },
+    {
+      "name": "--synchronous",
+      "run": [
+        {
+          "argv": ["gzip", "--synchronous", "a", "folder/b"],
+          "status": 0,
+          "stdout": "",
+          "stderr": ""
+        }
+      ],
+      "files": {
+        "a.gz": "file 644 time 1767323045 \"\\u001f\\b\\b¥5Wi\\u0000\\u0003a\\u0000+OLKËI-V(Ï,ÉP(®,*-à\\u0002\\u0000#_ð\\u0013\\u0000\\u0000\\u0000\"",
+        "folder": "folder",
+        "folder/b.gz": "file 644 time 1767323045 \"\\u001f\\b\\b¥5Wi\\u0000\\u0003b\\u0000+OLKËI-V(Ï,ÉP(®,*-à\\u0002\\u0000#_ð\\u0013\\u0000\\u0000\\u0000\""
+      }
+    },
+    {
+      "name": "large text and noise with -1",
+      "run": [
+        {
+          "argv": ["gzip", "-1", "-v", "text", "noise"],
+          "status": 0,
+          "stdout": "",
+          "stderr": "text:\t 74.4% -- replaced with text.gz\nnoise:\t -0.0% -- replaced with noise.gz\n"
+        },
+        {
+          "argv": ["gzip", "-lv", "text", "noise"],
+          "status": 0,
+          "stdout": "method  crc     date  time           compressed        uncompressed  ratio uncompressed_name\ndefla abdced35 Jan  2 03:04              498871             1945105  74.4% text\ndefla 20cb819a Jan  2 03:04              300074              300000  -0.0% noise\n                                         798945             2245105  64.4% (totals)\n",
+          "stderr": ""
+        },
+        {
+          "argv": ["zcat", "text", "noise"],
+          "status": 0,
+          "stdout": "2245105 bytes, sha256 a7ff6f19cf85512f999ed68f835cb5515f15495cf84d7e02f0cdb6605e0d4019",
+          "stderr": ""
+        }
+      ],
+      "files": {
+        "noise.gz": "file 644 time 1767323045 \"300074 bytes, sha256 06d1084f706820fefb8d3a03976404367dd928408831189f81c0f325beebcae5\"",
+        "text.gz": "file 644 time 1767323045 \"498871 bytes, sha256 254ee0f966e3b6b83aeef52171da37bfc6f6dd44a659351c1882f4cbd1084261\""
+      }
+    },
+    {
+      "name": "large text and noise with -6",
+      "run": [
+        {
+          "argv": ["gzip", "-6", "-v", "text", "noise"],
+          "status": 0,
+          "stdout": "",
+          "stderr": "text:\t 78.9% -- replaced with text.gz\nnoise:\t -0.0% -- replaced with noise.gz\n"
+        },
+        {
+          "argv": ["gzip", "-lv", "text", "noise"],
+          "status": 0,
+          "stdout": "method  crc     date  time           compressed        uncompressed  ratio uncompressed_name\ndefla abdced35 Jan  2 03:04              411053             1945105  78.9% text\ndefla 20cb819a Jan  2 03:04              300074              300000  -0.0% noise\n                                         711127             2245105  68.3% (totals)\n",
+          "stderr": ""
+        },
+        {
+          "argv": ["zcat", "text", "noise"],
+          "status": 0,
+          "stdout": "2245105 bytes, sha256 a7ff6f19cf85512f999ed68f835cb5515f15495cf84d7e02f0cdb6605e0d4019",
+          "stderr": ""
+        }
+      ],
+      "files": {
+        "noise.gz": "file 644 time 1767323045 \"300074 bytes, sha256 37bbf17ae7d7282ee70359f76d3a677a048d23e5a2c07b80b23b6767517f0192\"",
+        "text.gz": "file 644 time 1767323045 \"411053 bytes, sha256 f1051d0bc9676c44469ccdcd52de151b0763b8357f7973b948a4dd2c0a4563d5\""
+      }
+    },
+    {
+      "name": "large text and noise with -9",
+      "run": [
+        {
+          "argv": ["gzip", "-9", "-v", "text", "noise"],
+          "status": 0,
+          "stdout": "",
+          "stderr": "text:\t 79.1% -- replaced with text.gz\nnoise:\t -0.0% -- replaced with noise.gz\n"
+        },
+        {
+          "argv": ["gzip", "-lv", "text", "noise"],
+          "status": 0,
+          "stdout": "method  crc     date  time           compressed        uncompressed  ratio uncompressed_name\ndefla abdced35 Jan  2 03:04              407008             1945105  79.1% text\ndefla 20cb819a Jan  2 03:04              300074              300000  -0.0% noise\n                                         707082             2245105  68.5% (totals)\n",
+          "stderr": ""
+        },
+        {
+          "argv": ["zcat", "text", "noise"],
+          "status": 0,
+          "stdout": "2245105 bytes, sha256 a7ff6f19cf85512f999ed68f835cb5515f15495cf84d7e02f0cdb6605e0d4019",
+          "stderr": ""
+        }
+      ],
+      "files": {
+        "noise.gz": "file 644 time 1767323045 \"300074 bytes, sha256 6adad1660473f5862bd749ecce7cc2e27f4a485f8c6997e8d50edf12d9c52193\"",
+        "text.gz": "file 644 time 1767323045 \"407008 bytes, sha256 f52ef3f8ee1c3b6bd68ca20656845eca3e698c0ceb8843617bddcc633eb25bf4\""
+      }
+    },
+    {
+      "name": "input to output",
+      "run": [
+        {
+          "argv": ["gzip"],
+          "status": 0,
+          "stdout": "\u001f\b\u0000\u0000\u0000\u0000\u0000\u0000\u0003+OLKËI-V(Ï,ÉP(®,*-à\u0002\u0000#_ð\u0013\u0000\u0000\u0000",
+          "stderr": ""
+        },
+        {
+          "argv": ["gzip"],
+          "status": 0,
+          "stdout": "411048 bytes, sha256 2a6be66083a1907bfe3fed5afda589086145872e9e94a7b6b9635b1169344177",
+          "stderr": ""
+        },
+        {
+          "argv": ["gzip", "-v9"],
+          "status": 0,
+          "stdout": "407003 bytes, sha256 23ae697f8bfb056a44a3d10d752ad0f2b0d9e9073d4fe702b79d7fa326f8c37f",
+          "stderr": " 79.1%\n"
+        },
+        {
+          "argv": ["gzip"],
+          "status": 0,
+          "stdout": "\u001f\b\u0000\u0000\u0000\u0000\u0000\u0000\u0003\u0003\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000",
+          "stderr": ""
+        },
+        {
+          "argv": ["gzip", "-d"],
+          "status": 0,
+          "stdout": "waffles with syrup\n",
+          "stderr": ""
+        },
+        {
+          "argv": ["gunzip"],
+          "status": 0,
+          "stdout": "first\nsecond\n",
+          "stderr": ""
+        },
+        {
+          "argv": ["zcat"],
+          "status": 0,
+          "stdout": "60000 bytes, sha256 c1e4ef09b86468deb59a22aa5ea4c2a5dec64e9cbc93a59398672b55f0dfa45e",
+          "stderr": ""
+        }
+      ],
+      "files": {}
+    },
+    {
+      "name": "- is the input among files",
+      "run": [
+        {
+          "argv": ["zcat", "a.gz", "-", "a"],
+          "status": 0,
+          "stdout": "waffles with syrup\nfrom the input\nwaffles with syrup\n",
+          "stderr": ""
+        }
+      ],
+      "files": {
+        "a.gz": "file 644 time 1767323045 \"\\u001f\\b\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0003\\u0001\\u0013\\u0000ìÿwaffles with syrup\\n#_ð\\u0013\\u0000\\u0000\\u0000\""
+      }
+    },
+    {
+      "name": "-cdf passes on what isn't compressed",
+      "run": [
+        {
+          "argv": ["gzip", "-cdf"],
+          "status": 0,
+          "stdout": "plain\n",
+          "stderr": ""
+        },
+        {
+          "argv": ["gzip", "-cdf"],
+          "status": 0,
+          "stdout": "waffles with syrup\nplain\n",
+          "stderr": ""
+        },
+        {
+          "argv": ["zcat", "-f", "plain"],
+          "status": 0,
+          "stdout": "62040 bytes, sha256 1f449dda4c3339d26d212b33ab1a2c166fd787ae36cb7b75a0bd92343e77b36f",
+          "stderr": ""
+        }
+      ],
+      "files": {
+        "plain": "file 644 time 1767323045 \"62040 bytes, sha256 1f449dda4c3339d26d212b33ab1a2c166fd787ae36cb7b75a0bd92343e77b36f\""
+      }
+    },
+    {
+      "name": "an empty file",
+      "run": [
+        {
+          "argv": ["gzip", "empty"],
+          "status": 0,
+          "stdout": "",
+          "stderr": ""
+        },
+        {
+          "argv": ["gzip", "-l", "empty.gz"],
+          "status": 0,
+          "stdout": "         compressed        uncompressed  ratio uncompressed_name\n                 26                   0  -Inf% empty\n",
+          "stderr": ""
+        },
+        {
+          "argv": ["gunzip", "empty.gz"],
+          "status": 0,
+          "stdout": "",
+          "stderr": ""
+        },
+        {
+          "argv": ["gzip", "-d"],
+          "status": 1,
+          "stdout": "",
+          "stderr": "\ngzip: stdin: unexpected end of file\n"
+        }
+      ],
+      "files": {
+        "empty": "file 644 time 1767323045 \"\""
+      }
+    },
+    {
+      "name": "--rsyncable, and options from the environment",
+      "run": [
+        {
+          "argv": ["gzip", "-c", "--rsyncable", "text"],
+          "status": 0,
+          "stdout": "420523 bytes, sha256 e38f70f4d8d5c243bd03cae54be4aa7ab671532d1f264a0e36489bf8a14d96d8",
+          "stderr": ""
+        },
+        {
+          "argv": ["gzip", "-c", "text"],
+          "status": 0,
+          "stdout": "498871 bytes, sha256 254ee0f966e3b6b83aeef52171da37bfc6f6dd44a659351c1882f4cbd1084261",
+          "stderr": ""
+        },
+        {
+          "argv": ["gzip", "-c", "-9", "text"],
+          "status": 0,
+          "stdout": "413227 bytes, sha256 b3a5c85bcb32cca227de3e6c9ce6c0634af527296a4ef261f0d14432fecadbc2",
+          "stderr": ""
+        },
+        {
+          "argv": ["gzip", "-t", "text"],
+          "status": 1,
+          "stdout": "",
+          "stderr": "\ngzip: text: not in gzip format\n"
+        }
+      ],
+      "files": {
+        "text": "file 644 time 1767323045 \"1945105 bytes, sha256 1717a3d9daf8e47f928b398675d9020994df5a857a121ee0980c5b923697fbdc\""
+      }
+    },
+    {
+      "name": "several members in one file",
+      "run": [
+        {
+          "argv": ["gzip", "-t", "a.gz"],
+          "status": 0,
+          "stdout": "",
+          "stderr": ""
+        },
+        {
+          "argv": ["gzip", "-l", "a.gz"],
+          "status": 0,
+          "stdout": "         compressed        uncompressed  ratio uncompressed_name\n                 59                  13 -353.8% a\n",
+          "stderr": ""
+        },
+        {
+          "argv": ["gunzip", "a.gz"],
+          "status": 0,
+          "stdout": "",
+          "stderr": ""
+        }
+      ],
+      "files": {
+        "a": "file 644 time 1767323045 \"first\\nsecond\\n\""
+      }
+    },
+    {
+      "name": "a damaged file is named, and stays",
+      "run": [
+        {
+          "argv": ["gunzip", "crc.gz"],
+          "status": 1,
+          "stdout": "",
+          "stderr": "\ngunzip: crc.gz: invalid compressed data--crc error\n"
+        },
+        {
+          "argv": ["gunzip", "length.gz"],
+          "status": 1,
+          "stdout": "",
+          "stderr": "\ngunzip: length.gz: invalid compressed data--length error\n"
+        },
+        {
+          "argv": ["gunzip", "short.gz"],
+          "status": 1,
+          "stdout": "",
+          "stderr": "\ngunzip: short.gz: unexpected end of file\n"
+        },
+        {
+          "argv": ["gunzip", "header.gz"],
+          "status": 1,
+          "stdout": "",
+          "stderr": "\ngunzip: header.gz: unexpected end of file\n"
+        },
+        {
+          "argv": ["gunzip", "method.gz"],
+          "status": 1,
+          "stdout": "",
+          "stderr": "gunzip: method.gz: unknown method 7 -- not supported\n"
+        },
+        {
+          "argv": ["gunzip", "flags.gz"],
+          "status": 1,
+          "stdout": "",
+          "stderr": "gunzip: flags.gz is encrypted -- not supported\n"
+        },
+        {
+          "argv": ["gunzip", "block.gz"],
+          "status": 1,
+          "stdout": "",
+          "stderr": "\ngunzip: block.gz: invalid compressed data--format violated\n"
+        },
+        {
+          "argv": ["gunzip", "plain.gz"],
+          "status": 1,
+          "stdout": "",
+          "stderr": "\ngunzip: plain.gz: not in gzip format\n"
+        },
+        {
+          "argv": ["gunzip", "one.gz"],
+          "status": 1,
+          "stdout": "",
+          "stderr": "\ngunzip: one.gz: unexpected end of file\n"
+        },
+        {
+          "argv": ["gunzip", "good.gz"],
+          "status": 0,
+          "stdout": "",
+          "stderr": ""
+        }
+      ],
+      "files": {
+        "block.gz": "file 644 time 1767323045 \"\\u001f\\b\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0003\\u0007\\u0013\\u0000ìÿwaffles with syrup\\n#_ð\\u0013\\u0000\\u0000\\u0000\"",
+        "crc.gz": "file 644 time 1767323045 \"\\u001f\\b\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0003\\u0001\\u0013\\u0000ìÿwaffles with syrup\\n$_ð\\u0013\\u0000\\u0000\\u0000\"",
+        "flags.gz": "file 644 time 1767323045 \"\\u001f\\bà\\u0000\\u0000\\u0000\\u0000\\u0000\\u0003\\u0001\\u0013\\u0000ìÿwaffles with syrup\\n#_ð\\u0013\\u0000\\u0000\\u0000\"",
+        "good": "file 644 time 1767323045 \"waffles with syrup\\n\"",
+        "header.gz": "file 644 time 1767323045 \"\\u001f\\b\\u0000\\u0000\"",
+        "length.gz": "file 644 time 1767323045 \"\\u001f\\b\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0003\\u0001\\u0013\\u0000ìÿwaffles with syrup\\n#_ð\\u0014\\u0000\\u0000\\u0000\"",
+        "method.gz": "file 644 time 1767323045 \"\\u001f\\u0007\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0003\\u0001\\u0013\\u0000ìÿwaffles with syrup\\n#_ð\\u0013\\u0000\\u0000\\u0000\"",
+        "one.gz": "file 644 time 1767323045 \"\\u001f\"",
+        "plain.gz": "file 644 time 1767323045 \"waffles with syrup\\n\"",
+        "short.gz": "file 644 time 1767323045 \"\\u001f\\b\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0003\\u0001\\u0013\\u0000ìÿwaffles with syru\""
+      }
+    },
+    {
+      "name": "the good files are done beside the bad ones",
+      "run": [
+        {
+          "argv": ["gzip", "-tv", "a.gz", "b.gz", "c.gz"],
+          "status": 1,
+          "stdout": "",
+          "stderr": "a.gz:\t OK\nb.gz:\t\ngzip: b.gz: invalid compressed data--crc error\nc.gz:\t OK\n"
+        },
+        {
+          "argv": ["zcat", "a.gz", "b.gz", "c.gz"],
+          "status": 1,
+          "stdout": "waffles with syrup\nwaffles with syrup\n",
+          "stderr": "\nzcat: b.gz: invalid compressed data--crc error\n"
+        },
+        {
+          "argv": ["gunzip", "a.gz", "b.gz", "c.gz"],
+          "status": 1,
+          "stdout": "",
+          "stderr": "\ngunzip: b.gz: invalid compressed data--crc error\n"
+        }
+      ],
+      "files": {
+        "a": "file 644 time 1767323045 \"waffles with syrup\\n\"",
+        "b.gz": "file 644 time 1767323045 \"\\u001f\\b\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0003\\u0001\\u0013\\u0000ìÿwaffles with syrup\\n$_ð\\u0013\\u0000\\u0000\\u0000\"",
+        "c.gz": "file 644 time 1767323045 \"\\u001f\\b\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0003\\u0001\\u0013\\u0000ìÿwaffles with syrup\\n#_ð\\u0013\\u0000\\u0000\\u0000\""
+      }
+    },
+    {
+      "name": "bytes after the last member",
+      "run": [
+        {
+          "argv": ["gunzip", "zeros.gz"],
+          "status": 0,
+          "stdout": "",
+          "stderr": ""
+        },
+        {
+          "argv": ["gunzip", "rest.gz"],
+          "status": 2,
+          "stdout": "",
+          "stderr": "\ngunzip: rest.gz: decompression OK, trailing garbage ignored\n"
+        },
+        {
+          "argv": ["gunzip", "-q", "quiet.gz"],
+          "status": 2,
+          "stdout": "",
+          "stderr": ""
+        }
+      ],
+      "files": {
+        "quiet": "file 644 time 1767323045 \"waffles with syrup\\n\"",
+        "rest": "file 644 time 1767323045 \"waffles with syrup\\n\"",
+        "zeros": "file 644 time 1767323045 \"waffles with syrup\\n\""
+      }
+    },
+    {
+      "name": "damaged input",
+      "run": [
+        {
+          "argv": ["zcat"],
+          "status": 1,
+          "stdout": "waffles with syrup\n",
+          "stderr": "\nzcat: stdin: unexpected end of file\n"
+        },
+        {
+          "argv": ["zcat"],
+          "status": 1,
+          "stdout": "",
+          "stderr": "\nzcat: stdin: not in gzip format\n"
+        },
+        {
+          "argv": ["gzip", "-t"],
+          "status": 1,
+          "stdout": "",
+          "stderr": "\ngzip: stdin: invalid compressed data--crc error\n"
+        }
+      ],
+      "files": {}
+    },
+    {
+      "name": "-l and -v",
+      "run": [
+        {
+          "argv": ["gzip", "-v", "text"],
+          "status": 0,
+          "stdout": "",
+          "stderr": "text:\t 77.0% -- replaced with text.gz\n"
+        },
+        {
+          "argv": ["gzip", "-l", "a.gz", "b.gz", "c.gz", "text.gz"],
+          "status": 0,
+          "stdout": "         compressed        uncompressed  ratio uncompressed_name\n                 42                  19 -26.3% a\n                 40                   6 -83.3% b\n                 82                  25 -228.0% c\n              14313               62040  77.0% text\n              14477               62090  76.7% (totals)\n",
+          "stderr": ""
+        },
+        {
+          "argv": ["gzip", "-lv", "b.gz", "text.gz"],
+          "status": 0,
+          "stdout": "method  crc     date  time           compressed        uncompressed  ratio uncompressed_name\ndefla 417af0dc Jan  2 03:04                  40                   6 -83.3% b\ndefla 3a9764da Jan  2 03:04               14313               62040  77.0% text\n                                          14353               62046  76.9% (totals)\n",
+          "stderr": ""
+        },
+        {
+          "argv": ["gzip", "-lN", "b.gz"],
+          "status": 0,
+          "stdout": "         compressed        uncompressed  ratio uncompressed_name\n                 40                   6 -83.3% first-name\n",
+          "stderr": ""
+        },
+        {
+          "argv": ["gzip", "-lq", "b.gz"],
+          "status": 0,
+          "stdout": "                 40                   6 -83.3% b\n",
+          "stderr": ""
+        },
+        {
+          "argv": ["gzip", "-l", "plain"],
+          "status": 1,
+          "stdout": "",
+          "stderr": "\ngzip: plain: not in gzip format\n"
+        },
+        {
+          "argv": ["gzip", "-l"],
+          "status": 0,
+          "stdout": "         compressed        uncompressed  ratio uncompressed_name\n                 40                   6 -83.3% stdout\n",
+          "stderr": ""
+        },
+        {
+          "argv": ["gunzip", "-v", "text"],
+          "status": 0,
+          "stdout": "",
+          "stderr": "text.gz:\t 77.0% -- replaced with text\n"
+        }
+      ],
+      "files": {
+        "a.gz": "file 644 time 1767323045 \"\\u001f\\b\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0003\\u0001\\u0013\\u0000ìÿwaffles with syrup\\n#_ð\\u0013\\u0000\\u0000\\u0000\"",
+        "b.gz": "file 644 time 1767323045 \"\\u001f\\b\\b\\u0000Ê;\\u0000\\u0003first-name\\u0000\\u0001\\u0006\\u0000ùÿnamed\\nÜðzA\\u0006\\u0000\\u0000\\u0000\"",
+        "c.gz": "file 644 time 1767323045 \"\\u001f\\b\\b\\u0000Ê;\\u0000\\u0003first-name\\u0000\\u0001\\u0006\\u0000ùÿnamed\\nÜðzA\\u0006\\u0000\\u0000\\u0000\\u001f\\b\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0003\\u0001\\u0013\\u0000ìÿwaffles with syrup\\n#_ð\\u0013\\u0000\\u0000\\u0000\"",
+        "plain": "file 644 time 1767323045 \"waffles with syrup\\n\"",
+        "text": "file 644 time 1767323045 \"62040 bytes, sha256 1f449dda4c3339d26d212b33ab1a2c166fd787ae36cb7b75a0bd92343e77b36f\""
+      }
+    },
+    {
+      "name": "help, version and wrong options under each name",
+      "run": [
+        {
+          "argv": ["gzip", "--help"],
+          "status": 0,
+          "stdout": "Usage: gzip [OPTION]... [FILE]...\nCompress or uncompress FILEs (by default, compress FILES in-place).\n\nMandatory arguments to long options are mandatory for short options too.\n\n  -c, --stdout      write on standard output, keep original files unchanged\n  -d, --decompress  decompress\n  -f, --force       force overwrite of output file and compress links\n  -h, --help        give this help\n  -k, --keep        keep (don't delete) input files\n  -l, --list        list compressed file contents\n  -L, --license     display software license\n  -n, --no-name     do not save or restore the original name and timestamp\n  -N, --name        save or restore the original name and timestamp\n  -q, --quiet       suppress all warnings\n  -r, --recursive   operate recursively on directories\n      --rsyncable   make rsync-friendly archive\n  -S, --suffix=SUF  use suffix SUF on compressed files\n      --synchronous synchronous output (safer if system crashes, but slower)\n  -t, --test        test compressed file integrity\n  -v, --verbose     verbose mode\n  -V, --version     display version number\n  -1, --fast        compress faster\n  -9, --best        compress better\n\nWith no FILE, or when FILE is -, read standard input.\n\nReport bugs to <bug-gzip@gnu.org>.\n",
+          "stderr": ""
+        },
+        {
+          "argv": ["gzip", "--version"],
+          "status": 0,
+          "stdout": "gzip 1.15\nCopyright (C) 2026 Free Software Foundation, Inc.\nCopyright (C) 1993 Jean-loup Gailly.\nThis is free software.  You may redistribute copies of it under the terms of\nthe GNU General Public License <https://www.gnu.org/licenses/gpl.html>.\nThere is NO WARRANTY, to the extent permitted by law.\n\nWritten by Jean-loup Gailly.\n",
+          "stderr": ""
+        },
+        {
+          "argv": ["gzip", "--license"],
+          "status": 0,
+          "stdout": "gzip 1.15\nCopyright (C) 2026 Free Software Foundation, Inc.\nCopyright (C) 1993 Jean-loup Gailly.\nThis is free software.  You may redistribute copies of it under the terms of\nthe GNU General Public License <https://www.gnu.org/licenses/gpl.html>.\nThere is NO WARRANTY, to the extent permitted by law.\n",
+          "stderr": ""
+        },
+        {
+          "argv": ["gzip", "--wrong"],
+          "status": 1,
+          "stdout": "",
+          "stderr": "/usr/bin/gzip: unrecognized option '--wrong'\nTry `gzip --help' for more information.\n"
+        },
+        {
+          "argv": ["gzip", "-b"],
+          "status": 1,
+          "stdout": "",
+          "stderr": "/usr/bin/gzip: option requires an argument -- 'b'\nTry `gzip --help' for more information.\n"
+        },
+        {
+          "argv": ["gzip", "-bx"],
+          "status": 1,
+          "stdout": "",
+          "stderr": "gzip: -b operand is not an integer\nTry `gzip --help' for more information.\n"
+        },
+        {
+          "argv": ["gzip", "-Z"],
+          "status": 1,
+          "stdout": "",
+          "stderr": "gzip: -Z not supported in this version\nTry `gzip --help' for more information.\n"
+        },
+        {
+          "argv": ["gzip", "-a"],
+          "status": 0,
+          "stdout": "\u001f\b\u0000\u0000\u0000\u0000\u0000\u0000\u0003ïæ`\u0000\u0003fFa7ÿË\u0013ÓÒrR\u0015Ê3K2\u0014+J\u000b¸;â?\b\u0003Õ\u0000\u0000Eªýl*\u0000\u0000\u0000",
+          "stderr": "gzip: option --ascii ignored on this system\n"
+        },
+        {
+          "argv": ["gunzip", "--help"],
+          "status": 0,
+          "stdout": "Usage: gunzip [OPTION]... [FILE]...\nCompress or uncompress FILEs (by default, compress FILES in-place).\n\nMandatory arguments to long options are mandatory for short options too.\n\n  -c, --stdout      write on standard output, keep original files unchanged\n  -d, --decompress  decompress\n  -f, --force       force overwrite of output file and compress links\n  -h, --help        give this help\n  -k, --keep        keep (don't delete) input files\n  -l, --list        list compressed file contents\n  -L, --license     display software license\n  -n, --no-name     do not save or restore the original name and timestamp\n  -N, --name        save or restore the original name and timestamp\n  -q, --quiet       suppress all warnings\n  -r, --recursive   operate recursively on directories\n      --rsyncable   make rsync-friendly archive\n  -S, --suffix=SUF  use suffix SUF on compressed files\n      --synchronous synchronous output (safer if system crashes, but slower)\n  -t, --test        test compressed file integrity\n  -v, --verbose     verbose mode\n  -V, --version     display version number\n  -1, --fast        compress faster\n  -9, --best        compress better\n\nWith no FILE, or when FILE is -, read standard input.\n\nReport bugs to <bug-gzip@gnu.org>.\n",
+          "stderr": ""
+        },
+        {
+          "argv": ["gunzip", "--version"],
+          "status": 0,
+          "stdout": "gunzip 1.15\nCopyright (C) 2026 Free Software Foundation, Inc.\nCopyright (C) 1993 Jean-loup Gailly.\nThis is free software.  You may redistribute copies of it under the terms of\nthe GNU General Public License <https://www.gnu.org/licenses/gpl.html>.\nThere is NO WARRANTY, to the extent permitted by law.\n\nWritten by Jean-loup Gailly.\n",
+          "stderr": ""
+        },
+        {
+          "argv": ["gunzip", "--license"],
+          "status": 0,
+          "stdout": "gunzip 1.15\nCopyright (C) 2026 Free Software Foundation, Inc.\nCopyright (C) 1993 Jean-loup Gailly.\nThis is free software.  You may redistribute copies of it under the terms of\nthe GNU General Public License <https://www.gnu.org/licenses/gpl.html>.\nThere is NO WARRANTY, to the extent permitted by law.\n",
+          "stderr": ""
+        },
+        {
+          "argv": ["gunzip", "--wrong"],
+          "status": 1,
+          "stdout": "",
+          "stderr": "/usr/bin/gunzip: unrecognized option '--wrong'\nTry `gunzip --help' for more information.\n"
+        },
+        {
+          "argv": ["gunzip", "-b"],
+          "status": 1,
+          "stdout": "",
+          "stderr": "/usr/bin/gunzip: option requires an argument -- 'b'\nTry `gunzip --help' for more information.\n"
+        },
+        {
+          "argv": ["gunzip", "-bx"],
+          "status": 1,
+          "stdout": "",
+          "stderr": "gunzip: -b operand is not an integer\nTry `gunzip --help' for more information.\n"
+        },
+        {
+          "argv": ["gunzip", "-Z"],
+          "status": 1,
+          "stdout": "",
+          "stderr": "gunzip: -Z not supported in this version\nTry `gunzip --help' for more information.\n"
+        },
+        {
+          "argv": ["gunzip", "-a"],
+          "status": 0,
+          "stdout": "waffles with syrup\n",
+          "stderr": "gunzip: option --ascii ignored on this system\n"
+        },
+        {
+          "argv": ["zcat", "--help"],
+          "status": 0,
+          "stdout": "Usage: zcat [OPTION]... [FILE]...\nCompress or uncompress FILEs (by default, compress FILES in-place).\n\nMandatory arguments to long options are mandatory for short options too.\n\n  -c, --stdout      write on standard output, keep original files unchanged\n  -d, --decompress  decompress\n  -f, --force       force overwrite of output file and compress links\n  -h, --help        give this help\n  -k, --keep        keep (don't delete) input files\n  -l, --list        list compressed file contents\n  -L, --license     display software license\n  -n, --no-name     do not save or restore the original name and timestamp\n  -N, --name        save or restore the original name and timestamp\n  -q, --quiet       suppress all warnings\n  -r, --recursive   operate recursively on directories\n      --rsyncable   make rsync-friendly archive\n  -S, --suffix=SUF  use suffix SUF on compressed files\n      --synchronous synchronous output (safer if system crashes, but slower)\n  -t, --test        test compressed file integrity\n  -v, --verbose     verbose mode\n  -V, --version     display version number\n  -1, --fast        compress faster\n  -9, --best        compress better\n\nWith no FILE, or when FILE is -, read standard input.\n\nReport bugs to <bug-gzip@gnu.org>.\n",
+          "stderr": ""
+        },
+        {
+          "argv": ["zcat", "--version"],
+          "status": 0,
+          "stdout": "zcat 1.15\nCopyright (C) 2026 Free Software Foundation, Inc.\nCopyright (C) 1993 Jean-loup Gailly.\nThis is free software.  You may redistribute copies of it under the terms of\nthe GNU General Public License <https://www.gnu.org/licenses/gpl.html>.\nThere is NO WARRANTY, to the extent permitted by law.\n\nWritten by Jean-loup Gailly.\n",
+          "stderr": ""
+        },
+        {
+          "argv": ["zcat", "--license"],
+          "status": 0,
+          "stdout": "zcat 1.15\nCopyright (C) 2026 Free Software Foundation, Inc.\nCopyright (C) 1993 Jean-loup Gailly.\nThis is free software.  You may redistribute copies of it under the terms of\nthe GNU General Public License <https://www.gnu.org/licenses/gpl.html>.\nThere is NO WARRANTY, to the extent permitted by law.\n",
+          "stderr": ""
+        },
+        {
+          "argv": ["zcat", "--wrong"],
+          "status": 1,
+          "stdout": "",
+          "stderr": "/usr/bin/zcat: unrecognized option '--wrong'\nTry `zcat --help' for more information.\n"
+        },
+        {
+          "argv": ["zcat", "-b"],
+          "status": 1,
+          "stdout": "",
+          "stderr": "/usr/bin/zcat: option requires an argument -- 'b'\nTry `zcat --help' for more information.\n"
+        },
+        {
+          "argv": ["zcat", "-bx"],
+          "status": 1,
+          "stdout": "",
+          "stderr": "zcat: -b operand is not an integer\nTry `zcat --help' for more information.\n"
+        },
+        {
+          "argv": ["zcat", "-Z"],
+          "status": 1,
+          "stdout": "",
+          "stderr": "zcat: -Z not supported in this version\nTry `zcat --help' for more information.\n"
+        },
+        {
+          "argv": ["zcat", "-a"],
+          "status": 0,
+          "stdout": "waffles with syrup\n",
+          "stderr": "zcat: option --ascii ignored on this system\n"
+        }
+      ],
+      "files": {}
+    },
+    {
+      "name": "compressed data doesn't go to or come from a terminal",
+      "run": [
+        {
+          "argv": ["gzip", "---presume-input-tty"],
+          "status": 1,
+          "stdout": "",
+          "stderr": "gzip: compressed data not written to a terminal. Use -f to force compression.\nFor help, type: gzip -h\n"
+        },
+        {
+          "argv": ["gunzip", "---presume-input-tty"],
+          "status": 1,
+          "stdout": "",
+          "stderr": "gunzip: compressed data not read from a terminal. Use -f to force decompression.\nFor help, type: gunzip -h\n"
+        }
+      ],
+      "files": {}
+    },
+    {
+      "name": "pack, compress, lzh and zip",
+      "run": [
+        {
+          "argv": ["zcat", "banana.z", "letters", "two.lzh.gz", "one.lzh.gz", "lorem.zip"],
+          "status": 0,
+          "stdout": "bananaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\u0001\u0000Lorem ipsum dolor sit amet, consectetur adipiscing elit. Quisque tempor suscipit quam. Aenean est lorem, luctus commodo massa quis, egestas molestie nisl. Maecenas ac erat tempor, malesuada dolor ut, ultricies diam. Suspendisse eget augue eget neque consectetur pellentesque sed sed massa. In hac habitasse platea dictumst.\n",
+          "stderr": ""
+        },
+        {
+          "argv": ["gzip", "-lv", "banana.z", "letters.Z"],
+          "status": 0,
+          "stdout": "method  crc     date  time           compressed        uncompressed  ratio uncompressed_name\npack  ffffffffffffffff Jan  2 03:04                  15                   6 -150.0% banana\ncompr ffffffffffffffff Jan  2 03:04                 147                 128 -14.8% letters\n                                            162                 134 -20.9% (totals)\n",
+          "stderr": ""
+        },
+        {
+          "argv": ["gunzip", "banana.z", "letters.Z", "two.lzh", "lorem.zip"],
+          "status": 2,
+          "stdout": "",
+          "stderr": "gunzip: lorem.zip: unknown suffix -- ignored\n"
+        },
+        {
+          "argv": ["gunzip", "-S", ".zip", "lorem.zip"],
+          "status": 0,
+          "stdout": "",
+          "stderr": ""
+        }
+      ],
+      "files": {
+        "banana": "file 644 time 1767323045 \"banana\"",
+        "letters": "file 644 time 1767323045 \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"",
+        "lorem": "file 644 time 1767323045 \"Lorem ipsum dolor sit amet, consectetur adipiscing elit. Quisque tempor suscipit quam. Aenean est lorem, luctus commodo massa quis, egestas molestie nisl. Maecenas ac erat tempor, malesuada dolor ut, ultricies diam. Suspendisse eget augue eget neque consectetur pellentesque sed sed massa. In hac habitasse platea dictumst.\\n\"",
+        "one.lzh.gz": "file 644 time 1767323045 \"\\u001f \\u0000\\u0001\\u0004È\\u0000\\u0000\\u0000\\u0000\"",
+        "two.lzh": "file 644 time 1767323045 \"\\u0001\""
+      }
+    }
+  ]
+}

@@ -139,6 +139,15 @@ export const familySnapshotSpecs: Readonly<Record<StagedProgramFamily, FamilySna
     excludedDistFiles: ["dist/THIRD_PARTY_NOTICES.txt"],
     recreatePublic: false,
   },
+  [FAMILY.GZIP]: {
+    family: FAMILY.GZIP,
+    packageDir: "packages/gzip",
+    rawDir: "packages/gzip/.build",
+    rawPrograms: [{ name: FAMILY.GZIP, rawFile: "gzip.wasm" }],
+    usesLocales: false,
+    excludedDistFiles: ["dist/THIRD_PARTY_NOTICES.txt"],
+    recreatePublic: false,
+  },
   [FAMILY.DASH]: {
     family: FAMILY.DASH,
     packageDir: `packages/${FAMILY.DASH}`,

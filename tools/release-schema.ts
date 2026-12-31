@@ -30,6 +30,7 @@ export const FAMILY = {
   FINDUTILS: "findutils",
   GIT_WASI: "git-wasi",
   GREP: "grep",
+  GZIP: "gzip",
   HOSTCTL: "hostctl",
   INIT: "init",
   JQ: "jq",
@@ -52,6 +53,7 @@ export const CANONICAL_FAMILIES = [
   FAMILY.FINDUTILS,
   FAMILY.GIT_WASI,
   FAMILY.GREP,
+  FAMILY.GZIP,
   FAMILY.HOSTCTL,
   FAMILY.INIT,
   FAMILY.JQ,
@@ -136,6 +138,7 @@ export const CANONICAL_PROGRAMS: Readonly<Record<CanonicalFamily, readonly strin
   findutils: ["find", "xargs"],
   [FAMILY.GIT_WASI]: [GIT_PROGRAM_ID],
   grep: ["grep"],
+  [FAMILY.GZIP]: [FAMILY.GZIP],
   [FAMILY.HOSTCTL]: [HOSTCTL_PROGRAM_ID],
   [FAMILY.INIT]: [INIT_PROGRAM_ID],
   jq: ["jq"],
@@ -145,7 +148,7 @@ export const CANONICAL_PROGRAMS: Readonly<Record<CanonicalFamily, readonly strin
   tar: ["tar"],
 } as const
 
-export const CANONICAL_PROGRAM_COUNT = 65
+export const CANONICAL_PROGRAM_COUNT = 66
 
 export const RELEASE_PROGRAMS: Readonly<Record<KnownFamily, readonly string[]>> = {
   ...CANONICAL_PROGRAMS,
@@ -181,6 +184,7 @@ export const COPYLEFT_OPT_IN_FAMILIES = [
   FAMILY.DASH,
   FAMILY.DIFFUTILS,
   FAMILY.GIT_WASI,
+  FAMILY.GZIP,
 ] as const
 
 export const WASI_TARGETS = {
@@ -284,6 +288,7 @@ export const FAMILY_PAYLOADS: Readonly<Record<KnownFamily, readonly ReleasePaylo
   findutils: [],
   [FAMILY.GIT_WASI]: [],
   grep: [],
+  [FAMILY.GZIP]: [],
   [FAMILY.HOSTCTL]: [],
   [FAMILY.INIT]: [],
   jq: [],
@@ -308,6 +313,7 @@ export const FAMILY_PAYLOAD_REQUIRES: Readonly<
   findutils: [],
   [FAMILY.GIT_WASI]: [],
   grep: [],
+  [FAMILY.GZIP]: [],
   [FAMILY.HOSTCTL]: [],
   [FAMILY.INIT]: [],
   jq: [],
