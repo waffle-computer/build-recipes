@@ -299,7 +299,8 @@ export const FAMILY_LICENSE_METADATA: Readonly<Record<KnownFamily, FamilyLicense
     ],
   },
   [FAMILY.LESS]: {
-    declaredSpdx: "GPL-3.0-or-later AND X11-distribute-modifications-variant",
+    declaredSpdx:
+      "GPL-3.0-or-later AND X11-distribute-modifications-variant AND BSD-3-Clause AND BSD-4-Clause-UC",
     packageLicenseFiles: [
       { sourceRelative: "LICENSE", publicFilename: "less-license-LICENSE.txt" },
     ],
@@ -819,7 +820,7 @@ function familyOwnUpstreams(
     ]
   }
   if (family === FAMILY.LESS) {
-    const { upstream } = raw as typeof import("../packages/less/sources.lock.json")
+    const { upstream, terminfo } = raw as typeof import("../packages/less/sources.lock.json")
     const ncurses = readPackageJsonFile(
       repoRoot,
       FAMILY.COREUTILS,
@@ -836,7 +837,7 @@ function familyOwnUpstreams(
       {
         name: ncurses.upstream.name,
         version: ncurses.upstream.version,
-        declaredSpdx: ncurses.license.spdx,
+        declaredSpdx: terminfo.spdx,
         licenseTextPaths: ["less-NOTICES.txt"],
       },
     ]

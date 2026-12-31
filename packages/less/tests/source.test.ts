@@ -13,7 +13,10 @@ import lock from "../sources.lock.json" with { type: "json" }
 import recording from "./linux-recording.json" with { type: "json" }
 
 test("the offline recipe carries less and the same terminfo as clear", () => {
-  assert.deepEqual(JSON.parse(readFileSync(join(root, lock.terminfo), "utf8")), clearSourceLock)
+  assert.deepEqual(
+    JSON.parse(readFileSync(join(root, lock.terminfo.provenance), "utf8")),
+    clearSourceLock,
+  )
   assert.deepEqual(pinnedUpstreamArchivesForFamily(FAMILY.LESS, join(root, "../..")), [
     archive,
     pinnedArchive("coreutils/ncurses", clearSourceLock.upstream),

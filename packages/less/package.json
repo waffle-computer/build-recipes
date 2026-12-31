@@ -3,7 +3,7 @@
   "version": "0.0.0",
   "private": true,
   "description": "The less terminal pager for Waffle runtimes.",
-  "license": "GPL-3.0-or-later AND X11-distribute-modifications-variant",
+  "license": "GPL-3.0-or-later AND X11-distribute-modifications-variant AND BSD-3-Clause AND BSD-4-Clause-UC",
   "repository": {
     "type": "git",
     "url": "https://github.com/waffle-computer/build-recipes.git",

@@ -10,7 +10,7 @@ import lock from "../sources.lock.json" with { type: "json" }
 
 export const root = resolve(import.meta.dirname, "..")
 export const compiled = familyUpstream(FAMILY.LESS)
-export const { upstream } = lock
+export const { upstream, terminfo } = lock
 export const archive = pinnedArchive(FAMILY.LESS, upstream)
 
 export function prepareSource() {

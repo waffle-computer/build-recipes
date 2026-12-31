@@ -9,5 +9,8 @@
     "archiveSha256": "d1008fb78dcae1323ddab664bcb352a61f022b1b131bd8018548e021d975ec7a",
     "patches": []
   },
-  "terminfo": "../coreutils/provenance/clear.source.json"
+  "terminfo": {
+    "provenance": "../coreutils/provenance/clear.source.json",
+    "spdx": "X11-distribute-modifications-variant AND BSD-3-Clause AND BSD-4-Clause-UC"
+  }
 }
