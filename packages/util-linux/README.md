@@ -19,7 +19,7 @@ bun run test:wasi
 bun run typecheck
 ```
 
-The [source lock](sources.lock.json) pins the release archive. `configure` has no switches for these two programs, so the build asks Make for them by name. That also compiles upstream's shared `libcommon` and `libsmartcols`, of which the linker keeps what the programs use. Messages are in English only, and every optional library is off.
+The [source lock](sources.lock.json) pins the release archive. `configure` has no switches for these two programs, so the build asks Make for them by name. From upstream's shared `libcommon` it compiles only the files that the two use, and `libsmartcols` is linked in. Messages are in English only, and every optional library is off.
 
 ## Comparison with Linux
 
