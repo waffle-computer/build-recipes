@@ -12,7 +12,7 @@ The Linux recording in `tests/linux-recording.json` also checks dates with fixed
 
 - Only `diff` and `cmp` are packaged. GNU `diff3` and `sdiff` start `diff` as a subprocess, which this package does not adapt or test.
 - `--paginate` runs `pr -h HEADER` through `/bin/sh`. Install `pr` separately. A nonzero pager status gives exit 2. If the pager is missing or stops reading early, `diff` can receive SIGPIPE before it sees the status.
-- Directory sorting, time zones and signal handling use the C library.
+- Folders list their files in byte order in every locale, because the C library's `strcoll` compares bytes. Linux gives the same order in `C` and `C.UTF-8`, and a different one in locales such as `en_US.UTF-8`.
 
 ## Recheck
 
