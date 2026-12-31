@@ -22,7 +22,8 @@ export const REMOVE_FILTERED = [
 export const SLOW_CHECKOUT = {
   args: FILTER_CONFIG.concat("checkout", "main"),
   env: { SLOW_SMUDGE: "1", GIT_PROGRESS_DELAY: "1" },
-  progress: "Updating files:  50% (1/2)\rUpdating files: 100% (2/2)\rUpdating files: 100% (2/2), done.",
+  progress:
+    "Updating files:  50% (1/2)\rUpdating files: 100% (2/2)\rUpdating files: 100% (2/2), done.",
 }
 export const CLONE_ARGS = [
   "-c",
