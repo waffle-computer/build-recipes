@@ -37,10 +37,16 @@ bun scripts/record-linux-cases.ts packages/util-linux/tests/linux-cases.ts \
 Differences that come from musl, Waffle's C library:
 
 - Two error texts read differently: `unrecognized option: nope` has no quotes, and a number out of range is `Result not representable`.
-- `rev` stops at a byte that isn't UTF-8, as on Linux, but calls it `Illegal byte sequence`.
+- `rev` stops at a byte that isn't UTF-8, as on Linux, but calls it `Illegal byte sequence`. It also reports input that ends inside a character, which glibc drops without an error.
 - Without a locale both programs read UTF-8. glibc needs `LC_ALL=C.UTF-8` or another UTF-8 locale for that.
 - With `LC_ALL=C` every byte is one character. glibc's `rev` refuses bytes above 127 there, and its `column` writes them as `\xff`.
 
+## Colors
+
+`column` colors a terminal only with `--color=always`. By default and with `--color=auto` it prints none, although `--help` says otherwise, because it is built without ncurses and can't ask what the terminal supports.
+
 ## Known faults of the release
 
-Outside of tables, `column` 2.42.4 enlarges its list by 1000 entries for every line it reads. 20,000 lines fit into the program's 256 MiB, and with 50,000 it stops with `Out of memory`. On 64-bit Linux the unused part takes only address space. With several files, a long one after a short one can also write past that list. Upstream has a [fix under review](https://github.com/util-linux/util-linux/pull/4879). Tables (`-t`) and JSON (`-J`) don't use the list. A table of 400,000 lines works.
+`rev` 2.42.4 joins a line with the next one when the line and its newline exactly fill its buffer, and reverses both as one. The exit status is 0. The buffer starts at 1,024 characters with musl and doubles, so this happens to lines of 1,023, 2,047, 4,095, 8,191 and so on. With glibc it starts at 8,192, and the first such line has 8,191 characters. Upstream's [repair](https://github.com/util-linux/util-linux/commit/580ded70dd406892d7679f0f57758e82ab82dc7a) is on its development branch, but in no release and not on the stable branch for 2.42.
+
+Outside of tables, `column` 2.42.4 enlarges its list by 1000 entries for every line it reads. A program here has at most 256 MiB of memory: 20,000 lines fit, and with 30,000 it stops with `Out of memory`. 64-bit Linux has no such limit, and the unused part of the list takes only address space there. With several files, a long one after a short one can also write past that list. Upstream has a [fix under review](https://github.com/util-linux/util-linux/pull/4879). Tables (`-t`) and JSON (`-J`) don't use the list. A table of 400,000 lines works.

@@ -185,7 +185,7 @@
     },
     {
       "name": "column names, hides, orders and aligns columns",
-      "definition": "603eecd7d03b71c22c7aeab8bba826cc4964ed5b746a2c135e2aae8a113a802c",
+      "definition": "7449d7da05b989e308d5797a3e49045a144a3a85732fad9292ef976d2c6d843f",
       "run": [
         {
           "argv": ["column", "-t", "-N", "A,B,C", "people"],
@@ -267,6 +267,21 @@
           "argv": ["column", "-t", "-W", "2", "--wrap-separator", "|", "-s", ":"],
           "status": 0,
           "stdout": "a  b  e\n   c  \n   d  \nf  g  h\n",
+          "stderr": ""
+        },
+        {
+          "argv": [
+            "column",
+            "-t",
+            "--color=always",
+            "-C",
+            "name=A,color=red",
+            "-C",
+            "name=B",
+            "people"
+          ],
+          "status": 0,
+          "stdout": "\u001b[31mA  \u001b[0m  B       \n\u001b[31mid \u001b[0m  name    city\n\u001b[31m1  \u001b[0m  Ada     London\n\u001b[31m22 \u001b[0m  Grace   NewYork\n\u001b[31m333\u001b[0m  Edsger  Rotterdam\n",
           "stderr": ""
         }
       ],

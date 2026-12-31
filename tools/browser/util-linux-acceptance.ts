@@ -56,6 +56,23 @@ const bytes = (text: string) => Uint8Array.from(text, (character) => character.c
 const BYTES = { LC_ALL: "C" }
 const UTF8 = { LC_ALL: "C.UTF-8" }
 
+/**
+ * `rev` 2.42.4 joins a line that fills its buffer, newline included, with the next one. The buffer
+ * starts at `BUFSIZ`, 1024 in musl and 8192 in glibc, and doubles. Linux answers these lengths
+ * right. A release with upstream's commit 580ded70dd40 does too: record them as Linux cases then.
+ */
+const BUFFER_LENGTHS = [1024, 2048, 4096] as const
+
+function joinedLines(length: number): LibraryDifference {
+  const padding = "a".repeat(length - 2)
+  return {
+    argv: ["rev"],
+    stdin: `${padding}b\nsecond line\nthird\n`,
+    status: 0,
+    stdout: `enil dnoces\nb${padding}\ndriht\n`,
+  }
+}
+
 interface LibraryDifference {
   readonly argv: readonly [string, ...string[]]
   readonly stdin?: string | Uint8Array
@@ -70,6 +87,7 @@ interface LibraryDifference {
  * `Numerical result out of range` and `Invalid or incomplete multibyte or wide character`. With
  * `LC_ALL=C`, musl reads every byte as one printable character, while glibc's `rev` refuses bytes
  * above 127 and its `column` writes them as `\xff`. Without a locale musl takes UTF-8, glibc takes C.
+ * glibc drops a character that the end of the input cuts off.
  */
 const LIBRARY_DIFFERENCES: readonly LibraryDifference[] = [
   {
@@ -110,10 +128,19 @@ const LIBRARY_DIFFERENCES: readonly LibraryDifference[] = [
     stdout: bytes("a\xff   b\nok  c\n"),
   },
   { argv: ["column", "-t"], stdin: "日本 a\nb c\n", status: 0, stdout: "日本  a\nb     c\n" },
+  {
+    argv: ["rev"],
+    stdin: bytes("ab\nc\xe2\x82"),
+    env: UTF8,
+    status: 1,
+    stdout: "ba\n",
+    stderr: "rev: fgetwc() failed: Illegal byte sequence\n",
+  },
 ]
 
 async function runLibraryDifferences(session: FamilyAcceptanceSession): Promise<void> {
-  for (const { argv, stdin = "", env, status, stdout = "", stderr } of LIBRARY_DIFFERENCES) {
+  const differences = LIBRARY_DIFFERENCES.concat(BUFFER_LENGTHS.map(joinedLines))
+  for (const { argv, stdin = "", env, status, stdout = "", stderr } of differences) {
     try {
       const request = stdinCommandRequest(argv, stdin, "/", env)
       // With and without a launcher the program then gets its path as `argv[0]`.

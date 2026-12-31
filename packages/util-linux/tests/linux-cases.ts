@@ -96,6 +96,7 @@ const columnCases: readonly LinuxCase[] = [
       column(["-t", "-W", "2", "--wrap-separator", "|", "-s", ":"], {
         stdin: "a:b|c|d:e\nf:g:h\n",
       }),
+      column(["-t", "--color=always", "-C", "name=A,color=red", "-C", "name=B", "people"]),
     ],
   },
   {
@@ -259,6 +260,6 @@ const sharedCases: readonly LinuxCase[] = [
 
 /**
  * What musl does differently from glibc isn't here but in `tools/browser/util-linux-acceptance.ts`:
- * two error texts, and bytes above 127 with `LC_ALL=C`.
+ * error texts, bytes above 127 with `LC_ALL=C`, and the lengths at which `rev` joins two lines.
  */
 export const cases: readonly LinuxCase[] = columnCases.concat(revCases, sharedCases)

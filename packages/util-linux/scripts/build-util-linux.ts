@@ -33,7 +33,8 @@ type WasiConfiguration = ReturnType<typeof wasiBuildConfiguration>
 
 /**
  * Upstream has no switches for `column` and `rev`, so Make gets their names. Everything that
- * `configure` would take from the build machine is off, although no part of the two uses it.
+ * `configure` would take from the build machine is off. The two use only ncurses of it: without it
+ * `column` can't tell that a terminal has colors, and prints them only with `--color=always`.
  */
 const configureOptions = [
   "--disable-asciidoc",
