@@ -8,7 +8,6 @@ import {
   runtimeBuildInputs,
   stageProgram,
   wasiBuildConfiguration,
-  wasiBuildEnvironment,
   wasiSysrootCommand,
 } from "@waffle-os/runtime/tooling"
 import {
@@ -35,7 +34,7 @@ function compile(source: string, config: ReturnType<typeof wasiBuildConfiguratio
     cwd: build,
     stdio: "inherit",
     env: {
-      ...wasiBuildEnvironment(recipe, `.build/${family}`, { profile: true }),
+      ...process.env,
       CC: config.linker,
       // It then behaves as gunzip and zcat under these names. Upstream's own two are shell scripts.
       CPPFLAGS: "-DGNU_STANDARD=0",
