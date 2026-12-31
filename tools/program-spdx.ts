@@ -36,6 +36,7 @@ const PERMISSIVE_ORDER = [
   "MIT-open-group",
   "Apache-2.0",
   "Apache-2.0 WITH LLVM-exception",
+  "BSD-1-Clause",
   "BSD-2-Clause",
   "BSD-3-Clause",
   "ISC",
@@ -82,6 +83,9 @@ const PERMISSIVE_ORDER = [
   "LicenseRef-Intel-Matrix-Library",
   "LicenseRef-Giesen-Half",
   "Minpack",
+  // Stephen Moshier's words on the Cephes functions Go's math library ports: "may be used freely".
+  // They have no SPDX identifier.
+  "LicenseRef-Cephes",
 ] as const
 
 const COPYLEFT_ORDER = [
