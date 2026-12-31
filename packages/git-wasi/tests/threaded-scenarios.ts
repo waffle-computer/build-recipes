@@ -137,6 +137,26 @@ export const THREADED_SCENARIOS: readonly GitScenario[] = Object.values(EntryMas
             expectStdoutPrefix: SLOW_CHECKOUT.progress,
             checkFiles: FILTER_FILES,
           },
+        ],
+        // Without a delay every meter that is on prints at once, so these three are really off.
+        [
+          { args: [], expectStderrExact: "Switched to branch 'main'\n" },
+          {
+            args: ["--no-progress"],
+            pty: true,
+            expectStdoutPrefix: "Switched to branch 'main'\r\n",
+          },
+          { args: ["-q"], pty: true },
+        ].flatMap(({ args, ...expected }) => [
+          git(...FILTER_CONFIG, "checkout", "-q", "without-files"),
+          {
+            ...git(...FILTER_CONFIG, "checkout", ...args, "main"),
+            env: { GIT_PROGRESS_DELAY: "0" },
+            checkFiles: FILTER_FILES,
+            ...expected,
+          },
+        ]),
+        [
           { ...git(...FILTER_CONFIG, "status"), env: { GIT_TEST_UF_DELAY_WARNING: "1" } },
           {
             ...git(...FILTER_CONFIG, "-c", "advice.statusUoption=false", "status"),
