@@ -3,6 +3,7 @@
   "cases": [
     {
       "name": "a database that later processes read",
+      "definition": "1ee0fed3f3f7cb3413db3d7375fb08734ec2cb751064c02b933f2198622ab969",
       "run": [
         {
           "argv": ["sqlite3", "shop.db"],
@@ -55,13 +56,20 @@
           "stderr": ""
         }
       ],
-      "files": {
-        "shop.db": "file 644 \"16384 bytes, sha256 6d716068b556e33609fd9462b1b45a50f3d2b267d884a59f0cfd1af89553ab93\"",
-        "shop.sql": "file 644 time 1767323045 \"CREATE TABLE customer(id INTEGER PRIMARY KEY, name TEXT NOT NULL, city TEXT);\\nCREATE TABLE purchase(id INTEGER PRIMARY KEY, customer INTEGER REFERENCES customer(id) ON DELETE CASCADE, item TEXT, price REAL CHECK(price >= 0), note BLOB);\\nCREATE INDEX purchase_customer ON purchase(customer, price DESC);\\nCREATE VIEW total AS SELECT name, sum(price) AS spent, count(*) AS items FROM customer JOIN purchase ON customer = customer.id GROUP BY name;\\nCREATE TRIGGER named BEFORE INSERT ON customer WHEN new.name = '' BEGIN SELECT raise(ABORT, 'a customer needs a name'); END;\\nINSERT INTO customer VALUES(1,'Ada','London'),(2,'ZoÃ«','ZÃ¼rich'),(3,'O''Hara',NULL),(4,'æ¥æ¬','æ±äº¬');\\nINSERT INTO purchase VALUES(1,1,'engine',1234.5,x'00ff10'),(2,1,'paper',0.1,NULL),(3,2,'waffle ð§',3e-7,x''),(4,3,'comma, \\\"quote\\\"',1e100,'text'),(5,4,'two\\nlines',-0.0,NULL);\\n\""
-      }
+      "files": [
+        [
+          "shop.db",
+          "file 644 \"…16384 bytes, sha256 6d716068b556e33609fd9462b1b45a50f3d2b267d884a59f0cfd1af89553ab93\""
+        ],
+        [
+          "shop.sql",
+          "file 644 time 1767323045000000000 \"CREATE TABLE customer(id INTEGER PRIMARY KEY, name TEXT NOT NULL, city TEXT);\\nCREATE TABLE purchase(id INTEGER PRIMARY KEY, customer INTEGER REFERENCES customer(id) ON DELETE CASCADE, item TEXT, price REAL CHECK(price >= 0), note BLOB);\\nCREATE INDEX purchase_customer ON purchase(customer, price DESC);\\nCREATE VIEW total AS SELECT name, sum(price) AS spent, count(*) AS items FROM customer JOIN purchase ON customer = customer.id GROUP BY name;\\nCREATE TRIGGER named BEFORE INSERT ON customer WHEN new.name = '' BEGIN SELECT raise(ABORT, 'a customer needs a name'); END;\\nINSERT INTO customer VALUES(1,'Ada','London'),(2,'ZoÃ«','ZÃ¼rich'),(3,'O''Hara',NULL),(4,'æ¥æ¬','æ±äº¬');\\nINSERT INTO purchase VALUES(1,1,'engine',1234.5,x'00ff10'),(2,1,'paper',0.1,NULL),(3,2,'waffle ð§',3e-7,x''),(4,3,'comma, \\\"quote\\\"',1e100,'text'),(5,4,'two\\nlines',-0.0,NULL);\\n\""
+        ]
+      ]
     },
     {
       "name": "a script from standard input, -init, .read and arguments",
+      "definition": "d9e32d91bdb7e05a6b1d633568a47a82bcbe757a96f69467d64f5ff7668586c9",
       "run": [
         {
           "argv": ["sqlite3"],
@@ -132,17 +140,24 @@
           "stderr": ""
         }
       ],
-      "files": {
-        "config": "folder",
-        "config/sqlite3": "folder",
-        "config/sqlite3/sqliterc": "file 644 time 1767323045 \".mode json\\n\"",
-        "first.sql": "file 644 time 1767323045 \"SELECT 'first';\\n.read second.sql\\nSELECT 'after';\\n\"",
-        "second.sql": "file 644 time 1767323045 \".print second\\nSELECT 'unfinished'\"",
-        "shop.sql": "file 644 time 1767323045 \"CREATE TABLE customer(id INTEGER PRIMARY KEY, name TEXT NOT NULL, city TEXT);\\nCREATE TABLE purchase(id INTEGER PRIMARY KEY, customer INTEGER REFERENCES customer(id) ON DELETE CASCADE, item TEXT, price REAL CHECK(price >= 0), note BLOB);\\nCREATE INDEX purchase_customer ON purchase(customer, price DESC);\\nCREATE VIEW total AS SELECT name, sum(price) AS spent, count(*) AS items FROM customer JOIN purchase ON customer = customer.id GROUP BY name;\\nCREATE TRIGGER named BEFORE INSERT ON customer WHEN new.name = '' BEGIN SELECT raise(ABORT, 'a customer needs a name'); END;\\nINSERT INTO customer VALUES(1,'Ada','London'),(2,'ZoÃ«','ZÃ¼rich'),(3,'O''Hara',NULL),(4,'æ¥æ¬','æ±äº¬');\\nINSERT INTO purchase VALUES(1,1,'engine',1234.5,x'00ff10'),(2,1,'paper',0.1,NULL),(3,2,'waffle ð§',3e-7,x''),(4,3,'comma, \\\"quote\\\"',1e100,'text'),(5,4,'two\\nlines',-0.0,NULL);\\n\""
-      }
+      "files": [
+        ["config", "directory 755 time 1767323045000000000"],
+        ["config/sqlite3", "directory 755 time 1767323045000000000"],
+        ["config/sqlite3/sqliterc", "file 644 time 1767323045000000000 \".mode json\\n\""],
+        [
+          "first.sql",
+          "file 644 time 1767323045000000000 \"SELECT 'first';\\n.read second.sql\\nSELECT 'after';\\n\""
+        ],
+        ["second.sql", "file 644 time 1767323045000000000 \".print second\\nSELECT 'unfinished'\""],
+        [
+          "shop.sql",
+          "file 644 time 1767323045000000000 \"CREATE TABLE customer(id INTEGER PRIMARY KEY, name TEXT NOT NULL, city TEXT);\\nCREATE TABLE purchase(id INTEGER PRIMARY KEY, customer INTEGER REFERENCES customer(id) ON DELETE CASCADE, item TEXT, price REAL CHECK(price >= 0), note BLOB);\\nCREATE INDEX purchase_customer ON purchase(customer, price DESC);\\nCREATE VIEW total AS SELECT name, sum(price) AS spent, count(*) AS items FROM customer JOIN purchase ON customer = customer.id GROUP BY name;\\nCREATE TRIGGER named BEFORE INSERT ON customer WHEN new.name = '' BEGIN SELECT raise(ABORT, 'a customer needs a name'); END;\\nINSERT INTO customer VALUES(1,'Ada','London'),(2,'ZoÃ«','ZÃ¼rich'),(3,'O''Hara',NULL),(4,'æ¥æ¬','æ±äº¬');\\nINSERT INTO purchase VALUES(1,1,'engine',1234.5,x'00ff10'),(2,1,'paper',0.1,NULL),(3,2,'waffle ð§',3e-7,x''),(4,3,'comma, \\\"quote\\\"',1e100,'text'),(5,4,'two\\nlines',-0.0,NULL);\\n\""
+        ]
+      ]
     },
     {
       "name": "output modes",
+      "definition": "59e4095705215be1806931442810b5e329fe6bce0f20c6d1a642990c9c1574de",
       "run": [
         {
           "argv": ["sqlite3", "shop.db"],
@@ -508,15 +523,22 @@
           "stderr": "Error: cannot open \"absent/file\"\nError: cannot write to \"absent/file\"\n"
         }
       ],
-      "files": {
-        "all.txt": "file 644 \"1\\ntwo\\n\"",
-        "out.csv": "file 644 \"\"",
-        "shop.db": "file 644 \"16384 bytes, sha256 c2eeede1ff2fdbd3ab880930158c141a2f9d6c0d7d1366ddf696c763b76013d0\"",
-        "shop.sql": "file 644 time 1767323045 \"CREATE TABLE customer(id INTEGER PRIMARY KEY, name TEXT NOT NULL, city TEXT);\\nCREATE TABLE purchase(id INTEGER PRIMARY KEY, customer INTEGER REFERENCES customer(id) ON DELETE CASCADE, item TEXT, price REAL CHECK(price >= 0), note BLOB);\\nCREATE INDEX purchase_customer ON purchase(customer, price DESC);\\nCREATE VIEW total AS SELECT name, sum(price) AS spent, count(*) AS items FROM customer JOIN purchase ON customer = customer.id GROUP BY name;\\nCREATE TRIGGER named BEFORE INSERT ON customer WHEN new.name = '' BEGIN SELECT raise(ABORT, 'a customer needs a name'); END;\\nINSERT INTO customer VALUES(1,'Ada','London'),(2,'ZoÃ«','ZÃ¼rich'),(3,'O''Hara',NULL),(4,'æ¥æ¬','æ±äº¬');\\nINSERT INTO purchase VALUES(1,1,'engine',1234.5,x'00ff10'),(2,1,'paper',0.1,NULL),(3,2,'waffle ð§',3e-7,x''),(4,3,'comma, \\\"quote\\\"',1e100,'text'),(5,4,'two\\nlines',-0.0,NULL);\\n\""
-      }
+      "files": [
+        ["all.txt", "file 644 \"1\\ntwo\\n\""],
+        ["out.csv", "file 644 \"\""],
+        [
+          "shop.db",
+          "file 644 \"…16384 bytes, sha256 c2eeede1ff2fdbd3ab880930158c141a2f9d6c0d7d1366ddf696c763b76013d0\""
+        ],
+        [
+          "shop.sql",
+          "file 644 time 1767323045000000000 \"CREATE TABLE customer(id INTEGER PRIMARY KEY, name TEXT NOT NULL, city TEXT);\\nCREATE TABLE purchase(id INTEGER PRIMARY KEY, customer INTEGER REFERENCES customer(id) ON DELETE CASCADE, item TEXT, price REAL CHECK(price >= 0), note BLOB);\\nCREATE INDEX purchase_customer ON purchase(customer, price DESC);\\nCREATE VIEW total AS SELECT name, sum(price) AS spent, count(*) AS items FROM customer JOIN purchase ON customer = customer.id GROUP BY name;\\nCREATE TRIGGER named BEFORE INSERT ON customer WHEN new.name = '' BEGIN SELECT raise(ABORT, 'a customer needs a name'); END;\\nINSERT INTO customer VALUES(1,'Ada','London'),(2,'ZoÃ«','ZÃ¼rich'),(3,'O''Hara',NULL),(4,'æ¥æ¬','æ±äº¬');\\nINSERT INTO purchase VALUES(1,1,'engine',1234.5,x'00ff10'),(2,1,'paper',0.1,NULL),(3,2,'waffle ð§',3e-7,x''),(4,3,'comma, \\\"quote\\\"',1e100,'text'),(5,4,'two\\nlines',-0.0,NULL);\\n\""
+        ]
+      ]
     },
     {
       "name": ".dump and loading it again",
+      "definition": "c0db6880f669e081322e15492f1b39b63bdb2f5ddbc7caab7f3407f1ff130d8d",
       "run": [
         {
           "argv": ["sqlite3", "shop.db"],
@@ -574,15 +596,28 @@
           "stderr": ""
         }
       ],
-      "files": {
-        "again.db": "file 644 \"16384 bytes, sha256 2248b15cd7f499d1715b90565978a45e34c154175ef5cbdcaa5699e75e15610e\"",
-        "dump.sql": "file 644 \"PRAGMA foreign_keys=OFF;\\nBEGIN TRANSACTION;\\nCREATE TABLE customer(id INTEGER PRIMARY KEY, name TEXT NOT NULL, city TEXT);\\nINSERT INTO customer VALUES(1,'Ada','London');\\nINSERT INTO customer VALUES(2,'ZoÃ«','ZÃ¼rich');\\nINSERT INTO customer VALUES(3,'O''Hara',NULL);\\nINSERT INTO customer VALUES(4,'æ¥æ¬','æ±äº¬');\\nCREATE TABLE purchase(id INTEGER PRIMARY KEY, customer INTEGER REFERENCES customer(id) ON DELETE CASCADE, item TEXT, price REAL CHECK(price >= 0), note BLOB);\\nINSERT INTO purchase VALUES(1,1,'engine',1234.5,x'00ff10');\\nINSERT INTO purchase VALUES(2,1,'paper',0.1,NULL);\\nINSERT INTO purchase VALUES(3,2,'waffle ð§',3.0e-07,x'');\\nINSERT INTO purchase VALUES(4,3,'comma, \\\"quote\\\"',1.0e+100,'text');\\nINSERT INTO purchase VALUES(5,4,unistr('two\\\\u000alines'),0.0,NULL);\\nCREATE VIEW total AS SELECT name, sum(price) AS spent, count(*) AS items FROM customer JOIN purchase ON customer = customer.id GROUP BY name;\\nCREATE TRIGGER named BEFORE INSERT ON customer WHEN new.name = '' BEGIN SELECT raise(ABORT, 'a customer needs a name'); END;\\nCREATE INDEX purchase_customer ON purchase(customer, price DESC);\\nCOMMIT;\\n\"",
-        "shop.db": "file 644 \"16384 bytes, sha256 c2eeede1ff2fdbd3ab880930158c141a2f9d6c0d7d1366ddf696c763b76013d0\"",
-        "shop.sql": "file 644 time 1767323045 \"CREATE TABLE customer(id INTEGER PRIMARY KEY, name TEXT NOT NULL, city TEXT);\\nCREATE TABLE purchase(id INTEGER PRIMARY KEY, customer INTEGER REFERENCES customer(id) ON DELETE CASCADE, item TEXT, price REAL CHECK(price >= 0), note BLOB);\\nCREATE INDEX purchase_customer ON purchase(customer, price DESC);\\nCREATE VIEW total AS SELECT name, sum(price) AS spent, count(*) AS items FROM customer JOIN purchase ON customer = customer.id GROUP BY name;\\nCREATE TRIGGER named BEFORE INSERT ON customer WHEN new.name = '' BEGIN SELECT raise(ABORT, 'a customer needs a name'); END;\\nINSERT INTO customer VALUES(1,'Ada','London'),(2,'ZoÃ«','ZÃ¼rich'),(3,'O''Hara',NULL),(4,'æ¥æ¬','æ±äº¬');\\nINSERT INTO purchase VALUES(1,1,'engine',1234.5,x'00ff10'),(2,1,'paper',0.1,NULL),(3,2,'waffle ð§',3e-7,x''),(4,3,'comma, \\\"quote\\\"',1e100,'text'),(5,4,'two\\nlines',-0.0,NULL);\\n\""
-      }
+      "files": [
+        [
+          "again.db",
+          "file 644 \"…16384 bytes, sha256 2248b15cd7f499d1715b90565978a45e34c154175ef5cbdcaa5699e75e15610e\""
+        ],
+        [
+          "dump.sql",
+          "file 644 \"PRAGMA foreign_keys=OFF;\\nBEGIN TRANSACTION;\\nCREATE TABLE customer(id INTEGER PRIMARY KEY, name TEXT NOT NULL, city TEXT);\\nINSERT INTO customer VALUES(1,'Ada','London');\\nINSERT INTO customer VALUES(2,'ZoÃ«','ZÃ¼rich');\\nINSERT INTO customer VALUES(3,'O''Hara',NULL);\\nINSERT INTO customer VALUES(4,'æ¥æ¬','æ±äº¬');\\nCREATE TABLE purchase(id INTEGER PRIMARY KEY, customer INTEGER REFERENCES customer(id) ON DELETE CASCADE, item TEXT, price REAL CHECK(price >= 0), note BLOB);\\nINSERT INTO purchase VALUES(1,1,'engine',1234.5,x'00ff10');\\nINSERT INTO purchase VALUES(2,1,'paper',0.1,NULL);\\nINSERT INTO purchase VALUES(3,2,'waffle ð§',3.0e-07,x'');\\nINSERT INTO purchase VALUES(4,3,'comma, \\\"quote\\\"',1.0e+100,'text');\\nINSERT INTO purchase VALUES(5,4,unistr('two\\\\u000alines'),0.0,NULL);\\nCREATE VIEW total AS SELECT name, sum(price) AS spent, count(*) AS items FROM customer JOIN purchase ON customer = customer.id GROUP BY name;\\nCREATE TRIGGER named BEFORE INSERT ON customer WHEN new.name = '' BEGIN SELECT raise(ABORT, 'a customer needs a name'); END;\\nCREATE INDEX purchase_customer ON purchase(customer, price DESC);\\nCOMMIT;\\n\""
+        ],
+        [
+          "shop.db",
+          "file 644 \"…16384 bytes, sha256 c2eeede1ff2fdbd3ab880930158c141a2f9d6c0d7d1366ddf696c763b76013d0\""
+        ],
+        [
+          "shop.sql",
+          "file 644 time 1767323045000000000 \"CREATE TABLE customer(id INTEGER PRIMARY KEY, name TEXT NOT NULL, city TEXT);\\nCREATE TABLE purchase(id INTEGER PRIMARY KEY, customer INTEGER REFERENCES customer(id) ON DELETE CASCADE, item TEXT, price REAL CHECK(price >= 0), note BLOB);\\nCREATE INDEX purchase_customer ON purchase(customer, price DESC);\\nCREATE VIEW total AS SELECT name, sum(price) AS spent, count(*) AS items FROM customer JOIN purchase ON customer = customer.id GROUP BY name;\\nCREATE TRIGGER named BEFORE INSERT ON customer WHEN new.name = '' BEGIN SELECT raise(ABORT, 'a customer needs a name'); END;\\nINSERT INTO customer VALUES(1,'Ada','London'),(2,'ZoÃ«','ZÃ¼rich'),(3,'O''Hara',NULL),(4,'æ¥æ¬','æ±äº¬');\\nINSERT INTO purchase VALUES(1,1,'engine',1234.5,x'00ff10'),(2,1,'paper',0.1,NULL),(3,2,'waffle ð§',3e-7,x''),(4,3,'comma, \\\"quote\\\"',1e100,'text'),(5,4,'two\\nlines',-0.0,NULL);\\n\""
+        ]
+      ]
     },
     {
       "name": ".import",
+      "definition": "99f4fbb4f9daf040851fca9f2b97c0245ac3b1b65abf9f0d83e25cd1e292bc29",
       "run": [
         {
           "argv": [
@@ -681,18 +716,25 @@
           "stderr": "argv[2]: Missing FILE argument\n\n"
         }
       ],
-      "files": {
-        "empty.csv": "file 644 time 1767323045 \"\"",
-        "nul.csv": "file 644 time 1767323045 \"a,b\\nÿþ,\\u0000\\n\"",
-        "open.csv": "file 644 time 1767323045 \"a,b\\n1,\\\"never closed\\n\"",
-        "rows.csv": "file 644 time 1767323045 \"id,name,note\\r\\n1,plain,x\\r\\n2,\\\"two\\nlines\\\",\\\"say \\\"\\\"hi\\\"\\\"\\\"\\r\\n3,\\\"comma, here\\\",\\r\\n4,Ã©ð§,last\"",
-        "rows.db": "file 644 \"28672 bytes, sha256 d3ec6607bcbf8f5886ba3810bbb4e39faea63c90b4cad258f673d5ed723724bf\"",
-        "short.csv": "file 644 time 1767323045 \"a,b,c\\n1,2\\n1,2,3,4\\n\"",
-        "tabs.txt": "file 644 time 1767323045 \"x\\ty\\n1\\t2\\n\""
-      }
+      "files": [
+        ["empty.csv", "file 644 time 1767323045000000000 \"\""],
+        ["nul.csv", "file 644 time 1767323045000000000 \"a,b\\nÿþ,\\u0000\\n\""],
+        ["open.csv", "file 644 time 1767323045000000000 \"a,b\\n1,\\\"never closed\\n\""],
+        [
+          "rows.csv",
+          "file 644 time 1767323045000000000 \"id,name,note\\r\\n1,plain,x\\r\\n2,\\\"two\\nlines\\\",\\\"say \\\"\\\"hi\\\"\\\"\\\"\\r\\n3,\\\"comma, here\\\",\\r\\n4,Ã©ð§,last\""
+        ],
+        [
+          "rows.db",
+          "file 644 \"…28672 bytes, sha256 d3ec6607bcbf8f5886ba3810bbb4e39faea63c90b4cad258f673d5ed723724bf\""
+        ],
+        ["short.csv", "file 644 time 1767323045000000000 \"a,b,c\\n1,2\\n1,2,3,4\\n\""],
+        ["tabs.txt", "file 644 time 1767323045000000000 \"x\\ty\\n1\\t2\\n\""]
+      ]
     },
     {
       "name": ".backup, .restore, .save, .clone and .recover",
+      "definition": "68afc72e599dfc806f078d7374ea8a0ae0448e40a6125567a54573e714ccae19",
       "run": [
         {
           "argv": ["sqlite3", "shop.db"],
@@ -766,19 +808,41 @@
           "stderr": ""
         }
       ],
-      "files": {
-        "absent.db": "file 644 \"\"",
-        "cloned.db": "file 644 \"16384 bytes, sha256 8eaea173b82966b910bd3725a0f914389b08730596dbb4e1045d6fc803b47127\"",
-        "copy.db": "file 644 \"16384 bytes, sha256 8211acd6bcbe0d28c3c8a5a0e63a304bcf7843504b0ffa26d350b95997fa0b10\"",
-        "other.db": "file 644 \"16384 bytes, sha256 8211acd6bcbe0d28c3c8a5a0e63a304bcf7843504b0ffa26d350b95997fa0b10\"",
-        "saved.db": "file 644 \"16384 bytes, sha256 8211acd6bcbe0d28c3c8a5a0e63a304bcf7843504b0ffa26d350b95997fa0b10\"",
-        "shop.db": "file 644 \"4096 bytes, sha256 8458203048925fba38081fea9aed4e5f9c37d0b1fbd64c6b5642ce3469e56143\"",
-        "shop.sql": "file 644 time 1767323045 \"CREATE TABLE customer(id INTEGER PRIMARY KEY, name TEXT NOT NULL, city TEXT);\\nCREATE TABLE purchase(id INTEGER PRIMARY KEY, customer INTEGER REFERENCES customer(id) ON DELETE CASCADE, item TEXT, price REAL CHECK(price >= 0), note BLOB);\\nCREATE INDEX purchase_customer ON purchase(customer, price DESC);\\nCREATE VIEW total AS SELECT name, sum(price) AS spent, count(*) AS items FROM customer JOIN purchase ON customer = customer.id GROUP BY name;\\nCREATE TRIGGER named BEFORE INSERT ON customer WHEN new.name = '' BEGIN SELECT raise(ABORT, 'a customer needs a name'); END;\\nINSERT INTO customer VALUES(1,'Ada','London'),(2,'ZoÃ«','ZÃ¼rich'),(3,'O''Hara',NULL),(4,'æ¥æ¬','æ±äº¬');\\nINSERT INTO purchase VALUES(1,1,'engine',1234.5,x'00ff10'),(2,1,'paper',0.1,NULL),(3,2,'waffle ð§',3e-7,x''),(4,3,'comma, \\\"quote\\\"',1e100,'text'),(5,4,'two\\nlines',-0.0,NULL);\\n\"",
-        "vacuumed.db": "file 644 \"16384 bytes, sha256 8eaea173b82966b910bd3725a0f914389b08730596dbb4e1045d6fc803b47127\""
-      }
+      "files": [
+        ["absent.db", "file 644 \"\""],
+        [
+          "cloned.db",
+          "file 644 \"…16384 bytes, sha256 8eaea173b82966b910bd3725a0f914389b08730596dbb4e1045d6fc803b47127\""
+        ],
+        [
+          "copy.db",
+          "file 644 \"…16384 bytes, sha256 8211acd6bcbe0d28c3c8a5a0e63a304bcf7843504b0ffa26d350b95997fa0b10\""
+        ],
+        [
+          "other.db",
+          "file 644 \"…16384 bytes, sha256 8211acd6bcbe0d28c3c8a5a0e63a304bcf7843504b0ffa26d350b95997fa0b10\""
+        ],
+        [
+          "saved.db",
+          "file 644 \"…16384 bytes, sha256 8211acd6bcbe0d28c3c8a5a0e63a304bcf7843504b0ffa26d350b95997fa0b10\""
+        ],
+        [
+          "shop.db",
+          "file 644 \"…4096 bytes, sha256 8458203048925fba38081fea9aed4e5f9c37d0b1fbd64c6b5642ce3469e56143\""
+        ],
+        [
+          "shop.sql",
+          "file 644 time 1767323045000000000 \"CREATE TABLE customer(id INTEGER PRIMARY KEY, name TEXT NOT NULL, city TEXT);\\nCREATE TABLE purchase(id INTEGER PRIMARY KEY, customer INTEGER REFERENCES customer(id) ON DELETE CASCADE, item TEXT, price REAL CHECK(price >= 0), note BLOB);\\nCREATE INDEX purchase_customer ON purchase(customer, price DESC);\\nCREATE VIEW total AS SELECT name, sum(price) AS spent, count(*) AS items FROM customer JOIN purchase ON customer = customer.id GROUP BY name;\\nCREATE TRIGGER named BEFORE INSERT ON customer WHEN new.name = '' BEGIN SELECT raise(ABORT, 'a customer needs a name'); END;\\nINSERT INTO customer VALUES(1,'Ada','London'),(2,'ZoÃ«','ZÃ¼rich'),(3,'O''Hara',NULL),(4,'æ¥æ¬','æ±äº¬');\\nINSERT INTO purchase VALUES(1,1,'engine',1234.5,x'00ff10'),(2,1,'paper',0.1,NULL),(3,2,'waffle ð§',3e-7,x''),(4,3,'comma, \\\"quote\\\"',1e100,'text'),(5,4,'two\\nlines',-0.0,NULL);\\n\""
+        ],
+        [
+          "vacuumed.db",
+          "file 644 \"…16384 bytes, sha256 8eaea173b82966b910bd3725a0f914389b08730596dbb4e1045d6fc803b47127\""
+        ]
+      ]
     },
     {
       "name": "errors with their exit codes",
+      "definition": "35cbb3d64f39c6683d3b64f252eab81e3da77f4c7e6349994720697cf7abce0d",
       "run": [
         {
           "argv": ["sqlite3", "shop.db"],
@@ -930,15 +994,28 @@
           "stderr": "argv[3]: cannot run .system in safe mode\n"
         }
       ],
-      "files": {
-        "left-open.db": "file 644 \"8192 bytes, sha256 a8c501e9636025c6b60b8758689d4bb6871a2981a61fbe9f9779f0c907620c6f\"",
-        "shop.db": "file 644 \"16384 bytes, sha256 c2eeede1ff2fdbd3ab880930158c141a2f9d6c0d7d1366ddf696c763b76013d0\"",
-        "shop.sql": "file 644 time 1767323045 \"CREATE TABLE customer(id INTEGER PRIMARY KEY, name TEXT NOT NULL, city TEXT);\\nCREATE TABLE purchase(id INTEGER PRIMARY KEY, customer INTEGER REFERENCES customer(id) ON DELETE CASCADE, item TEXT, price REAL CHECK(price >= 0), note BLOB);\\nCREATE INDEX purchase_customer ON purchase(customer, price DESC);\\nCREATE VIEW total AS SELECT name, sum(price) AS spent, count(*) AS items FROM customer JOIN purchase ON customer = customer.id GROUP BY name;\\nCREATE TRIGGER named BEFORE INSERT ON customer WHEN new.name = '' BEGIN SELECT raise(ABORT, 'a customer needs a name'); END;\\nINSERT INTO customer VALUES(1,'Ada','London'),(2,'ZoÃ«','ZÃ¼rich'),(3,'O''Hara',NULL),(4,'æ¥æ¬','æ±äº¬');\\nINSERT INTO purchase VALUES(1,1,'engine',1234.5,x'00ff10'),(2,1,'paper',0.1,NULL),(3,2,'waffle ð§',3e-7,x''),(4,3,'comma, \\\"quote\\\"',1e100,'text'),(5,4,'two\\nlines',-0.0,NULL);\\n\"",
-        "text.db": "file 644 time 1767323045 \"this is not a database, but it is long enough for a header\\nthis is not a database, but it is long enough for a header\\nthis is not a database, but it is long enough for a header\\nthis is not a database, but it is long enough for a header\\nthis is not a database, but it is long enough for a header\\nthis is not a database, but it is long enough for a header\\nthis is not a database, but it is long enough for a header\\nthis is not a database, but it is long enough for a header\\nthis is not a database, but it is long enough for a header\\nthis is not a database, but it is long enough for a header\\nthis is not a database, but it is long enough for a header\\nthis is not a database, but it is long enough for a header\\nthis is not a database, but it is long enough for a header\\nthis is not a database, but it is long enough for a header\\nthis is not a database, but it is long enough for a header\\nthis is not a database, but it is long enough for a header\\nthis is not a database, but it is long enough for a header\\nthis is not a database, but it is long enough for a header\\nthis is not a database, but it is long enough for a header\\nthis is not a database, but it is long enough for a header\\n\""
-      }
+      "files": [
+        [
+          "left-open.db",
+          "file 644 \"…8192 bytes, sha256 a8c501e9636025c6b60b8758689d4bb6871a2981a61fbe9f9779f0c907620c6f\""
+        ],
+        [
+          "shop.db",
+          "file 644 \"…16384 bytes, sha256 c2eeede1ff2fdbd3ab880930158c141a2f9d6c0d7d1366ddf696c763b76013d0\""
+        ],
+        [
+          "shop.sql",
+          "file 644 time 1767323045000000000 \"CREATE TABLE customer(id INTEGER PRIMARY KEY, name TEXT NOT NULL, city TEXT);\\nCREATE TABLE purchase(id INTEGER PRIMARY KEY, customer INTEGER REFERENCES customer(id) ON DELETE CASCADE, item TEXT, price REAL CHECK(price >= 0), note BLOB);\\nCREATE INDEX purchase_customer ON purchase(customer, price DESC);\\nCREATE VIEW total AS SELECT name, sum(price) AS spent, count(*) AS items FROM customer JOIN purchase ON customer = customer.id GROUP BY name;\\nCREATE TRIGGER named BEFORE INSERT ON customer WHEN new.name = '' BEGIN SELECT raise(ABORT, 'a customer needs a name'); END;\\nINSERT INTO customer VALUES(1,'Ada','London'),(2,'ZoÃ«','ZÃ¼rich'),(3,'O''Hara',NULL),(4,'æ¥æ¬','æ±äº¬');\\nINSERT INTO purchase VALUES(1,1,'engine',1234.5,x'00ff10'),(2,1,'paper',0.1,NULL),(3,2,'waffle ð§',3e-7,x''),(4,3,'comma, \\\"quote\\\"',1e100,'text'),(5,4,'two\\nlines',-0.0,NULL);\\n\""
+        ],
+        [
+          "text.db",
+          "file 644 time 1767323045000000000 \"this is not a database, but it is long enough for a header\\nthis is not a database, but it is long enough for a header\\nthis is not a database, but it is long enough for a header\\nthis is not a database, but it is long enough for a header\\nthis is not a database, but it is long enough for a header\\nthis is not a database, but it is long enough for a header\\nthis is not a database, but it is long enough for a header\\nthis is not a database, but it is long enough for a header\\nthis is not a database, but it is long enough for a header\\nthis is not a database, but it is long enough for a header\\nthis is not a database, but it is long enough for a header\\nthis is not a database, but it is long enough for a header\\nthis is not a database, but it is long enough for a header\\nthis is not a database, but it is long enough for a header\\nthis is not a database, but it is long enough for a header\\nthis is not a database, but it is long enough for a header\\nthis is not a database, but it is long enough for a header\\nthis is not a database, but it is long enough for a header\\nthis is not a database, but it is long enough for a header\\nthis is not a database, but it is long enough for a header\\n\""
+        ]
+      ]
     },
     {
       "name": "rights",
+      "definition": "c2089ae6f213f85e287b0fd9ddda8bea0da9cbd994859ef235df1573b59474fb",
       "run": [
         {
           "argv": ["sqlite3", "shop.db"],
@@ -973,17 +1050,24 @@
           "stderr": ""
         }
       ],
-      "files": {
-        "locked": "folder",
-        "locked/inner.txt": "file 644 time 1767323045 \"x\"",
-        "mode.txt": "file 600 \"text\"",
-        "run.sh": "file 755 \"#!\"",
-        "shop.db": "file 644 \"16384 bytes, sha256 c2eeede1ff2fdbd3ab880930158c141a2f9d6c0d7d1366ddf696c763b76013d0\"",
-        "shop.sql": "file 644 time 1767323045 \"CREATE TABLE customer(id INTEGER PRIMARY KEY, name TEXT NOT NULL, city TEXT);\\nCREATE TABLE purchase(id INTEGER PRIMARY KEY, customer INTEGER REFERENCES customer(id) ON DELETE CASCADE, item TEXT, price REAL CHECK(price >= 0), note BLOB);\\nCREATE INDEX purchase_customer ON purchase(customer, price DESC);\\nCREATE VIEW total AS SELECT name, sum(price) AS spent, count(*) AS items FROM customer JOIN purchase ON customer = customer.id GROUP BY name;\\nCREATE TRIGGER named BEFORE INSERT ON customer WHEN new.name = '' BEGIN SELECT raise(ABORT, 'a customer needs a name'); END;\\nINSERT INTO customer VALUES(1,'Ada','London'),(2,'ZoÃ«','ZÃ¼rich'),(3,'O''Hara',NULL),(4,'æ¥æ¬','æ±äº¬');\\nINSERT INTO purchase VALUES(1,1,'engine',1234.5,x'00ff10'),(2,1,'paper',0.1,NULL),(3,2,'waffle ð§',3e-7,x''),(4,3,'comma, \\\"quote\\\"',1e100,'text'),(5,4,'two\\nlines',-0.0,NULL);\\n\""
-      }
+      "files": [
+        ["locked", "directory 755 time 1767323045000000000"],
+        ["locked/inner.txt", "file 644 time 1767323045000000000 \"x\""],
+        ["mode.txt", "file 600 \"text\""],
+        ["run.sh", "file 755 \"#!\""],
+        [
+          "shop.db",
+          "file 644 \"…16384 bytes, sha256 c2eeede1ff2fdbd3ab880930158c141a2f9d6c0d7d1366ddf696c763b76013d0\""
+        ],
+        [
+          "shop.sql",
+          "file 644 time 1767323045000000000 \"CREATE TABLE customer(id INTEGER PRIMARY KEY, name TEXT NOT NULL, city TEXT);\\nCREATE TABLE purchase(id INTEGER PRIMARY KEY, customer INTEGER REFERENCES customer(id) ON DELETE CASCADE, item TEXT, price REAL CHECK(price >= 0), note BLOB);\\nCREATE INDEX purchase_customer ON purchase(customer, price DESC);\\nCREATE VIEW total AS SELECT name, sum(price) AS spent, count(*) AS items FROM customer JOIN purchase ON customer = customer.id GROUP BY name;\\nCREATE TRIGGER named BEFORE INSERT ON customer WHEN new.name = '' BEGIN SELECT raise(ABORT, 'a customer needs a name'); END;\\nINSERT INTO customer VALUES(1,'Ada','London'),(2,'ZoÃ«','ZÃ¼rich'),(3,'O''Hara',NULL),(4,'æ¥æ¬','æ±äº¬');\\nINSERT INTO purchase VALUES(1,1,'engine',1234.5,x'00ff10'),(2,1,'paper',0.1,NULL),(3,2,'waffle ð§',3e-7,x''),(4,3,'comma, \\\"quote\\\"',1e100,'text'),(5,4,'two\\nlines',-0.0,NULL);\\n\""
+        ]
+      ]
     },
     {
       "name": "a database that nobody may write",
+      "definition": "1ae3b8fca726c7ab8eded18c77b9ac2818f8f6f6eabd87addcd2cb3197d9fc3c",
       "run": [
         {
           "argv": ["sqlite3", "empty.db", "CREATE TABLE t(x)"],
@@ -998,12 +1082,11 @@
           "stderr": ""
         }
       ],
-      "files": {
-        "empty.db": "file 444 time 1767323045 \"\""
-      }
+      "files": [["empty.db", "file 444 time 1767323045000000000 \"\""]]
     },
     {
       "name": "readfile and writefile",
+      "definition": "f941cc8a77891817a323fa73b119d885c4db9bb85ad207a5384f8c542442144a",
       "run": [
         {
           "argv": [
@@ -1093,27 +1176,49 @@
           "stderr": ""
         }
       ],
-      "files": {
-        "blobs.db": "file 644 \"1007616 bytes, sha256 96ff81da3695ba1436b2b5ad153d85bed6a9437a4b3fe0c6280c32c5329612f9\"",
-        "bytes.bin": "file 644 time 1767323045 \"\\u0000\\u0001\\u0002\\u0003\\u0004\\u0005\\u0006\\u0007\\b\\t\\n\\u000b\\f\\r\\u000e\\u000f\\u0010\\u0011\\u0012\\u0013\\u0014\\u0015\\u0016\\u0017\\u0018\\u0019\\u001a\\u001b\\u001c\\u001d\\u001e\\u001f !\\\"#$%&'()*+,-./0123456789:;<=>?@ABCDEFGHIJKLMNOPQRSTUVWXYZ[\\\\]^_`abcdefghijklmnopqrstuvwxyz{|}~ ¡¢£¤¥¦§¨©ª«¬­®¯°±²³´µ¶·¸¹º»¼½¾¿ÀÁÂÃÄÅÆÇÈÉÊËÌÍÎÏÐÑÒÓÔÕÖ×ØÙÚÛÜÝÞßàáâãäåæçèéêëìíîïðñòóôõö÷øùúûüýþÿ\"",
-        "copy-bytes.bin": "file 644 \"\\u0000\\u0001\\u0002\\u0003\\u0004\\u0005\\u0006\\u0007\\b\\t\\n\\u000b\\f\\r\\u000e\\u000f\\u0010\\u0011\\u0012\\u0013\\u0014\\u0015\\u0016\\u0017\\u0018\\u0019\\u001a\\u001b\\u001c\\u001d\\u001e\\u001f !\\\"#$%&'()*+,-./0123456789:;<=>?@ABCDEFGHIJKLMNOPQRSTUVWXYZ[\\\\]^_`abcdefghijklmnopqrstuvwxyz{|}~ ¡¢£¤¥¦§¨©ª«¬­®¯°±²³´µ¶·¸¹º»¼½¾¿ÀÁÂÃÄÅÆÇÈÉÊËÌÍÎÏÐÑÒÓÔÕÖ×ØÙÚÛÜÝÞßàáâãäåæçèéêëìíîïðñòóôõö÷øùúûüýþÿ\"",
-        "copy-large.bin": "file 644 \"1000000 bytes, sha256 b96047041d16fe8ee33b276f47c283a470181da2bbf923b84825c7612b086bde\"",
-        "copy-link": "file 644 \"\\u0000\\u0001\\u0002\\u0003\\u0004\\u0005\\u0006\\u0007\\b\\t\\n\\u000b\\f\\r\\u000e\\u000f\\u0010\\u0011\\u0012\\u0013\\u0014\\u0015\\u0016\\u0017\\u0018\\u0019\\u001a\\u001b\\u001c\\u001d\\u001e\\u001f !\\\"#$%&'()*+,-./0123456789:;<=>?@ABCDEFGHIJKLMNOPQRSTUVWXYZ[\\\\]^_`abcdefghijklmnopqrstuvwxyz{|}~ ¡¢£¤¥¦§¨©ª«¬­®¯°±²³´µ¶·¸¹º»¼½¾¿ÀÁÂÃÄÅÆÇÈÉÊËÌÍÎÏÐÑÒÓÔÕÖ×ØÙÚÛÜÝÞßàáâãäåæçèéêëìíîïðñòóôõö÷øùúûüýþÿ\"",
-        "dated": "file 644 time 1000000000 \"x\"",
-        "empty": "file 644 \"\"",
-        "folder": "folder",
-        "large.bin": "file 644 time 1767323045 \"1000000 bytes, sha256 b96047041d16fe8ee33b276f47c283a470181da2bbf923b84825c7612b086bde\"",
-        "link": "link bytes.bin",
-        "made": "folder",
-        "made/deep": "folder",
-        "made/deep/file": "file 644 \"x\"",
-        "made/z": "file 644 \"z\"",
-        "new-link": "link bytes.bin",
-        "zeros": "file 644 \"5000 bytes, sha256 7ca5bd879f393d9dd05b14f38add9c0fc6b67928f7f2d261b2e47a32ee8219e3\""
-      }
+      "files": [
+        [
+          "blobs.db",
+          "file 644 \"…1007616 bytes, sha256 96ff81da3695ba1436b2b5ad153d85bed6a9437a4b3fe0c6280c32c5329612f9\""
+        ],
+        [
+          "bytes.bin",
+          "file 644 time 1767323045000000000 \"\\u0000\\u0001\\u0002\\u0003\\u0004\\u0005\\u0006\\u0007\\b\\t\\n\\u000b\\f\\r\\u000e\\u000f\\u0010\\u0011\\u0012\\u0013\\u0014\\u0015\\u0016\\u0017\\u0018\\u0019\\u001a\\u001b\\u001c\\u001d\\u001e\\u001f !\\\"#$%&'()*+,-./0123456789:;<=>?@ABCDEFGHIJKLMNOPQRSTUVWXYZ[\\\\]^_`abcdefghijklmnopqrstuvwxyz{|}~ ¡¢£¤¥¦§¨©ª«¬­®¯°±²³´µ¶·¸¹º»¼½¾¿ÀÁÂÃÄÅÆÇÈÉÊËÌÍÎÏÐÑÒÓÔÕÖ×ØÙÚÛÜÝÞßàáâãäåæçèéêëìíîïðñòóôõö÷øùúûüýþÿ\""
+        ],
+        [
+          "copy-bytes.bin",
+          "file 644 \"\\u0000\\u0001\\u0002\\u0003\\u0004\\u0005\\u0006\\u0007\\b\\t\\n\\u000b\\f\\r\\u000e\\u000f\\u0010\\u0011\\u0012\\u0013\\u0014\\u0015\\u0016\\u0017\\u0018\\u0019\\u001a\\u001b\\u001c\\u001d\\u001e\\u001f !\\\"#$%&'()*+,-./0123456789:;<=>?@ABCDEFGHIJKLMNOPQRSTUVWXYZ[\\\\]^_`abcdefghijklmnopqrstuvwxyz{|}~ ¡¢£¤¥¦§¨©ª«¬­®¯°±²³´µ¶·¸¹º»¼½¾¿ÀÁÂÃÄÅÆÇÈÉÊËÌÍÎÏÐÑÒÓÔÕÖ×ØÙÚÛÜÝÞßàáâãäåæçèéêëìíîïðñòóôõö÷øùúûüýþÿ\""
+        ],
+        [
+          "copy-large.bin",
+          "file 644 \"…1000000 bytes, sha256 b96047041d16fe8ee33b276f47c283a470181da2bbf923b84825c7612b086bde\""
+        ],
+        [
+          "copy-link",
+          "file 644 \"\\u0000\\u0001\\u0002\\u0003\\u0004\\u0005\\u0006\\u0007\\b\\t\\n\\u000b\\f\\r\\u000e\\u000f\\u0010\\u0011\\u0012\\u0013\\u0014\\u0015\\u0016\\u0017\\u0018\\u0019\\u001a\\u001b\\u001c\\u001d\\u001e\\u001f !\\\"#$%&'()*+,-./0123456789:;<=>?@ABCDEFGHIJKLMNOPQRSTUVWXYZ[\\\\]^_`abcdefghijklmnopqrstuvwxyz{|}~ ¡¢£¤¥¦§¨©ª«¬­®¯°±²³´µ¶·¸¹º»¼½¾¿ÀÁÂÃÄÅÆÇÈÉÊËÌÍÎÏÐÑÒÓÔÕÖ×ØÙÚÛÜÝÞßàáâãäåæçèéêëìíîïðñòóôõö÷øùúûüýþÿ\""
+        ],
+        ["dated", "file 644 time 1000000000000000000 \"x\""],
+        ["empty", "file 644 \"\""],
+        ["folder", "directory 755"],
+        [
+          "large.bin",
+          "file 644 time 1767323045000000000 \"…1000000 bytes, sha256 b96047041d16fe8ee33b276f47c283a470181da2bbf923b84825c7612b086bde\""
+        ],
+        ["link", "symlink 777 time 1767323045000000000 \"bytes.bin\""],
+        ["made", "directory 755"],
+        ["made/deep", "directory 755"],
+        ["made/deep/file", "file 644 \"x\""],
+        ["made/z", "file 644 \"z\""],
+        ["new-link", "symlink 777 \"bytes.bin\""],
+        [
+          "zeros",
+          "file 644 \"…5000 bytes, sha256 7ca5bd879f393d9dd05b14f38add9c0fc6b67928f7f2d261b2e47a32ee8219e3\""
+        ]
+      ]
     },
     {
       "name": "odd names",
+      "definition": "388acf14ae40ca02f7a393715164e241b9d14d1420aba65667a19b07d44e6075",
       "run": [
         {
           "argv": [
@@ -1242,20 +1347,45 @@
           "stderr": ""
         }
       ],
-      "files": {
-        "-dash.db": "file 644 \"8192 bytes, sha256 380ecd5bf7e11564304522a94bc4045875b7dfd42ae5f5789caa5a2a84aa6a33\"",
-        "a b.db": "file 644 \"8192 bytes, sha256 77b2c40d0c42795154aa9f88fd14cbde11f12164ac7e061722f309848d44221d\"",
-        "in 🧇.sql": "file 644 time 1767323045 \"SELECT 'waffle';\\n\"",
-        "new\nline.db": "file 644 \"8192 bytes, sha256 380ecd5bf7e11564304522a94bc4045875b7dfd42ae5f5789caa5a2a84aa6a33\"",
-        "nnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnn.db": "file 644 \"8192 bytes, sha256 a8c501e9636025c6b60b8758689d4bb6871a2981a61fbe9f9779f0c907620c6f\"",
-        "percent%20#?.db": "file 644 \"8192 bytes, sha256 380ecd5bf7e11564304522a94bc4045875b7dfd42ae5f5789caa5a2a84aa6a33\"",
-        "quote'd.db": "file 644 \"8192 bytes, sha256 380ecd5bf7e11564304522a94bc4045875b7dfd42ae5f5789caa5a2a84aa6a33\"",
-        "uri.db": "file 644 \"8192 bytes, sha256 a8c501e9636025c6b60b8758689d4bb6871a2981a61fbe9f9779f0c907620c6f\"",
-        "ünï-日本.db": "file 644 \"8192 bytes, sha256 380ecd5bf7e11564304522a94bc4045875b7dfd42ae5f5789caa5a2a84aa6a33\""
-      }
+      "files": [
+        [
+          "-dash.db",
+          "file 644 \"…8192 bytes, sha256 380ecd5bf7e11564304522a94bc4045875b7dfd42ae5f5789caa5a2a84aa6a33\""
+        ],
+        [
+          "a b.db",
+          "file 644 \"…8192 bytes, sha256 77b2c40d0c42795154aa9f88fd14cbde11f12164ac7e061722f309848d44221d\""
+        ],
+        ["in ð§.sql", "file 644 time 1767323045000000000 \"SELECT 'waffle';\\n\""],
+        [
+          "new\nline.db",
+          "file 644 \"…8192 bytes, sha256 380ecd5bf7e11564304522a94bc4045875b7dfd42ae5f5789caa5a2a84aa6a33\""
+        ],
+        [
+          "nnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnn.db",
+          "file 644 \"…8192 bytes, sha256 a8c501e9636025c6b60b8758689d4bb6871a2981a61fbe9f9779f0c907620c6f\""
+        ],
+        [
+          "percent%20#?.db",
+          "file 644 \"…8192 bytes, sha256 380ecd5bf7e11564304522a94bc4045875b7dfd42ae5f5789caa5a2a84aa6a33\""
+        ],
+        [
+          "quote'd.db",
+          "file 644 \"…8192 bytes, sha256 380ecd5bf7e11564304522a94bc4045875b7dfd42ae5f5789caa5a2a84aa6a33\""
+        ],
+        [
+          "uri.db",
+          "file 644 \"…8192 bytes, sha256 a8c501e9636025c6b60b8758689d4bb6871a2981a61fbe9f9779f0c907620c6f\""
+        ],
+        [
+          "Ã¼nÃ¯-æ¥æ¬.db",
+          "file 644 \"…8192 bytes, sha256 380ecd5bf7e11564304522a94bc4045875b7dfd42ae5f5789caa5a2a84aa6a33\""
+        ]
+      ]
     },
     {
       "name": "dates",
+      "definition": "255ba8f5c77d418f41daad0c489e61618ffab373440a4c94b1ddaac10e342460",
       "run": [
         {
           "argv": [
@@ -1300,10 +1430,11 @@
           "stderr": ""
         }
       ],
-      "files": {}
+      "files": []
     },
     {
       "name": "functions that distributions switch on",
+      "definition": "bf47ccd2d3fc3820447323c790b916c387e487652404eaccb4aee0f18e8b507c",
       "run": [
         {
           "argv": [
@@ -1400,12 +1531,16 @@
           "stderr": ""
         }
       ],
-      "files": {
-        "stat.db": "file 644 \"69632 bytes, sha256 af57ce70d68b9cab226df43e4943309613d207a431a6966a4eccf2cf3752d46d\""
-      }
+      "files": [
+        [
+          "stat.db",
+          "file 644 \"…69632 bytes, sha256 af57ce70d68b9cab226df43e4943309613d207a431a6966a4eccf2cf3752d46d\""
+        ]
+      ]
     },
     {
       "name": "deep nesting",
+      "definition": "2aaf473e7af97c44ffaf1daf69565b09a5dc3ed867b961b9e3f49448e761b30c",
       "run": [
         {
           "argv": ["sqlite3"],
@@ -1480,10 +1615,11 @@
           "stderr": ""
         }
       ],
-      "files": {}
+      "files": []
     },
     {
       "name": "a large load",
+      "definition": "b65c6dc8f0259c2cacc6a577b7efd92015b4cb400b192500e53665e66baf4d59",
       "run": [
         {
           "argv": [
@@ -1558,14 +1694,24 @@
           "stderr": ""
         }
       ],
-      "files": {
-        "load.db": "file 644 \"11382784 bytes, sha256 245eae466a7511c53349654512eca7f7a721c3a5dc2a0e60ff67c86e838c1677\"",
-        "out.csv": "file 644 \"1268900 bytes, sha256 b8f2c0bad3ea8df7793742303c03fe467a83ba76a1b6279e7aa71488839afd4a\"",
-        "rows.csv": "file 644 time 1767323045 \"1218914 bytes, sha256 37b97e1055ce0837e01c1462bc78b04b465caa9943ba0c638dee38eabac33a04\""
-      }
+      "files": [
+        [
+          "load.db",
+          "file 644 \"…11382784 bytes, sha256 245eae466a7511c53349654512eca7f7a721c3a5dc2a0e60ff67c86e838c1677\""
+        ],
+        [
+          "out.csv",
+          "file 644 \"…1268900 bytes, sha256 b8f2c0bad3ea8df7793742303c03fe467a83ba76a1b6279e7aa71488839afd4a\""
+        ],
+        [
+          "rows.csv",
+          "file 644 time 1767323045000000000 \"…1218914 bytes, sha256 37b97e1055ce0837e01c1462bc78b04b465caa9943ba0c638dee38eabac33a04\""
+        ]
+      ]
     },
     {
       "name": "journals and page sizes",
+      "definition": "686ab7d63cbcf48c31d188903b6a5bb761599758d5c1cdea96d87e9e3452aaf8",
       "run": [
         {
           "argv": [
@@ -1670,22 +1816,53 @@
           "stderr": ""
         }
       ],
-      "files": {
-        "big.db": "file 644 \"327680 bytes, sha256 f19b4108c2e9080656795dfdf09eae87f3171c3cdacacfd454df38cbe114b248\"",
-        "delete.db": "file 644 \"8192 bytes, sha256 2fb0d6e270c620e482f7c49d68823d2f4984a320a81ed2a1a5874e24ff5ab367\"",
-        "mapped.db": "file 644 \"8192 bytes, sha256 03ad17ad457236d47ba27aaac9a2cf7fc229e2c0da24e8be6cb30b97c224829f\"",
-        "memory.db": "file 644 \"8192 bytes, sha256 2fb0d6e270c620e482f7c49d68823d2f4984a320a81ed2a1a5874e24ff5ab367\"",
-        "off.db": "file 644 \"8192 bytes, sha256 2fb0d6e270c620e482f7c49d68823d2f4984a320a81ed2a1a5874e24ff5ab367\"",
-        "persist.db": "file 644 \"8192 bytes, sha256 757fb7ec3b65c8645b38f91ea0e66cf8b674439b67c6fc4bc655b9195f3cd77b\"",
-        "rollback.db": "file 644 \"8192 bytes, sha256 380ecd5bf7e11564304522a94bc4045875b7dfd42ae5f5789caa5a2a84aa6a33\"",
-        "small.db": "file 644 \"16384 bytes, sha256 bbdb866b5e5e8dac942196f3360c3794e347776d1b43afd003dcc58148ce51da\"",
-        "spill.db": "file 644 \"1368064 bytes, sha256 54fa98be32cfa3fe33a00fd3608af6c8ce8004d377ef274bdd3b1c97c358c403\"",
-        "truncate.db": "file 644 \"8192 bytes, sha256 2fb0d6e270c620e482f7c49d68823d2f4984a320a81ed2a1a5874e24ff5ab367\"",
-        "truncate.db-journal": "file 644 \"\""
-      }
+      "files": [
+        [
+          "big.db",
+          "file 644 \"…327680 bytes, sha256 f19b4108c2e9080656795dfdf09eae87f3171c3cdacacfd454df38cbe114b248\""
+        ],
+        [
+          "delete.db",
+          "file 644 \"…8192 bytes, sha256 2fb0d6e270c620e482f7c49d68823d2f4984a320a81ed2a1a5874e24ff5ab367\""
+        ],
+        [
+          "mapped.db",
+          "file 644 \"…8192 bytes, sha256 03ad17ad457236d47ba27aaac9a2cf7fc229e2c0da24e8be6cb30b97c224829f\""
+        ],
+        [
+          "memory.db",
+          "file 644 \"…8192 bytes, sha256 2fb0d6e270c620e482f7c49d68823d2f4984a320a81ed2a1a5874e24ff5ab367\""
+        ],
+        [
+          "off.db",
+          "file 644 \"…8192 bytes, sha256 2fb0d6e270c620e482f7c49d68823d2f4984a320a81ed2a1a5874e24ff5ab367\""
+        ],
+        [
+          "persist.db",
+          "file 644 \"…8192 bytes, sha256 757fb7ec3b65c8645b38f91ea0e66cf8b674439b67c6fc4bc655b9195f3cd77b\""
+        ],
+        [
+          "rollback.db",
+          "file 644 \"…8192 bytes, sha256 380ecd5bf7e11564304522a94bc4045875b7dfd42ae5f5789caa5a2a84aa6a33\""
+        ],
+        [
+          "small.db",
+          "file 644 \"…16384 bytes, sha256 bbdb866b5e5e8dac942196f3360c3794e347776d1b43afd003dcc58148ce51da\""
+        ],
+        [
+          "spill.db",
+          "file 644 \"…1368064 bytes, sha256 54fa98be32cfa3fe33a00fd3608af6c8ce8004d377ef274bdd3b1c97c358c403\""
+        ],
+        [
+          "truncate.db",
+          "file 644 \"…8192 bytes, sha256 2fb0d6e270c620e482f7c49d68823d2f4984a320a81ed2a1a5874e24ff5ab367\""
+        ],
+        ["truncate.db-journal", "file 644 \"\""]
+      ]
     },
     {
       "name": "other dot commands",
+      "definition": "c94abc86fc52225853a580e3fac4cfba7e144c63babf6d8d32153d340ff88773",
       "run": [
         {
           "argv": ["sqlite3", "shop.db"],
@@ -1732,7 +1909,7 @@
         {
           "argv": ["sqlite3"],
           "status": 1,
-          "stdout": "4702 bytes, sha256 fa94582bab8d40cccd2e991f5796fc6e24a026d738c7fd697831b722be8ddf89",
+          "stdout": "…4702 bytes, sha256 fa94582bab8d40cccd2e991f5796fc6e24a026d738c7fd697831b722be8ddf89",
           "stderr": "Error: unknown command or invalid arguments:  \"load\". Enter \".help\" for help\n"
         },
         {
@@ -1742,11 +1919,20 @@
           "stderr": ""
         }
       ],
-      "files": {
-        "new.db": "file 644 \"8192 bytes, sha256 158f9de6e9e235ed6848f6b1b2bd1818326d04f63c21100c1441af354474dbfa\"",
-        "shop.db": "file 644 \"20480 bytes, sha256 883fe12811c52db2d8aaf7b53b6e88b0f1d05790dc21e0009b0d7e62314d5372\"",
-        "shop.sql": "file 644 time 1767323045 \"CREATE TABLE customer(id INTEGER PRIMARY KEY, name TEXT NOT NULL, city TEXT);\\nCREATE TABLE purchase(id INTEGER PRIMARY KEY, customer INTEGER REFERENCES customer(id) ON DELETE CASCADE, item TEXT, price REAL CHECK(price >= 0), note BLOB);\\nCREATE INDEX purchase_customer ON purchase(customer, price DESC);\\nCREATE VIEW total AS SELECT name, sum(price) AS spent, count(*) AS items FROM customer JOIN purchase ON customer = customer.id GROUP BY name;\\nCREATE TRIGGER named BEFORE INSERT ON customer WHEN new.name = '' BEGIN SELECT raise(ABORT, 'a customer needs a name'); END;\\nINSERT INTO customer VALUES(1,'Ada','London'),(2,'ZoÃ«','ZÃ¼rich'),(3,'O''Hara',NULL),(4,'æ¥æ¬','æ±äº¬');\\nINSERT INTO purchase VALUES(1,1,'engine',1234.5,x'00ff10'),(2,1,'paper',0.1,NULL),(3,2,'waffle ð§',3e-7,x''),(4,3,'comma, \\\"quote\\\"',1e100,'text'),(5,4,'two\\nlines',-0.0,NULL);\\n\""
-      }
+      "files": [
+        [
+          "new.db",
+          "file 644 \"…8192 bytes, sha256 158f9de6e9e235ed6848f6b1b2bd1818326d04f63c21100c1441af354474dbfa\""
+        ],
+        [
+          "shop.db",
+          "file 644 \"…20480 bytes, sha256 883fe12811c52db2d8aaf7b53b6e88b0f1d05790dc21e0009b0d7e62314d5372\""
+        ],
+        [
+          "shop.sql",
+          "file 644 time 1767323045000000000 \"CREATE TABLE customer(id INTEGER PRIMARY KEY, name TEXT NOT NULL, city TEXT);\\nCREATE TABLE purchase(id INTEGER PRIMARY KEY, customer INTEGER REFERENCES customer(id) ON DELETE CASCADE, item TEXT, price REAL CHECK(price >= 0), note BLOB);\\nCREATE INDEX purchase_customer ON purchase(customer, price DESC);\\nCREATE VIEW total AS SELECT name, sum(price) AS spent, count(*) AS items FROM customer JOIN purchase ON customer = customer.id GROUP BY name;\\nCREATE TRIGGER named BEFORE INSERT ON customer WHEN new.name = '' BEGIN SELECT raise(ABORT, 'a customer needs a name'); END;\\nINSERT INTO customer VALUES(1,'Ada','London'),(2,'ZoÃ«','ZÃ¼rich'),(3,'O''Hara',NULL),(4,'æ¥æ¬','æ±äº¬');\\nINSERT INTO purchase VALUES(1,1,'engine',1234.5,x'00ff10'),(2,1,'paper',0.1,NULL),(3,2,'waffle ð§',3e-7,x''),(4,3,'comma, \\\"quote\\\"',1e100,'text'),(5,4,'two\\nlines',-0.0,NULL);\\n\""
+        ]
+      ]
     }
   ]
 }
