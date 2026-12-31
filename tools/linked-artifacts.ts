@@ -20,6 +20,7 @@ import {
   GIT_PROGRAM_ID,
   HOSTCTL_PROGRAM_ID,
   INIT_PROGRAM_ID,
+  STRINGS_PROGRAM_ID,
 } from "./release-schema.ts"
 import { linkedImports } from "./linked-imports/programs.ts"
 
@@ -84,6 +85,12 @@ export const LINKED_ARTIFACTS: readonly LinkedRoute[] = [
     // `[` leaves through a Wasm exception that bash's largest function throws and catches. `wasm-opt`
     // turns it into a branch at this level, but not at the size level, and WebKit runs it far slower.
     optimizationLevel: ProgramOptimizationLevel.Speed,
+  },
+  {
+    id: "binutils-gnu-c",
+    packageName: FAMILY.BINUTILS,
+    commands: [STRINGS_PROGRAM_ID],
+    target: wasiTarget,
   },
   {
     id: BLENDER_LINKED_ROUTE_ID,

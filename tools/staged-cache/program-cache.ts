@@ -27,6 +27,7 @@ import {
   FAMILY,
   HOSTCTL_PROGRAM_ID,
   INIT_PROGRAM_ID,
+  STRINGS_PROGRAM_ID,
 } from "../release-schema.ts"
 import { assertNoSymlinkPath } from "../runtime-bootstrap.ts"
 import {
@@ -118,6 +119,15 @@ export const familySnapshotSpecs: Readonly<Record<StagedProgramFamily, FamilySna
       executable: BASH_PROGRAM_ID,
       receipt: `${BASH_PROGRAM_ID}.json`,
     },
+  },
+  [FAMILY.BINUTILS]: {
+    family: FAMILY.BINUTILS,
+    packageDir: `packages/${FAMILY.BINUTILS}`,
+    rawDir: `packages/${FAMILY.BINUTILS}/.build`,
+    rawPrograms: [{ name: STRINGS_PROGRAM_ID, rawFile: `${STRINGS_PROGRAM_ID}.wasm` }],
+    usesLocales: false,
+    excludedDistFiles: ["dist/THIRD_PARTY_NOTICES.txt"],
+    recreatePublic: false,
   },
   [FAMILY.BTOP]: {
     family: FAMILY.BTOP,

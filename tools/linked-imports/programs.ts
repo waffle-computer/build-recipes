@@ -52,6 +52,14 @@ const contracts: readonly [readonly string[], Readonly<Record<string, string>>][
         "args_get args_sizes_get clock_time_get environ_get environ_sizes_get fd_close fd_fdstat_get fd_fdstat_set_flags fd_filestat_get fd_read fd_readdir fd_seek fd_tell fd_write path_filestat_get path_open path_readlink path_rename path_unlink_file poll_oneoff proc_exit random_get",
     },
   ],
+  [
+    ["binutils-gnu-c/strings"],
+    {
+      runtime_fs: "",
+      runtime_proc: "",
+      wasi_snapshot_preview1: "",
+    },
+  ],
   [["blender-upstream-cxx/blender"], BLENDER_LINKED_IMPORTS],
   [
     ["btop-upstream-cxx/btop"],

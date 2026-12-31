@@ -78,6 +78,7 @@ const PACKAGES_ROOT = resolve(import.meta.dirname, "../../packages")
 const FAMILY_UPSTREAM_NAMES = {
   [FAMILY.AWK]: "onetrue-awk",
   [FAMILY.BASH]: "bash",
+  [FAMILY.BINUTILS]: FAMILY.BINUTILS,
   [FAMILY.BTOP]: FAMILY.BTOP,
   [FAMILY.COREUTILS]: "ncurses",
   [FAMILY.DASH]: "dash",

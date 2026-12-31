@@ -21,6 +21,7 @@ export const REGISTRY_RELEASE_PREFIX = `${REGISTRY_ORIGIN}/v1/program-releases/`
 export const FAMILY = {
   AWK: "awk",
   BASH: "bash",
+  BINUTILS: "binutils",
   BLENDER: "blender",
   BTOP: "btop",
   COREUTILS: "coreutils",
@@ -44,6 +45,7 @@ export type KnownFamily = (typeof FAMILY)[keyof typeof FAMILY]
 export const CANONICAL_FAMILIES = [
   FAMILY.AWK,
   FAMILY.BASH,
+  FAMILY.BINUTILS,
   FAMILY.BTOP,
   FAMILY.COREUTILS,
   FAMILY.DASH,
@@ -77,10 +79,12 @@ export const DASH_PROGRAM_ID = "dash"
 export const BASH_PROGRAM_ID = "bash"
 export const HOSTCTL_PROGRAM_ID = "hostctl"
 export const INIT_PROGRAM_ID = "init"
+export const STRINGS_PROGRAM_ID = "strings"
 
 export const CANONICAL_PROGRAMS: Readonly<Record<CanonicalFamily, readonly string[]>> = {
   awk: ["awk"],
   [FAMILY.BASH]: [BASH_PROGRAM_ID],
+  [FAMILY.BINUTILS]: [STRINGS_PROGRAM_ID],
   [FAMILY.BTOP]: [BTOP_PROGRAM_ID],
   coreutils: [
     "b2sum",
@@ -145,7 +149,7 @@ export const CANONICAL_PROGRAMS: Readonly<Record<CanonicalFamily, readonly strin
   tar: ["tar"],
 } as const
 
-export const CANONICAL_PROGRAM_COUNT = 65
+export const CANONICAL_PROGRAM_COUNT = 66
 
 export const RELEASE_PROGRAMS: Readonly<Record<KnownFamily, readonly string[]>> = {
   ...CANONICAL_PROGRAMS,
@@ -177,6 +181,7 @@ export const BASE_FAMILIES = [
 ] as const
 export const COPYLEFT_OPT_IN_FAMILIES = [
   FAMILY.BASH,
+  FAMILY.BINUTILS,
   FAMILY.BLENDER,
   FAMILY.DASH,
   FAMILY.DIFFUTILS,
@@ -275,6 +280,7 @@ export type ReleasePayloadRequirement = {
 export const FAMILY_PAYLOADS: Readonly<Record<KnownFamily, readonly ReleasePayloadSpec[]>> = {
   awk: [],
   [FAMILY.BASH]: [],
+  [FAMILY.BINUTILS]: [],
   [FAMILY.BLENDER]: [{ name: BLENDER_RESOURCES_PAYLOAD, mountPath: BLENDER_RESOURCES_MOUNT_PATH }],
   [FAMILY.BTOP]: [BTOP_HOME_DEFAULTS],
   coreutils: [],
@@ -299,6 +305,7 @@ export const FAMILY_PAYLOAD_REQUIRES: Readonly<
 > = {
   awk: [],
   [FAMILY.BASH]: [],
+  [FAMILY.BINUTILS]: [],
   [FAMILY.BLENDER]: [{ family: FAMILY.PYTHON, payload: PYTHON_STDLIB_PAYLOAD }],
   [FAMILY.BTOP]: [],
   coreutils: [],
