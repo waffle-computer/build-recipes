@@ -113,8 +113,6 @@
     "lib/stat-macros.h",
     "lib/stat-time.c",
     "lib/stat-time.h",
-    "lib/strerror-override.h",
-    "lib/strerror.c",
     "lib/stripslash.c",
     "lib/tempname.c",
     "lib/tempname.h",
