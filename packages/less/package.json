@@ -1,0 +1,24 @@
+{
+  "name": "@waffle-os/less",
+  "version": "0.0.0",
+  "private": true,
+  "description": "The less terminal pager for Waffle runtimes.",
+  "license": "GPL-3.0-or-later AND X11-distribute-modifications-variant AND BSD-3-Clause AND BSD-4-Clause-UC",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/waffle-computer/build-recipes.git",
+    "directory": "packages/less"
+  },
+  "type": "module",
+  "scripts": {
+    "build": "node scripts/build-less.ts",
+    "build:native": "node scripts/build-less.ts --native",
+    "prepare:source": "node scripts/build-less.ts --prepare-only",
+    "notices": "node scripts/notices.ts",
+    "prepare:package": "bun run build && bun run notices",
+    "test:source": "node --test tests/source.test.ts",
+    "test:wasi": "bun test tests/less-wasi.test.ts",
+    "typecheck": "tsc -p ."
+  },
+  "waffleHostInterface": 11
+}

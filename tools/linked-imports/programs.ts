@@ -4,6 +4,25 @@ import { BLENDER_LINKED_IMPORTS } from "./blender.ts"
 // share a row. Names within a namespace are sorted so import numbering can change under optimization.
 const contracts: readonly [readonly string[], Readonly<Record<string, string>>][] = [
   [
+    ["less-upstream-c/lessecho"],
+    {
+      runtime_proc: "clock_nanosleep signal",
+      wasi_snapshot_preview1:
+        "args_get args_sizes_get fd_fdstat_get fd_seek fd_write poll_oneoff proc_exit",
+    },
+  ],
+  [
+    ["less-upstream-c/less"],
+    {
+      runtime_fs:
+        "fd_add_seals fd_filestat_ext fd_filestat_set_mode fd_get_seals getcwd nprocessors path_access path_filestat_ext path_open_mode sysinfo",
+      runtime_proc:
+        "claim_signal clock_nanosleep dup fd_cloexec fd_dup kill kill_group pipe2 prlimit probe_process process_id signal signal_mask sigsuspend spawn tty_ioctl waitid",
+      wasi_snapshot_preview1:
+        "args_get args_sizes_get clock_time_get environ_get environ_sizes_get fd_close fd_fdstat_get fd_fdstat_set_flags fd_filestat_get fd_read fd_seek fd_sync fd_write path_filestat_get path_open path_readlink path_rename poll_oneoff proc_exit",
+    },
+  ],
+  [
     ["tar-libarchive-c/tar"],
     {
       runtime_fs:

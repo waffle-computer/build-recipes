@@ -1,0 +1,156 @@
+{
+  "source": "d1008fb78dcae1323ddab664bcb352a61f022b1b131bd8018548e021d975ec7a",
+  "cases": [
+    {
+      "name": "empty pipe",
+      "definition": "8d8f697ca3d9af0ab6aaa23bf4216f965a8851fb6086a07b3b724f7401b499b4",
+      "run": [
+        {
+          "argv": ["less"],
+          "status": 0,
+          "stdout": "",
+          "stderr": ""
+        }
+      ],
+      "files": []
+    },
+    {
+      "name": "all byte values",
+      "definition": "c3de70827d04682c3cc6f4ddc85452e7efb10d8f20d15ae4692d0080f0154de8",
+      "run": [
+        {
+          "argv": ["less"],
+          "status": 0,
+          "stdout": "\u0000\u0001\u0002\u0003\u0004\u0005\u0006\u0007\b\t\n\u000b\f\r\u000e\u000f\u0010\u0011\u0012\u0013\u0014\u0015\u0016\u0017\u0018\u0019\u001a\u001b\u001c\u001d\u001e\u001f !\"#$%&'()*+,-./0123456789:;<=>?@ABCDEFGHIJKLMNOPQRSTUVWXYZ[\\]^_`abcdefghijklmnopqrstuvwxyz{|}~ ¡¢£¤¥¦§¨©ª«¬­®¯°±²³´µ¶·¸¹º»¼½¾¿ÀÁÂÃÄÅÆÇÈÉÊËÌÍÎÏÐÑÒÓÔÕÖ×ØÙÚÛÜÝÞßàáâãäåæçèéêëìíîïðñòóôõö÷øùúûüýþÿ",
+          "stderr": ""
+        }
+      ],
+      "files": []
+    },
+    {
+      "name": "display flags leave redirected output untouched",
+      "definition": "910bf3862d2d43facbcc261d031c1e0a9b29257cc8b91d8fbee4ab838eff30e1",
+      "run": [
+        {
+          "argv": ["less", "-RNSFX"],
+          "status": 0,
+          "stdout": "\u001b[31mred\u001b[0m\r\n\tfirst\b!\n\n\nlast",
+          "stderr": ""
+        },
+        {
+          "argv": ["less"],
+          "status": 0,
+          "stdout": "\u001b[31mred\u001b[0m\r\n\tfirst\b!\n\n\nlast",
+          "stderr": ""
+        }
+      ],
+      "files": []
+    },
+    {
+      "name": "large pipe without final newline",
+      "definition": "f12946650632181ab953d3732dcd0fb578a859dd234dfb1fdbf5af79c48bb0c0",
+      "run": [
+        {
+          "argv": ["less", "-"],
+          "status": 0,
+          "stdout": "…250004 bytes, sha256 4eda79d71dfdd6087fbc481b332bc42385bed1c21d389f7d5f8e2be002406b56",
+          "stderr": ""
+        }
+      ],
+      "files": []
+    },
+    {
+      "name": "long lines in a read-only file",
+      "definition": "980f5e5ac942e83e5c3ccc4c86b3780bcb54b689ba0dd286110e5d8852f84b75",
+      "run": [
+        {
+          "argv": ["less", "-S", "log"],
+          "status": 0,
+          "stdout": "…131076 bytes, sha256 65dc2138f9edc80f6729e95dd5a997f32a5f46250a1ea6af3bafc80fc6322bb1",
+          "stderr": ""
+        }
+      ],
+      "files": [
+        [
+          "log",
+          "file 444 time 1767323045000000000 \"…131076 bytes, sha256 65dc2138f9edc80f6729e95dd5a997f32a5f46250a1ea6af3bafc80fc6322bb1\""
+        ]
+      ]
+    },
+    {
+      "name": "multiple inputs, a symlink and an odd name",
+      "definition": "ffb073491573d85a5cfcb14a13ba268ab26e437bbc03ef43827a454cdf9d7051",
+      "run": [
+        {
+          "argv": ["less", "--", "-part α ' [2]", "-", "pointer"],
+          "status": 0,
+          "stdout": "firstmiddle\u0000\u0001\u0002\u0003\u0004\u0005\u0006\u0007\b\t\n\u000b\f\r\u000e\u000f\u0010\u0011\u0012\u0013\u0014\u0015\u0016\u0017\u0018\u0019\u001a\u001b\u001c\u001d\u001e\u001f !\"#$%&'()*+,-./0123456789:;<=>?@ABCDEFGHIJKLMNOPQRSTUVWXYZ[\\]^_`abcdefghijklmnopqrstuvwxyz{|}~ ¡¢£¤¥¦§¨©ª«¬­®¯°±²³´µ¶·¸¹º»¼½¾¿ÀÁÂÃÄÅÆÇÈÉÊËÌÍÎÏÐÑÒÓÔÕÖ×ØÙÚÛÜÝÞßàáâãäåæçèéêëìíîïðñòóôõö÷øùúûüýþÿ",
+          "stderr": ""
+        }
+      ],
+      "files": [
+        ["-part Î± ' [2]", "file 644 time 1767323045000000000 \"first\""],
+        [
+          "bin",
+          "file 644 time 1767323045000000000 \"\\u0000\\u0001\\u0002\\u0003\\u0004\\u0005\\u0006\\u0007\\b\\t\\n\\u000b\\f\\r\\u000e\\u000f\\u0010\\u0011\\u0012\\u0013\\u0014\\u0015\\u0016\\u0017\\u0018\\u0019\\u001a\\u001b\\u001c\\u001d\\u001e\\u001f !\\\"#$%&'()*+,-./0123456789:;<=>?@ABCDEFGHIJKLMNOPQRSTUVWXYZ[\\\\]^_`abcdefghijklmnopqrstuvwxyz{|}~ ¡¢£¤¥¦§¨©ª«¬­®¯°±²³´µ¶·¸¹º»¼½¾¿ÀÁÂÃÄÅÆÇÈÉÊËÌÍÎÏÐÑÒÓÔÕÖ×ØÙÚÛÜÝÞßàáâãäåæçèéêëìíîïðñòóôõö÷øùúûüýþÿ\""
+        ],
+        ["pointer", "symlink 777 time 1767323045000000000 \"bin\""]
+      ]
+    },
+    {
+      "name": "missing path",
+      "definition": "c6e14632474b6e18df6800e72230f82ed3c2fd1fdd1d53c64ab6a86b16c8ffce",
+      "run": [
+        {
+          "argv": ["less", "absent"],
+          "status": 1,
+          "stdout": "",
+          "stderr": "absent: No such file or directory\n"
+        }
+      ],
+      "files": []
+    },
+    {
+      "name": "a directory",
+      "definition": "7a180d2da334b99f81eaa60e772b36789130fc63013af3d2b23f8f43b6303606",
+      "run": [
+        {
+          "argv": ["less", "dir"],
+          "status": 1,
+          "stdout": "",
+          "stderr": "dir is a directory\n"
+        }
+      ],
+      "files": [
+        ["dir", "directory 755 time 1767323045000000000"],
+        ["dir/a", "file 644 time 1767323045000000000 \"inside\""]
+      ]
+    },
+    {
+      "name": "unreadable file",
+      "definition": "89e7215a0acf5e6644b902deb3e84df8aff124395d3444b06646465fd43f1c77",
+      "run": [
+        {
+          "argv": ["less", "secret"],
+          "status": 1,
+          "stdout": "",
+          "stderr": "secret: Permission denied\n"
+        }
+      ],
+      "files": [["secret", "file 0 time 1767323045000000000 \"hidden\""]]
+    },
+    {
+      "name": "bad option",
+      "definition": "28ae049db213d44f38d9ca89462d135ac1cd2f7409e698dc05e2ed1a50a18c54",
+      "run": [
+        {
+          "argv": ["less", "--no-such-option"],
+          "status": 0,
+          "stdout": "",
+          "stderr": "There is no --no-such-option option (\"less --help\" for help)\n"
+        }
+      ],
+      "files": []
+    }
+  ]
+}

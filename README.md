@@ -31,6 +31,7 @@ Each family has a source archive, `<family>-source-<SHA-256>.tar.gz`, in the sam
 - [Binutils](packages/binutils/README.md) installs GNU `strings` at `/usr/bin/strings`. No other program of Binutils is built.
 - [file](packages/file/README.md) installs at `/usr/bin/file`. Its `magic` payload carries upstream's complete compiled database under `/usr/share/misc`.
 - [gzip](packages/gzip/README.md) is GNU gzip as one program that is also `gunzip` and `zcat`.
+- [less](packages/less/README.md) pages files and Git output using the same terminal definitions as `clear`.
 - [GNU patch](packages/patch/README.md) applies unified and Git diffs, including the output of `diff -ruN`.
 - The optional [btop recipe](packages/btop/README.md) installs `/usr/bin/btop`. Its `home-defaults` archive carries one stock configuration file under `/etc/skel`. The OS decides when to seed a new home.
 - [sqlite3](packages/sqlite3/README.md) installs the SQLite command-line shell at `/usr/bin/sqlite3`, with FTS5, R-tree and math functions.

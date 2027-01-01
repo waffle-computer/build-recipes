@@ -27,6 +27,7 @@ export const UPSTREAM_ARCHIVE_FAMILIES = [
   FAMILY.GIT_WASI,
   FAMILY.GZIP,
   FAMILY.JQ,
+  FAMILY.LESS,
   FAMILY.PATCH,
   FAMILY.PYTHON,
   FAMILY.SQLITE3,
@@ -196,6 +197,15 @@ function familyOwnArchives(
     ]
   }
   const lock = readPackageJson(repoRoot, family, "sources.lock.json")
+  if (family === FAMILY.LESS) {
+    const clear = readPackageJson(repoRoot, FAMILY.COREUTILS, "provenance/clear.source.json") as {
+      upstream: ArchivePin
+    }
+    return [
+      pinnedArchive(family, (lock as { upstream: ArchivePin }).upstream),
+      pinnedArchive("coreutils/ncurses", clear.upstream),
+    ]
+  }
   if (isCommitArchiveFamily(family)) {
     const { upstream } = lock as { upstream: { commit: string; archive: PinnedUpstreamArchive } }
     const commit = assertLowerHex40(upstream.commit, `${family} commit`)
