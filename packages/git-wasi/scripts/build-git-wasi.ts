@@ -245,7 +245,6 @@ const COMMON_GIT_MAKE_KNOBS: readonly string[] = [
 const WASI_GIT_MAKE_KNOBS: readonly string[] = COMMON_GIT_MAKE_KNOBS.concat([
   "NO_MMAP = YesPlease",
   "NO_REGEX = NeedsStartEnd",
-  "NO_UNIX_SOCKETS = YesPlease",
   "NO_IPV6 = YesPlease",
   "NO_INITGROUPS = YesPlease",
   "HAVE_DEV_TTY = YesPlease",
@@ -376,6 +375,7 @@ export async function buildWasiGit(options: GitWasiBuildOptions = {}): Promise<{
   readonly sysroot: string
   readonly processObject: string
   readonly forkObject: string
+  readonly socketsObject: string
   readonly linker: string
 }> {
   const recipe = options.recipe ?? gitWasiRecipe
@@ -387,6 +387,7 @@ export async function buildWasiGit(options: GitWasiBuildOptions = {}): Promise<{
   const config = wasiBuildConfiguration(recipe, {
     profile: true,
     forkProfile: gitRoute.forkProfile,
+    sockets: true,
   })
   const [sysrootCmd, sysrootArgs] = wasiSysrootCommand(recipe)
   execute(sysrootCmd, sysrootArgs, recipe.root)
@@ -426,6 +427,7 @@ export async function buildWasiGit(options: GitWasiBuildOptions = {}): Promise<{
       sysroot: config.sysroot,
       processObject: config.processObject,
       forkObject: config.forkObject,
+      socketsObject: config.socketsObject,
       linker: config.linker,
     }
   } finally {
@@ -471,6 +473,7 @@ export async function stageGitWasi(built: Awaited<ReturnType<typeof buildWasiGit
     ),
     processObjectSha256: sha256Hex(readFileSync(built.processObject)),
     forkObjectSha256: sha256Hex(readFileSync(built.forkObject)),
+    socketsObjectSha256: sha256Hex(readFileSync(built.socketsObject)),
     raw: { bytes: raw.length, sha256: sha256Hex(raw) },
     final: { bytes: final.length, sha256: sha256Hex(final) },
     brotli: { bytes: brotli.length, sha256: sha256Hex(brotli) },
