@@ -33,21 +33,24 @@ async function withTouch(run: (scene: Scene) => Promise<void>) {
   const runtime = createRuntime()
   const packages = [loadCoreutilsPrograms({ only: ["ln", "touch"] }).pick("ln", "touch")]
   try {
-    await withProgramAcceptance({ runtime, packages, launcher: launcherPackage() }, async (session) => {
-      await session.filesystem.mkdirp(DIR)
-      await session.filesystem.writeFile(OLD, "kept\n")
-      const root = await session.filesystem.root("/")
-      const execute = async (...argv: string[]) => {
-        const request = commandRequest(argv, DIR, { LC_ALL: "C", TZ: "UTC" })
-        const { exit, stderr } = await session.exec(request)
-        const label = argv.join(" ")
-        assert.deepEqual([exit.kind, exit.code, decoder.decode(stderr)], ["exited", 0, ""], label)
-      }
-      // Only its owner may set a single time of a link, so a program makes it and not the page.
-      await execute("ln", "-s", "old", LINK)
-      await run({ root, touch: (...args) => execute("touch", ...args) })
-      assert.equal(decoder.decode(await session.filesystem.readFile(OLD)), "kept\n")
-    })
+    await withProgramAcceptance(
+      { runtime, packages, launcher: launcherPackage() },
+      async (session) => {
+        await session.filesystem.mkdirp(DIR)
+        await session.filesystem.writeFile(OLD, "kept\n")
+        const root = await session.filesystem.root("/")
+        const execute = async (...argv: string[]) => {
+          const request = commandRequest(argv, DIR, { LC_ALL: "C", TZ: "UTC" })
+          const { exit, stderr } = await session.exec(request)
+          const label = argv.join(" ")
+          assert.deepEqual([exit.kind, exit.code, decoder.decode(stderr)], ["exited", 0, ""], label)
+        }
+        // Only its owner may set a single time of a link, so a program makes it and not the page.
+        await execute("ln", "-s", "old", LINK)
+        await run({ root, touch: (...args) => execute("touch", ...args) })
+        assert.equal(decoder.decode(await session.filesystem.readFile(OLD)), "kept\n")
+      },
+    )
   } finally {
     await runtime.dispose()
   }
