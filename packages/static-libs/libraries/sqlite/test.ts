@@ -32,6 +32,18 @@ export default (async ({ run, runtime, directory, target }) => {
   assert.deepEqual(await command(["info"]), [`${version} unix ${threadsafe}`])
   assert.deepEqual(await command(["features"]), ["a waffle iron", "a frying pan", "2", "5.0"])
 
+  const tooComplex = "LIKE or GLOB pattern too complex"
+  const patterns = [
+    "LIKE 2048 1",
+    "GLOB 2048 1",
+    `LIKE 2050 ${tooComplex}`,
+    `GLOB 2050 ${tooComplex}`,
+    `LIKE 50000 ${tooComplex}`,
+    `GLOB 50000 ${tooComplex}`,
+  ]
+  assert.deepEqual(await command(["patterns"]), patterns)
+  if (threaded) assert.deepEqual(await command(["patterns", "thread"]), patterns)
+
   await command(["create", DATABASE])
   const add = ["add", DATABASE, String(ADDITIONS)]
   await Promise.all(Array.from({ length: PROCESSES }, () => command(add)))
