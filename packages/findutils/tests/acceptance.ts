@@ -1,4 +1,4 @@
-import { linuxAcceptance } from "../../../tools/acceptance/linux-cases.ts"
+import { linuxAcceptance, type LinuxCase } from "../../../tools/acceptance/linux-cases.ts"
 import {
   commandRequest,
   expectExecution,
@@ -7,15 +7,15 @@ import {
 } from "../../../tools/acceptance/session.ts"
 import { FAMILY } from "../../../tools/release-schema.ts"
 import lock from "../sources.lock.json" with { type: "json" }
-import { ownCases, shellCases } from "./linux-cases.ts"
+import { cases as allCases, ownCases, scriptCases, shellCases } from "./linux-cases.ts"
 import recording from "./linux-recording.json" with { type: "json" }
 
 const family = FAMILY.FINDUTILS
 const { archiveSha256 } = lock.upstream
-const recorded = (start: number, end?: number) => ({
-  ...recording,
-  cases: recording.cases.slice(start, end),
-})
+const recorded = (cases: readonly LinuxCase[]) => {
+  const start = allCases.indexOf(cases[0]!)
+  return { ...recording, cases: recording.cases.slice(start, start + cases.length) }
+}
 
 const FOLDER = "/tmp/findutils-bytes"
 /** "x", a byte that is no UTF-8, and ".txt". */
@@ -45,10 +45,14 @@ async function matchBytes(session: FamilyAcceptanceSession) {
 }
 
 export const findutilsAcceptanceCases: readonly FamilyAcceptanceCase[] = [
-  linuxAcceptance(family, ownCases, recorded(0, ownCases.length), archiveSha256),
+  linuxAcceptance(family, ownCases, recorded(ownCases), archiveSha256),
   {
-    ...linuxAcceptance(family, shellCases, recorded(ownCases.length), archiveSha256),
+    ...linuxAcceptance(family, shellCases, recorded(shellCases), archiveSha256),
     needs: [FAMILY.BASH, FAMILY.COREUTILS],
+  },
+  {
+    ...linuxAcceptance(family, scriptCases, recorded(scriptCases), archiveSha256),
+    needs: [FAMILY.DASH],
   },
   { name: "find matches names that are no UTF-8", family, run: matchBytes },
 ]

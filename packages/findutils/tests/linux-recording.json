@@ -5318,7 +5318,7 @@
     },
     {
       "name": "times",
-      "definition": "525d2eca0655b52be3458c1fbc61b0380582c328851b418c20f1d4a17a733da1",
+      "definition": "3a841e0e44c93afbfb1cc094eb55e2171610cea2ce89e35e881cba1424d6953f",
       "run": [
         {
           "argv": ["find", "a/b/c/file.txt", "-mtime", "+30"],
@@ -5417,14 +5417,53 @@
           "stderr": ""
         },
         {
+          "argv": ["find", "a/b/c/file.txt", "-printf", "%t|%a\\n"],
+          "status": 0,
+          "stdout": "Fri Jan  2 03:04:05.0000000000 2026|Fri Jan  2 03:04:05.0000000000 2026\n",
+          "stderr": ""
+        },
+        {
           "argv": [
             "find",
             "a/b/c/file.txt",
             "-printf",
-            "%t|%T@|%A@|%TY-%Tm-%Td %TH:%TM:%TS|%T+|%TA %TB %Tj %TZ %Ta %Tb %Tc %TD %Tx %TX\\n"
+            "<%Ta><%Tb><%Tc><%Td><%Te><%Tf><%Tg><%Th><%Ti><%Tj><%Tk><%Tl><%Tm><%Tn><%To><%Tp><%Tq><%Tr><%Ts><%Tt><%Tu><%Tv><%Tw><%Tx><%Ty><%Tz><%TA><%TB><%TC><%TD><%TE><%TF><%TG><%TH><%TI><%TJ><%TK><%TL><%TM><%TN><%TO><%TP><%TQ><%TR><%TS><%TT><%TU><%TV><%TW><%TX><%TY><%TZ><%T@><%T+><%T-><%T_><%T^><%T#><%T0><%T1><%T:><%T.><%T%><%Aa><%Ab><%Ac><%Ad><%Ae><%Af><%Ag><%Ah><%Ai><%Aj><%Ak><%Al><%Am><%An><%Ao><%Ap><%Aq><%Ar><%As><%At><%Au><%Av><%Aw><%Ax><%Ay><%Az><%AA><%AB><%AC><%AD><%AE><%AF><%AG><%AH><%AI><%AJ><%AK><%AL><%AM><%AN><%AO><%AP><%AQ><%AR><%AS><%AT><%AU><%AV><%AW><%AX><%AY><%AZ><%A@><%A+><%A-><%A_><%A^><%A#><%A0><%A1><%A:><%A.><%A%>"
           ],
           "status": 0,
-          "stdout": "Fri Jan  2 03:04:05.0000000000 2026|1767323045.0000000000|1767323045.0000000000|2026-01-02 03:04:05.0000000000|2026-01-02+03:04:05.0000000000|Friday January 002 UTC Fri Jan Fri Jan  2 03:04:05 2026 01/02/26 01/02/26 03:04:05.0000000000\n",
+          "stdout": "<Fri><Jan><Fri Jan  2 03:04:05 2026><02>< 2><%f><26><Jan><%i><002>< 3>< 3><01><\n><%o><AM><%q><03:04:05 AM><1767323045><\t><5><%v><5><01/02/26><26><+0000><Friday><January><20><01/02/26><%E><2026-01-02><2026><03><03><%J><%K><%L><04><%N><%O><am><%Q><03:04><05.0000000000><03:04:05.0000000000><00><01><00><03:04:05.0000000000><2026><UTC><1767323045.0000000000><2026-01-02+03:04:05.0000000000><%-><%_><%^><%#><%0><%1><%:><%.><%><Fri><Jan><Fri Jan  2 03:04:05 2026><02>< 2><%f><26><Jan><%i><002>< 3>< 3><01><\n><%o><AM><%q><03:04:05 AM><1767323045><\t><5><%v><5><01/02/26><26><+0000><Friday><January><20><01/02/26><%E><2026-01-02><2026><03><03><%J><%K><%L><04><%N><%O><am><%Q><03:04><05.0000000000><03:04:05.0000000000><00><01><00><03:04:05.0000000000><2026><UTC><1767323045.0000000000><2026-01-02+03:04:05.0000000000><%-><%_><%^><%#><%0><%1><%:><%.><%>",
+          "stderr": ""
+        },
+        {
+          "argv": [
+            "find",
+            "a/b/c/file.txt",
+            "-printf",
+            "<%Ta><%Tb><%Tc><%Td><%Te><%Tf><%Tg><%Th><%Ti><%Tj><%Tk><%Tl><%Tm><%Tn><%To><%Tp><%Tq><%Tr><%Ts><%Tt><%Tu><%Tv><%Tw><%Tx><%Ty><%Tz><%TA><%TB><%TC><%TD><%TE><%TF><%TG><%TH><%TI><%TJ><%TK><%TL><%TM><%TN><%TO><%TP><%TQ><%TR><%TS><%TT><%TU><%TV><%TW><%TX><%TY><%TZ><%T@><%T+><%T-><%T_><%T^><%T#><%T0><%T1><%T:><%T.><%T%><%Aa><%Ab><%Ac><%Ad><%Ae><%Af><%Ag><%Ah><%Ai><%Aj><%Ak><%Al><%Am><%An><%Ao><%Ap><%Aq><%Ar><%As><%At><%Au><%Av><%Aw><%Ax><%Ay><%Az><%AA><%AB><%AC><%AD><%AE><%AF><%AG><%AH><%AI><%AJ><%AK><%AL><%AM><%AN><%AO><%AP><%AQ><%AR><%AS><%AT><%AU><%AV><%AW><%AX><%AY><%AZ><%A@><%A+><%A-><%A_><%A^><%A#><%A0><%A1><%A:><%A.><%A%>"
+          ],
+          "status": 0,
+          "stdout": "<Fri><Jan><Fri Jan  2 00:04:05 2026><02>< 2><%f><26><Jan><%i><002>< 0><12><01><\n><%o><AM><%q><12:04:05 AM><1767323045><\t><5><%v><5><01/02/26><26><-0300><Friday><January><20><01/02/26><%E><2026-01-02><2026><00><12><%J><%K><%L><04><%N><%O><am><%Q><00:04><05.0000000000><00:04:05.0000000000><00><01><00><00:04:05.0000000000><2026><XXX><1767323045.0000000000><2026-01-02+00:04:05.0000000000><%-><%_><%^><%#><%0><%1><%:><%.><%><Fri><Jan><Fri Jan  2 00:04:05 2026><02>< 2><%f><26><Jan><%i><002>< 0><12><01><\n><%o><AM><%q><12:04:05 AM><1767323045><\t><5><%v><5><01/02/26><26><-0300><Friday><January><20><01/02/26><%E><2026-01-02><2026><00><12><%J><%K><%L><04><%N><%O><am><%Q><00:04><05.0000000000><00:04:05.0000000000><00><01><00><00:04:05.0000000000><2026><XXX><1767323045.0000000000><2026-01-02+00:04:05.0000000000><%-><%_><%^><%#><%0><%1><%:><%.><%>",
+          "stderr": ""
+        },
+        {
+          "argv": [
+            "find",
+            "a/b/c/file.txt",
+            "-printf",
+            "<%Ta><%Tb><%Tc><%Td><%Te><%Tf><%Tg><%Th><%Ti><%Tj><%Tk><%Tl><%Tm><%Tn><%To><%Tp><%Tq><%Tr><%Ts><%Tt><%Tu><%Tv><%Tw><%Tx><%Ty><%Tz><%TA><%TB><%TC><%TD><%TE><%TF><%TG><%TH><%TI><%TJ><%TK><%TL><%TM><%TN><%TO><%TP><%TQ><%TR><%TS><%TT><%TU><%TV><%TW><%TX><%TY><%TZ><%T@><%T+><%T-><%T_><%T^><%T#><%T0><%T1><%T:><%T.><%T%><%Aa><%Ab><%Ac><%Ad><%Ae><%Af><%Ag><%Ah><%Ai><%Aj><%Ak><%Al><%Am><%An><%Ao><%Ap><%Aq><%Ar><%As><%At><%Au><%Av><%Aw><%Ax><%Ay><%Az><%AA><%AB><%AC><%AD><%AE><%AF><%AG><%AH><%AI><%AJ><%AK><%AL><%AM><%AN><%AO><%AP><%AQ><%AR><%AS><%AT><%AU><%AV><%AW><%AX><%AY><%AZ><%A@><%A+><%A-><%A_><%A^><%A#><%A0><%A1><%A:><%A.><%A%>"
+          ],
+          "status": 0,
+          "stdout": "<Fri><Jan><Fri Jan  2 12:04:05 2026><02>< 2><%f><26><Jan><%i><002><12><12><01><\n><%o><PM><%q><12:04:05 PM><1767323045><\t><5><%v><5><01/02/26><26><+0900><Friday><January><20><01/02/26><%E><2026-01-02><2026><12><12><%J><%K><%L><04><%N><%O><pm><%Q><12:04><05.0000000000><12:04:05.0000000000><00><01><00><12:04:05.0000000000><2026><XXX><1767323045.0000000000><2026-01-02+12:04:05.0000000000><%-><%_><%^><%#><%0><%1><%:><%.><%><Fri><Jan><Fri Jan  2 12:04:05 2026><02>< 2><%f><26><Jan><%i><002><12><12><01><\n><%o><PM><%q><12:04:05 PM><1767323045><\t><5><%v><5><01/02/26><26><+0900><Friday><January><20><01/02/26><%E><2026-01-02><2026><12><12><%J><%K><%L><04><%N><%O><pm><%Q><12:04><05.0000000000><12:04:05.0000000000><00><01><00><12:04:05.0000000000><2026><XXX><1767323045.0000000000><2026-01-02+12:04:05.0000000000><%-><%_><%^><%#><%0><%1><%:><%.><%>",
+          "stderr": ""
+        },
+        {
+          "argv": [
+            "find",
+            "a/b/c/file.txt",
+            "-printf",
+            "<%Ta><%Tb><%Tc><%Td><%Te><%Tf><%Tg><%Th><%Ti><%Tj><%Tk><%Tl><%Tm><%Tn><%To><%Tp><%Tq><%Tr><%Ts><%Tt><%Tu><%Tv><%Tw><%Tx><%Ty><%Tz><%TA><%TB><%TC><%TD><%TE><%TF><%TG><%TH><%TI><%TJ><%TK><%TL><%TM><%TN><%TO><%TP><%TQ><%TR><%TS><%TT><%TU><%TV><%TW><%TX><%TY><%TZ><%T@><%T+><%T-><%T_><%T^><%T#><%T0><%T1><%T:><%T.><%T%><%Aa><%Ab><%Ac><%Ad><%Ae><%Af><%Ag><%Ah><%Ai><%Aj><%Ak><%Al><%Am><%An><%Ao><%Ap><%Aq><%Ar><%As><%At><%Au><%Av><%Aw><%Ax><%Ay><%Az><%AA><%AB><%AC><%AD><%AE><%AF><%AG><%AH><%AI><%AJ><%AK><%AL><%AM><%AN><%AO><%AP><%AQ><%AR><%AS><%AT><%AU><%AV><%AW><%AX><%AY><%AZ><%A@><%A+><%A-><%A_><%A^><%A#><%A0><%A1><%A:><%A.><%A%>"
+          ],
+          "status": 0,
+          "stdout": "<Fri><Jan><Fri Jan  2 15:04:05 2026><02>< 2><%f><26><Jan><%i><002><15>< 3><01><\n><%o><PM><%q><03:04:05 PM><1767323045><\t><5><%v><5><01/02/26><26><+1200><Friday><January><20><01/02/26><%E><2026-01-02><2026><15><03><%J><%K><%L><04><%N><%O><pm><%Q><15:04><05.0000000000><15:04:05.0000000000><00><01><00><15:04:05.0000000000><2026><XXX><1767323045.0000000000><2026-01-02+15:04:05.0000000000><%-><%_><%^><%#><%0><%1><%:><%.><%><Fri><Jan><Fri Jan  2 15:04:05 2026><02>< 2><%f><26><Jan><%i><002><15>< 3><01><\n><%o><PM><%q><03:04:05 PM><1767323045><\t><5><%v><5><01/02/26><26><+1200><Friday><January><20><01/02/26><%E><2026-01-02><2026><15><03><%J><%K><%L><04><%N><%O><pm><%Q><15:04><05.0000000000><15:04:05.0000000000><00><01><00><15:04:05.0000000000><2026><XXX><1767323045.0000000000><2026-01-02+15:04:05.0000000000><%-><%_><%^><%#><%0><%1><%:><%.><%>",
           "stderr": ""
         }
       ],
@@ -6848,7 +6887,7 @@
     },
     {
       "name": "xargs puts its input into the command",
-      "definition": "fe01d90dffbc18ff70de8918813c42d6ddd07a7f98bff34c9bbfa9b6ce620f35",
+      "definition": "b35710b5953be60d75d2ddb6e8123d0e65ca42afaf8eb3791aea31a138c55921",
       "run": [
         {
           "argv": ["xargs", "-I{}", "find", ".", "-maxdepth", "0", "-printf", "<{}>\\n"],
@@ -6946,10 +6985,22 @@
           "stderr": "xargs: argument line too long\n"
         },
         {
-          "argv": ["xargs", "-d", " ", "-P3", "-I{}", "find", "missing"],
-          "status": 123,
-          "stdout": "",
-          "stderr": "find: 'missing': No such file or directory\nfind: 'missing': No such file or directory\nfind: 'missing': No such file or directory\n"
+          "argv": [
+            "xargs",
+            "-d",
+            " ",
+            "-P3",
+            "-I{}",
+            "find",
+            ".",
+            "-maxdepth",
+            "0",
+            "-printf",
+            "one of three\\n"
+          ],
+          "status": 0,
+          "stdout": "one of three\none of three\none of three\n",
+          "stderr": ""
         }
       ],
       "files": [
@@ -6960,7 +7011,7 @@
     },
     {
       "name": "what xargs answers when its command fails",
-      "definition": "af338425375aec7a5095be7697fa68655dbaeaa22b7cde8ae194626fe78f7edc",
+      "definition": "75a0e0f25883d7b3637e985246e2b239eefe955c06bd65cde892b97fe46b2063",
       "run": [
         {
           "argv": ["xargs", "-n1", "find"],
@@ -7028,8 +7079,7 @@
         ["a/b", "directory 755 time 1767323045000000000"],
         ["a/b/c", "directory 755 time 1767323045000000000"],
         ["a/b/c/file.txt", "file 644 time 1767323045000000000 \"waffle\\n\""],
-        ["plain", "file 644 time 1767323045000000000 \"not a program\""],
-        ["script", "file 755 time 1767323045000000000 \"\""]
+        ["plain", "file 644 time 1767323045000000000 \"not a program\""]
       ]
     },
     {
@@ -7547,7 +7597,7 @@
     },
     {
       "name": "files that only a shell makes",
-      "definition": "1b5fa2bb82f45c8d0a73b3ee57c352843a3d97947827f1a282276239df7a3608",
+      "definition": "f42d1c92c34ad3cf768977e384b4908b8c0ea9f4821548c121217d0582bf36f1",
       "run": [
         {
           "argv": ["bash", "-c", "echo one > one; ln one two; find one two -links 2 -samefile one"],
@@ -7669,6 +7719,16 @@
           "argv": [
             "bash",
             "-c",
+            ": > now; changed=$(find now -printf '<%Ca><%Cb><%Cc><%Cd><%Ce><%Cf><%Cg><%Ch><%Ci><%Cj><%Ck><%Cl><%Cm><%Cn><%Co><%Cp><%Cq><%Cr><%Cs><%Ct><%Cu><%Cv><%Cw><%Cx><%Cy><%Cz><%CA><%CB><%CC><%CD><%CE><%CF><%CG><%CH><%CI><%CJ><%CK><%CL><%CM><%CN><%CO><%CP><%CQ><%CR><%CS><%CT><%CU><%CV><%CW><%CX><%CY><%CZ><%C@><%C+><%C-><%C_><%C^><%C#><%C0><%C1><%C:><%C.><%C%>') && written=$(find now -printf '<%Ta><%Tb><%Tc><%Td><%Te><%Tf><%Tg><%Th><%Ti><%Tj><%Tk><%Tl><%Tm><%Tn><%To><%Tp><%Tq><%Tr><%Ts><%Tt><%Tu><%Tv><%Tw><%Tx><%Ty><%Tz><%TA><%TB><%TC><%TD><%TE><%TF><%TG><%TH><%TI><%TJ><%TK><%TL><%TM><%TN><%TO><%TP><%TQ><%TR><%TS><%TT><%TU><%TV><%TW><%TX><%TY><%TZ><%T@><%T+><%T-><%T_><%T^><%T#><%T0><%T1><%T:><%T.><%T%>') && [[ $changed == \"$written\" ]] && echo same"
+          ],
+          "status": 0,
+          "stdout": "same\n",
+          "stderr": ""
+        },
+        {
+          "argv": [
+            "bash",
+            "-c",
             "touch here; find here -mmin -5 -mtime 0 -newermt '-1 hour' -cmin -5"
           ],
           "status": 0,
@@ -7679,6 +7739,7 @@
       "files": [
         ["here", "file 644 \"\""],
         ["new", "file 644 time 1772600767000000000 \"\""],
+        ["now", "file 644 \"\""],
         ["old", "file 644 time 1772600766000000000 \"\""],
         ["one", "file 644 \"one\\n\""],
         ["two", "same file as one"]
@@ -7760,6 +7821,261 @@
         }
       ],
       "files": []
+    },
+    {
+      "name": "scripts, with and without a line that names their shell",
+      "definition": "84b2c9b1239eb9f316b866d7bf87269448ef8efaddfb1f5445d358a06d1bdad3",
+      "run": [
+        {
+          "argv": ["xargs", "-n1", "/tmp/linux-cases/bin/plain", "first"],
+          "status": 0,
+          "stdout": "/tmp/linux-cases/bin/plain got 2: first one\n/tmp/linux-cases/bin/plain got 2: first two\n",
+          "stderr": ""
+        },
+        {
+          "argv": ["xargs", "/tmp/linux-cases/bin/fails"],
+          "status": 123,
+          "stdout": "/tmp/linux-cases/bin/fails got 2: one two\n",
+          "stderr": ""
+        },
+        {
+          "argv": ["xargs", "/tmp/linux-cases/bin/empty"],
+          "status": 0,
+          "stdout": "",
+          "stderr": ""
+        },
+        {
+          "argv": ["xargs", "/tmp/linux-cases/bin/marked"],
+          "status": 0,
+          "stdout": "/tmp/linux-cases/bin/marked got 2: one two\n",
+          "stderr": ""
+        },
+        {
+          "argv": ["xargs", "/tmp/linux-cases/bin/astray"],
+          "status": 127,
+          "stdout": "",
+          "stderr": "xargs: failed to run command '/tmp/linux-cases/bin/astray': No such file or directory\n"
+        },
+        {
+          "argv": ["xargs", "-I{}", "plain", "<{}>"],
+          "status": 0,
+          "stdout": "/tmp/linux-cases/bin/plain got 1: <one two>\n",
+          "stderr": ""
+        },
+        {
+          "argv": ["xargs", "empty"],
+          "status": 0,
+          "stdout": "",
+          "stderr": ""
+        },
+        {
+          "argv": [
+            "find",
+            "to/one",
+            "-exec",
+            "/tmp/linux-cases/bin/plain",
+            "{}",
+            ";",
+            "-printf",
+            "after\\n"
+          ],
+          "status": 0,
+          "stdout": "/tmp/linux-cases/bin/plain got 1: to/one\nafter\n",
+          "stderr": ""
+        },
+        {
+          "argv": [
+            "find",
+            "to/one",
+            "-exec",
+            "/tmp/linux-cases/bin/fails",
+            "{}",
+            ";",
+            "-printf",
+            "after\\n"
+          ],
+          "status": 0,
+          "stdout": "/tmp/linux-cases/bin/fails got 1: to/one\n",
+          "stderr": ""
+        },
+        {
+          "argv": [
+            "find",
+            "to/one",
+            "-exec",
+            "/tmp/linux-cases/bin/empty",
+            "{}",
+            ";",
+            "-printf",
+            "after\\n"
+          ],
+          "status": 0,
+          "stdout": "after\n",
+          "stderr": ""
+        },
+        {
+          "argv": [
+            "find",
+            "to/one",
+            "-exec",
+            "/tmp/linux-cases/bin/marked",
+            "{}",
+            ";",
+            "-printf",
+            "after\\n"
+          ],
+          "status": 0,
+          "stdout": "/tmp/linux-cases/bin/marked got 1: to/one\nafter\n",
+          "stderr": ""
+        },
+        {
+          "argv": [
+            "find",
+            "to/one",
+            "-exec",
+            "/tmp/linux-cases/bin/astray",
+            "{}",
+            ";",
+            "-printf",
+            "after\\n"
+          ],
+          "status": 0,
+          "stdout": "",
+          "stderr": "find: '/tmp/linux-cases/bin/astray': No such file or directory\n"
+        },
+        {
+          "argv": ["find", "to/one", "-exec", "plain", "{}", "+"],
+          "status": 0,
+          "stdout": "/tmp/linux-cases/bin/plain got 1: to/one\n",
+          "stderr": ""
+        },
+        {
+          "argv": ["find", "to/one", "-exec", "fails", "{}", "+"],
+          "status": 1,
+          "stdout": "/tmp/linux-cases/bin/fails got 1: to/one\n",
+          "stderr": ""
+        },
+        {
+          "argv": ["find", "to/one", "-exec", "empty", "{}", ";", "-printf", "after\\n"],
+          "status": 0,
+          "stdout": "after\n",
+          "stderr": ""
+        },
+        {
+          "argv": [
+            "find",
+            "to/one",
+            "-execdir",
+            "/tmp/linux-cases/bin/plain",
+            "{}",
+            ";",
+            "-printf",
+            "after\\n"
+          ],
+          "status": 0,
+          "stdout": "/tmp/linux-cases/bin/plain got 1: ./one\nafter\n",
+          "stderr": ""
+        },
+        {
+          "argv": [
+            "find",
+            "to/one",
+            "-execdir",
+            "/tmp/linux-cases/bin/fails",
+            "{}",
+            ";",
+            "-printf",
+            "after\\n"
+          ],
+          "status": 0,
+          "stdout": "/tmp/linux-cases/bin/fails got 1: ./one\n",
+          "stderr": ""
+        },
+        {
+          "argv": [
+            "find",
+            "to/one",
+            "-execdir",
+            "/tmp/linux-cases/bin/empty",
+            "{}",
+            ";",
+            "-printf",
+            "after\\n"
+          ],
+          "status": 0,
+          "stdout": "after\n",
+          "stderr": ""
+        },
+        {
+          "argv": [
+            "find",
+            "to/one",
+            "-execdir",
+            "/tmp/linux-cases/bin/marked",
+            "{}",
+            ";",
+            "-printf",
+            "after\\n"
+          ],
+          "status": 0,
+          "stdout": "/tmp/linux-cases/bin/marked got 1: ./one\nafter\n",
+          "stderr": ""
+        },
+        {
+          "argv": [
+            "find",
+            "to/one",
+            "-execdir",
+            "/tmp/linux-cases/bin/astray",
+            "{}",
+            ";",
+            "-printf",
+            "after\\n"
+          ],
+          "status": 0,
+          "stdout": "",
+          "stderr": "find: '/tmp/linux-cases/bin/astray': No such file or directory\n"
+        },
+        {
+          "argv": ["find", "to/one", "-execdir", "plain", "{}", "+"],
+          "status": 0,
+          "stdout": "/tmp/linux-cases/bin/plain got 1: ./one\n",
+          "stderr": ""
+        },
+        {
+          "argv": ["find", "to/one", "-execdir", "fails", "{}", "+"],
+          "status": 1,
+          "stdout": "/tmp/linux-cases/bin/fails got 1: ./one\n",
+          "stderr": ""
+        },
+        {
+          "argv": ["find", "to/one", "-execdir", "empty", "{}", ";", "-printf", "after\\n"],
+          "status": 0,
+          "stdout": "after\n",
+          "stderr": ""
+        }
+      ],
+      "files": [
+        ["bin", "directory 755 time 1767323045000000000"],
+        [
+          "bin/astray",
+          "file 755 time 1767323045000000000 \"#!/no/such/shell\\necho \\\"$0 got $#: $*\\\"\\n\""
+        ],
+        ["bin/empty", "file 755 time 1767323045000000000 \"\""],
+        [
+          "bin/fails",
+          "file 755 time 1767323045000000000 \"echo \\\"$0 got $#: $*\\\"\\nexit 3\\n\""
+        ],
+        [
+          "bin/marked",
+          "file 755 time 1767323045000000000 \"#!/bin/sh\\necho \\\"$0 got $#: $*\\\"\\n\""
+        ],
+        ["bin/plain", "file 755 time 1767323045000000000 \"echo \\\"$0 got $#: $*\\\"\\n\""],
+        ["closed", "directory 755 time 1767323045000000000"],
+        ["closed/plain", "file 644 time 1767323045000000000 \"echo \\\"$0 got $#: $*\\\"\\n\""],
+        ["to", "directory 755 time 1767323045000000000"],
+        ["to/one", "file 644 time 1767323045000000000 \"\""]
+      ]
     }
   ]
 }

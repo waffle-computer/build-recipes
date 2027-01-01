@@ -1,4 +1,10 @@
-import type { Fixture, LinuxCase, LinuxCommand } from "../../../tools/acceptance/linux-cases.ts"
+import {
+  CASE_ENVIRONMENT,
+  CASE_FOLDER,
+  type Fixture,
+  type LinuxCase,
+  type LinuxCommand,
+} from "../../../tools/acceptance/linux-cases.ts"
 
 type Files = Readonly<Record<string, Fixture>>
 type Arguments = readonly string[]
@@ -12,6 +18,8 @@ const xargs = (stdin: string | Uint8Array, ...args: Arguments): LinuxCommand => 
   stdin,
 })
 const inUtf8 = (command: LinuxCommand): LinuxCommand => ({ ...command, env: UTF8 })
+const withEnv = (env: LinuxCommand["env"], ...commands: readonly LinuxCommand[]) =>
+  commands.map((command) => ({ ...command, env }))
 /** Tests these paths themselves, in this order. A folder's own order is the filesystem's. */
 const among =
   (...paths: Arguments) =>
@@ -19,6 +27,12 @@ const among =
     find(...paths, "-maxdepth", "0", ...expression)
 /** A command that writes this text and a new line. No other program is needed. */
 const say = (text: string) => ["find", ".", "-maxdepth", "0", "-printf", `${text}\\n`]
+
+/** What can follow `%T`: every letter, find's own `@` and `+`, and signs that strftime expects a letter after. */
+const TIME_FORMATS = Array.from("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ@+-_^#01:.%")
+const inEveryFormat = (time: string) => TIME_FORMATS.map((format) => `<%${time}${format}>`).join("")
+/** They move the time of every file, 03:04:05, to midnight, noon and the afternoon. */
+const ZONES = ["XXX3", "XXX-9", "XXX-12"]
 
 /** One name in each folder, so there is one order. */
 const chain: Files = { "a/b/c/file.txt": "waffle\n" }
@@ -52,6 +66,8 @@ const names: Files = {
 }
 const nameList = Object.keys(names).map((name) => `./${name}`)
 const amongNames = among(...nameList)
+
+const formattedTimes = find("a/b/c/file.txt", "-printf", inEveryFormat("T") + inEveryFormat("A"))
 
 const sized = (bytes: number) => new Uint8Array(bytes)
 const sizes: Files = {
@@ -325,11 +341,13 @@ const tests: readonly LinuxCase[] = [
       ["-anewer", "a/b/c/file.txt"],
       ["-cnewer", "a/b/c/file.txt"],
       ["-newermt", "2026-01-02 03:04:05 +0100"],
-      [
-        "-printf",
-        "%t|%T@|%A@|%TY-%Tm-%Td %TH:%TM:%TS|%T+|%TA %TB %Tj %TZ %Ta %Tb %Tc %TD %Tx %TX\\n",
-      ],
-    ].map((test) => find("a/b/c/file.txt", ...test)),
+      ["-printf", "%t|%a\\n"],
+    ]
+      .map((test) => find("a/b/c/file.txt", ...test))
+      .concat(
+        formattedTimes,
+        ZONES.flatMap((TZ) => withEnv({ TZ }, formattedTimes)),
+      ),
   },
   {
     name: "rights and owners",
@@ -547,12 +565,13 @@ const commands: readonly LinuxCase[] = [
       xargs("one\n\nq\\'q\n", "-I{}", "-t", "find", "{}"),
       xargs("", "-I{}", ...say("<{}>")),
       xargs(`${"y".repeat(200)}\n`, "-s", "120", "-I{}", ...say("<{}>")),
-      xargs("a b c", "-d", " ", "-P3", "-I{}", "find", "missing"),
+      // In any order. Each writes its line at once, where messages on stderr could mix.
+      xargs("a b c", "-d", " ", "-P3", "-I{}", ...say("one of three")),
     ],
   },
   {
     name: "what xargs answers when its command fails",
-    files: { ...chain, plain: "not a program", script: { text: "", mode: EXECUTABLE } },
+    files: { ...chain, plain: "not a program" },
     run: [
       xargs("a missing a\n", "-n1", "find"),
       xargs("missing\n", "find"),
@@ -706,6 +725,10 @@ const together: readonly LinuxCase[] = [
       ),
       bash("find /dev/null -type c; find /dev/null -size 0 ; find / -maxdepth 0 -type d"),
       bash("find / -maxdepth 1 -samefile /tmp"),
+      // Nothing can set the time of %C. In a new file it is the time of %T.
+      bash(
+        `: > now; changed=$(find now -printf '${inEveryFormat("C")}') && written=$(find now -printf '${inEveryFormat("T")}') && [[ $changed == "$written" ]] && echo same`,
+      ),
       bash("touch here; find here -mmin -5 -mtime 0 -newermt '-1 hour' -cmin -5"),
     ],
   },
@@ -740,5 +763,59 @@ pid=$!; for i in 1 2 3; do wait_for child$i; done; sleep 0.1; kill $(cat child2)
 /** They run bash and coreutils too. */
 export const shellCases: readonly LinuxCase[] = manyNames.concat(together, signals)
 
+const BIN = `${CASE_FOLDER}/bin`
+const ANSWER = 'echo "$0 got $#: $*"\n'
+/** Only "marked" and "astray" say what runs them. */
+const scripts: Files = {
+  "bin/plain": { text: ANSWER, mode: EXECUTABLE },
+  "bin/fails": { text: `${ANSWER}exit 3\n`, mode: EXECUTABLE },
+  "bin/empty": { text: "", mode: EXECUTABLE },
+  "bin/marked": { text: `#!/bin/sh\n${ANSWER}`, mode: EXECUTABLE },
+  "bin/astray": { text: `#!/no/such/shell\n${ANSWER}`, mode: EXECUTABLE },
+  "closed/plain": ANSWER,
+  "to/one": "",
+}
+/** The first folder has a "plain" that may not run. */
+const SCRIPT_PATH = [`${CASE_FOLDER}/closed`, BIN, CASE_ENVIRONMENT.PATH].join(":")
+const startedBy = (action: string) => {
+  const start = (command: string, ...end: Arguments) =>
+    find("to/one", action, command, "{}", ...end)
+  // "after" shows whether find took the command for a success.
+  const AFTER = [";", "-printf", "after\\n"]
+  return ["plain", "fails", "empty", "marked", "astray"]
+    .map((name) => start(`${BIN}/${name}`, ...AFTER))
+    .concat(
+      withEnv(
+        { PATH: SCRIPT_PATH },
+        start("plain", "+"),
+        start("fails", "+"),
+        start("empty", ...AFTER),
+      ),
+    )
+}
+
+/** They run `/bin/sh` too. */
+export const scriptCases: readonly LinuxCase[] = [
+  {
+    name: "scripts, with and without a line that names their shell",
+    files: scripts,
+    run: [
+      xargs("one two\n", "-n1", `${BIN}/plain`, "first"),
+      xargs("one two\n", `${BIN}/fails`),
+      xargs("one two\n", `${BIN}/empty`),
+      xargs("one two\n", `${BIN}/marked`),
+      xargs("one two\n", `${BIN}/astray`),
+    ].concat(
+      withEnv(
+        { PATH: SCRIPT_PATH },
+        xargs("one two\n", "-I{}", "plain", "<{}>"),
+        xargs("", "empty"),
+      ),
+      startedBy("-exec"),
+      startedBy("-execdir"),
+    ),
+  },
+]
+
 /** What one recording holds, in this order. */
-export const cases = ownCases.concat(shellCases)
+export const cases = ownCases.concat(shellCases, scriptCases)
