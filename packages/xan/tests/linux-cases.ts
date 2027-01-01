@@ -261,6 +261,17 @@ export const cases: readonly LinuxCase[] = [
     ],
   },
   {
+    // Not `count -p` and the like, which print a message when there is only one processor.
+    name: "as many threads as the computer has processors",
+    files: { "large.csv": largeTable(), "sales.csv": sales },
+    run: [
+      { argv: ["xan", "sort", "-p", "-N", "-s", "key", "large.csv"] },
+      { argv: ["xan", "map", "-p", "value * 2 as double", "large.csv"] },
+      { argv: ["xan", "search", "-p", "-s", "text", "77", "large.csv"] },
+      { argv: ["xan", "parallel", "count", "large.csv", "sales.csv"] },
+    ],
+  },
+  {
     name: "seeded sample and shuffle",
     files: { "sales.csv": sales },
     run: [

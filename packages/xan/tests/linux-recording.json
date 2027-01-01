@@ -888,6 +888,46 @@
       ]
     },
     {
+      "name": "as many threads as the computer has processors",
+      "definition": "c9800b1fa31fccfa41314669ade4f760cc043ece21ba78970eaf08a949c7d00b",
+      "run": [
+        {
+          "argv": ["xan", "sort", "-p", "-N", "-s", "key", "large.csv"],
+          "status": 0,
+          "stdout": "…1582601 bytes, sha256 0309ee62ca62bca895ba4d4d211f227bd5534a1b5e280d4608f5ddb871d089aa",
+          "stderr": ""
+        },
+        {
+          "argv": ["xan", "map", "-p", "value * 2 as double", "large.csv"],
+          "status": 0,
+          "stdout": "…1815008 bytes, sha256 3633ea31b97b542737553385e586b874bf84854a7a536bc732b8ab45eb3021b7",
+          "stderr": ""
+        },
+        {
+          "argv": ["xan", "search", "-p", "-s", "text", "77", "large.csv"],
+          "status": 0,
+          "stdout": "…44661 bytes, sha256 491e73c32ed83979e07b63486bfdc9055cf9fc50881394f87e8985e0e7189fef",
+          "stderr": ""
+        },
+        {
+          "argv": ["xan", "parallel", "count", "large.csv", "sales.csv"],
+          "status": 0,
+          "stdout": "40006\n",
+          "stderr": ""
+        }
+      ],
+      "files": [
+        [
+          "large.csv",
+          "file 644 time 1767323045000000000 \"…1582601 bytes, sha256 0fdeaa1f7dc6dd50be32ac0b12b509c6b90ed8fb62226c9b805f77cbb52bbc97\""
+        ],
+        [
+          "sales.csv",
+          "file 644 time 1767323045000000000 \"day,shop,sold,price\\n2024-01-01,north,10,2.5\\n2024-01-02,south,7,3\\n2024-01-03,north,-3,2.25\\n2024-01-04,east,,4\\n2024-01-05,south,21,0.1\\n2024-01-06,north,10,1e3\\n\""
+        ]
+      ]
+    },
+    {
       "name": "seeded sample and shuffle",
       "definition": "3f7ace72482517e38745fd1a0d7f3844c7e3179df75c49fad65d2fad30f3d134",
       "run": [
