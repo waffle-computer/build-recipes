@@ -4,6 +4,7 @@ import { initShutdownAcceptanceCases } from "./browser/init-shutdown-acceptance.
 import { gzipAcceptanceCases } from "../packages/gzip/tests/acceptance.ts"
 import { asyncioCase } from "../packages/python/test/asyncio-case.ts"
 import { sqlite3AcceptanceCases } from "../packages/sqlite3/tests/acceptance.ts"
+import { treeAcceptanceCases } from "../packages/tree/tests/acceptance.ts"
 import { subprocessCases, type SubprocessMode } from "../packages/python/test/subprocess-case.ts"
 import { assertKnownNetworkGap, KNOWN_NETWORK_GAP } from "./network-fixtures/known-gap.ts"
 import { binutilsAcceptanceCases } from "./browser/binutils-acceptance.ts"
@@ -554,6 +555,7 @@ export const CANONICAL_FAMILY_ACCEPTANCE_CASES: readonly FamilyAcceptanceCase[] 
     gzipAcceptanceCases,
     TAIL_FAMILY_ACCEPTANCE_CASES,
     sqlite3AcceptanceCases,
+    treeAcceptanceCases,
   )
 
 export function acceptanceCasesForFamilies(

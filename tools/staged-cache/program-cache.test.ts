@@ -32,7 +32,7 @@ import {
 } from "./program-key.ts"
 import { stageThreadedFixture, stageThreadedForkFixture } from "../threads/threaded-fork-fixture.ts"
 import { configFilename } from "../payloads/stock-config.ts"
-import { FAMILY, STOCK_CONFIGS } from "../release-schema.ts"
+import { CANONICAL_FAMILIES, FAMILY, STOCK_CONFIGS } from "../release-schema.ts"
 import { configPayloadFixture } from "../payloads/config-fixture.ts"
 import { namedWasiFixture } from "../program-symbols-fixture.ts"
 import { copyTreeFile } from "./snapshot.ts"
@@ -204,7 +204,8 @@ describe("staged program cache keys and snapshots", () => {
     expect(stagedProgramFamilies).toContain(FAMILY.FILE)
     expect(stagedProgramFamilies).toContain(FAMILY.GZIP)
     expect(stagedProgramFamilies).toContain(FAMILY.SQLITE3)
-    expect(stagedProgramFamilies.length).toBe(20)
+    // Coreutils has a staged cache of its own.
+    expect(stagedProgramFamilies.length).toBe(CANONICAL_FAMILIES.length - 1)
 
     const baseOpts = {
       root: REPO_ROOT,
