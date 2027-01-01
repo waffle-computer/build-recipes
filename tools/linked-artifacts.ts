@@ -16,10 +16,12 @@ import {
   BTOP_PROGRAM_ID,
   CONTINUATION_FORK,
   DASH_PROGRAM_ID,
+  DIFFUTILS_FORK_PROGRAM_IDS,
   FAMILY,
   GIT_PROGRAM_ID,
   HOSTCTL_PROGRAM_ID,
   INIT_PROGRAM_ID,
+  STRINGS_PROGRAM_ID,
 } from "./release-schema.ts"
 import { linkedImports } from "./linked-imports/programs.ts"
 
@@ -61,6 +63,12 @@ export interface LinkedRoute {
 export const LINKED_ARTIFACTS: readonly LinkedRoute[] = [
   { id: "tar-libarchive-c", packageName: "tar", commands: ["tar"], target: wasiTarget },
   {
+    id: "libarchive-c",
+    packageName: FAMILY.LIBARCHIVE,
+    commands: ["unzip"],
+    target: wasiTarget,
+  },
+  {
     id: "git-wasi-upstream-c",
     packageName: "git-wasi",
     commands: [GIT_PROGRAM_ID],
@@ -84,6 +92,12 @@ export const LINKED_ARTIFACTS: readonly LinkedRoute[] = [
     // `[` leaves through a Wasm exception that bash's largest function throws and catches. `wasm-opt`
     // turns it into a branch at this level, but not at the size level, and WebKit runs it far slower.
     optimizationLevel: ProgramOptimizationLevel.Speed,
+  },
+  {
+    id: "binutils-gnu-c",
+    packageName: FAMILY.BINUTILS,
+    commands: [STRINGS_PROGRAM_ID],
+    target: wasiTarget,
   },
   {
     id: BLENDER_LINKED_ROUTE_ID,
@@ -113,12 +127,21 @@ export const LINKED_ARTIFACTS: readonly LinkedRoute[] = [
     target: wasiTarget,
   },
   { id: "grep-freebsd-c", packageName: "grep", commands: ["grep"], target: wasiTarget },
+  { id: "gzip-gnu-c", packageName: FAMILY.GZIP, commands: [FAMILY.GZIP], target: wasiTarget },
+  { id: "patch-gnu-c", packageName: FAMILY.PATCH, commands: [FAMILY.PATCH], target: wasiTarget },
   { id: "awk-onetrueawk-c", packageName: "awk", commands: ["awk"], target: wasiTarget },
   {
     id: "diffutils-gnu-c",
     packageName: "diffutils",
     commands: ["diff", "cmp"],
     target: wasiTarget,
+  },
+  {
+    id: "diffutils-gnu-fork-c",
+    packageName: "diffutils",
+    commands: DIFFUTILS_FORK_PROGRAM_IDS,
+    target: wasiTarget,
+    forkProfile: FORK_PROFILE.CONTINUATION,
   },
   { id: "python-cpython-c", packageName: "python", commands: ["python"], target: wasiTarget },
   {
@@ -218,7 +241,7 @@ export const LINKED_ARTIFACTS: readonly LinkedRoute[] = [
   },
   { id: "findutils-find-rust", packageName: "findutils", commands: ["find"], target: wasiTarget },
   { id: "findutils-xargs-rust", packageName: "findutils", commands: ["xargs"], target: wasiTarget },
-  { id: "sed-uutils-rust", packageName: "sed", commands: ["sed"], target: wasiTarget },
+  { id: "sed-gnu-c", packageName: FAMILY.SED, commands: [FAMILY.SED], target: wasiTarget },
   { id: "ripgrep-rust", packageName: "ripgrep", commands: ["rg"], target: wasiTarget },
   {
     id: "ripgrep-threads-rust",
@@ -233,7 +256,38 @@ export const LINKED_ARTIFACTS: readonly LinkedRoute[] = [
     commands: [FAMILY.FASTFETCH],
     target: wasiTarget,
   },
+  {
+    id: "file-upstream-c",
+    packageName: FAMILY.FILE,
+    commands: [FAMILY.FILE],
+    target: wasiTarget,
+    forkProfile: FORK_PROFILE.CONTINUATION,
+  },
   { id: "jq-upstream-c", packageName: "jq", commands: ["jq"], target: wasiTarget },
+  {
+    id: "less-upstream-c",
+    packageName: FAMILY.LESS,
+    commands: [FAMILY.LESS, "lessecho"],
+    target: wasiTarget,
+  },
+  {
+    id: "sqlite3-upstream-c",
+    packageName: FAMILY.SQLITE3,
+    commands: [FAMILY.SQLITE3],
+    target: wasiTarget,
+  },
+  {
+    id: "tree-upstream-c",
+    packageName: FAMILY.TREE,
+    commands: [FAMILY.TREE],
+    target: wasiTarget,
+  },
+  {
+    id: "util-linux-upstream-c",
+    packageName: FAMILY.UTIL_LINUX,
+    commands: ["column", "rev"],
+    target: wasiTarget,
+  },
 ]
 
 function resolveCanonicalCommand(route: LinkedRoute, rawOrCanonical: string): string {

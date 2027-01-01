@@ -1,5 +1,6 @@
 import { PRUNED_STDLIB_SUBTREES } from "../src/stdlib-tar.ts"
 import { asyncioCase } from "./asyncio-case.ts"
+import { sqlitePatternsCase } from "./sqlite-case.ts"
 
 export const cases = [
   {
@@ -154,6 +155,13 @@ export const publicUsageCases: readonly PublicUsageCase[] = [
     script: "async-servers.py",
     status: 0,
     stdout: asyncioCase.stdout,
+  },
+  {
+    name: sqlitePatternsCase.name,
+    kind: "script",
+    script: "sqlite-patterns.py",
+    status: 0,
+    stdout: sqlitePatternsCase.stdout,
   },
   {
     name: "piped script source runs through EOF without a final newline",
@@ -342,6 +350,7 @@ print("removed:", os.path.exists(folder), os.path.exists(root))
 export const publicUsageSources: Record<string, string> = {
   "libc-calls.py": LIBC_CALLS_SCRIPT,
   "async-servers.py": asyncioCase.script,
+  "sqlite-patterns.py": sqlitePatternsCase.script,
   "stdin-utf8.py":
     "import json, sys\ntext = sys.stdin.read()\nprint(json.dumps({'text': text, 'bytes': len(text.encode()), 'eof': sys.stdin.read() == ''}, ensure_ascii=False))\n",
   "資料 dir/script with spaces.py":

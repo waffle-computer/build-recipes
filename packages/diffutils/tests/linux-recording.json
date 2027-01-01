@@ -1,0 +1,665 @@
+{
+  "source": "7c8b7f9fc8609141fdea9cece85249d308624391ff61dedaf528fcb337727dfd",
+  "cases": [
+    {
+      "name": "context and unified dates in zones east and west of UTC",
+      "definition": "302368fef982329469fc5d5d2f231587c1484d470b5659005f4934450572cc6d",
+      "run": [
+        {
+          "argv": ["diff", "-u", "a", "b"],
+          "status": 1,
+          "stdout": "--- a\t2026-01-02 03:04:05.000000000 +0000\n+++ b\t2026-01-02 03:04:05.000000000 +0000\n@@ -1 +1 @@\n-old\n+new\n",
+          "stderr": ""
+        },
+        {
+          "argv": ["diff", "-c", "a", "b"],
+          "status": 1,
+          "stdout": "*** a\tFri Jan  2 03:04:05 2026\n--- b\tFri Jan  2 03:04:05 2026\n***************\n*** 1 ****\n! old\n--- 1 ----\n! new\n",
+          "stderr": ""
+        },
+        {
+          "argv": ["diff", "-u", "a", "b"],
+          "status": 1,
+          "stdout": "--- a\t2026-01-01 22:04:05.000000000 -0500\n+++ b\t2026-01-01 22:04:05.000000000 -0500\n@@ -1 +1 @@\n-old\n+new\n",
+          "stderr": ""
+        },
+        {
+          "argv": ["diff", "-c", "a", "b"],
+          "status": 1,
+          "stdout": "*** a\tThu Jan  1 22:04:05 2026\n--- b\tThu Jan  1 22:04:05 2026\n***************\n*** 1 ****\n! old\n--- 1 ----\n! new\n",
+          "stderr": ""
+        },
+        {
+          "argv": ["diff", "-u", "a", "b"],
+          "status": 1,
+          "stdout": "--- a\t2026-01-02 08:34:05.000000000 +0530\n+++ b\t2026-01-02 08:34:05.000000000 +0530\n@@ -1 +1 @@\n-old\n+new\n",
+          "stderr": ""
+        },
+        {
+          "argv": ["diff", "-c", "a", "b"],
+          "status": 1,
+          "stdout": "*** a\tFri Jan  2 08:34:05 2026\n--- b\tFri Jan  2 08:34:05 2026\n***************\n*** 1 ****\n! old\n--- 1 ----\n! new\n",
+          "stderr": ""
+        }
+      ],
+      "files": [
+        ["a", "file 644 time 1767323045000000000 \"old\\n\""],
+        ["b", "file 644 time 1767323045000000000 \"new\\n\""]
+      ]
+    },
+    {
+      "name": "automatic color on a pipe and forced color",
+      "definition": "8da29ecd67109c891a50fbfc461951abb2c8eb3dfa69b199eb31992b784ff766",
+      "run": [
+        {
+          "argv": ["diff", "--color=always", "a", "b"],
+          "status": 1,
+          "stdout": "\u001b[36m1c1\u001b[0m\n\u001b[31m< old\u001b[0m\n---\n\u001b[32m> new\u001b[0m\n",
+          "stderr": ""
+        },
+        {
+          "argv": ["diff", "--color=auto", "a", "b"],
+          "status": 1,
+          "stdout": "1c1\n< old\n---\n> new\n",
+          "stderr": ""
+        }
+      ],
+      "files": [
+        ["a", "file 644 time 1767323045000000000 \"old\\n\""],
+        ["b", "file 644 time 1767323045000000000 \"new\\n\""]
+      ]
+    },
+    {
+      "name": "sort directory entries including an invalid byte",
+      "definition": "64972c0246fd6af989403f17ae3229a2f08619bbd8ed8eceeedde57936e78106",
+      "run": [
+        {
+          "argv": ["diff", "-r", "left", "right"],
+          "status": 1,
+          "stdout": "Only in left: A\nOnly in left: Z\nOnly in left: a\nOnly in left: ''$'\\303\\205'\nOnly in left: ''$'\\303\\244'\nOnly in left: ''$'\\303\\251'\nOnly in left: ''$'\\316\\251'\nOnly in left: ''$'\\377'\n",
+          "stderr": ""
+        },
+        {
+          "argv": ["diff", "-r", "left", "right"],
+          "status": 1,
+          "stdout": "Only in left: A\nOnly in left: Z\nOnly in left: a\nOnly in left: Ã\nOnly in left: Ã¤\nOnly in left: Ã©\nOnly in left: Î©\nOnly in left: ''$'\\377'\n",
+          "stderr": ""
+        }
+      ],
+      "files": [
+        ["left", "directory 755 time 1767323045000000000"],
+        ["left/A", "file 644 time 1767323045000000000 \"x\\n\""],
+        ["left/Z", "file 644 time 1767323045000000000 \"x\\n\""],
+        ["left/a", "file 644 time 1767323045000000000 \"x\\n\""],
+        ["left/z", "file 644 time 1767323045000000000 \"x\\n\""],
+        ["left/Ã", "file 644 time 1767323045000000000 \"x\\n\""],
+        ["left/Ã¤", "file 644 time 1767323045000000000 \"x\\n\""],
+        ["left/Ã©", "file 644 time 1767323045000000000 \"x\\n\""],
+        ["left/Î©", "file 644 time 1767323045000000000 \"x\\n\""],
+        ["left/ÿ", "file 644 time 1767323045000000000 \"y\\n\""],
+        ["right", "directory 755 time 1767323045000000000"],
+        ["right/z", "file 644 time 1767323045000000000 \"x\\n\""]
+      ]
+    },
+    {
+      "name": "case insensitive recursive comparison",
+      "definition": "7bc5f4aaa95cc15ef41bd42f07e50057bd3a427a5122e955c4878e9b5e5b483b",
+      "run": [
+        {
+          "argv": ["diff", "-r", "--ignore-file-name-case", "left", "right"],
+          "status": 1,
+          "stdout": "diff -r --ignore-file-name-case left/A/Z right/a/z\n1c1\n< old\n---\n> new\n",
+          "stderr": ""
+        }
+      ],
+      "files": [
+        ["left", "directory 755 time 1767323045000000000"],
+        ["left/A", "directory 755 time 1767323045000000000"],
+        ["left/A/Z", "file 644 time 1767323045000000000 \"old\\n\""],
+        ["left/F", "file 644 time 1767323045000000000 \"same\""],
+        ["right", "directory 755 time 1767323045000000000"],
+        ["right/a", "directory 755 time 1767323045000000000"],
+        ["right/a/z", "file 644 time 1767323045000000000 \"new\\n\""],
+        ["right/f", "file 644 time 1767323045000000000 \"same\""]
+      ]
+    },
+    {
+      "name": "one file against many",
+      "definition": "228ddfef0e9ccc6a04cf7547902e0fbbdc2e3f9ebcba4ccef5d00b25fece4ade",
+      "run": [
+        {
+          "argv": [
+            "diff",
+            "--from-file=a",
+            "file 0",
+            "file 1",
+            "file 2",
+            "file 3",
+            "file 4",
+            "file 5",
+            "file 6",
+            "file 7",
+            "file 8",
+            "file 9",
+            "file 10",
+            "file 11",
+            "file 12",
+            "file 13",
+            "file 14",
+            "file 15",
+            "file 16",
+            "file 17",
+            "file 18",
+            "file 19",
+            "file 20",
+            "file 21",
+            "file 22",
+            "file 23",
+            "file 24",
+            "file 25",
+            "file 26",
+            "file 27",
+            "file 28",
+            "file 29",
+            "file 30",
+            "file 31",
+            "file 32",
+            "file 33",
+            "file 34",
+            "file 35",
+            "file 36",
+            "file 37",
+            "file 38",
+            "file 39",
+            "file 40",
+            "file 41",
+            "file 42",
+            "file 43",
+            "file 44",
+            "file 45",
+            "file 46",
+            "file 47"
+          ],
+          "status": 1,
+          "stdout": "1c1\n< old\n---\n> new\n1c1\n< old\n---\n> new\n1c1\n< old\n---\n> new\n1c1\n< old\n---\n> new\n1c1\n< old\n---\n> new\n1c1\n< old\n---\n> new\n1c1\n< old\n---\n> new\n1c1\n< old\n---\n> new\n1c1\n< old\n---\n> new\n1c1\n< old\n---\n> new\n1c1\n< old\n---\n> new\n1c1\n< old\n---\n> new\n1c1\n< old\n---\n> new\n1c1\n< old\n---\n> new\n1c1\n< old\n---\n> new\n1c1\n< old\n---\n> new\n1c1\n< old\n---\n> new\n1c1\n< old\n---\n> new\n1c1\n< old\n---\n> new\n1c1\n< old\n---\n> new\n1c1\n< old\n---\n> new\n1c1\n< old\n---\n> new\n1c1\n< old\n---\n> new\n1c1\n< old\n---\n> new\n",
+          "stderr": ""
+        }
+      ],
+      "files": [
+        ["a", "file 644 time 1767323045000000000 \"old\\n\""],
+        ["b", "file 644 time 1767323045000000000 \"new\\n\""],
+        ["file 0", "file 644 time 1767323045000000000 \"new\\n\""],
+        ["file 1", "file 644 time 1767323045000000000 \"old\\n\""],
+        ["file 10", "file 644 time 1767323045000000000 \"new\\n\""],
+        ["file 11", "file 644 time 1767323045000000000 \"old\\n\""],
+        ["file 12", "file 644 time 1767323045000000000 \"new\\n\""],
+        ["file 13", "file 644 time 1767323045000000000 \"old\\n\""],
+        ["file 14", "file 644 time 1767323045000000000 \"new\\n\""],
+        ["file 15", "file 644 time 1767323045000000000 \"old\\n\""],
+        ["file 16", "file 644 time 1767323045000000000 \"new\\n\""],
+        ["file 17", "file 644 time 1767323045000000000 \"old\\n\""],
+        ["file 18", "file 644 time 1767323045000000000 \"new\\n\""],
+        ["file 19", "file 644 time 1767323045000000000 \"old\\n\""],
+        ["file 2", "file 644 time 1767323045000000000 \"new\\n\""],
+        ["file 20", "file 644 time 1767323045000000000 \"new\\n\""],
+        ["file 21", "file 644 time 1767323045000000000 \"old\\n\""],
+        ["file 22", "file 644 time 1767323045000000000 \"new\\n\""],
+        ["file 23", "file 644 time 1767323045000000000 \"old\\n\""],
+        ["file 24", "file 644 time 1767323045000000000 \"new\\n\""],
+        ["file 25", "file 644 time 1767323045000000000 \"old\\n\""],
+        ["file 26", "file 644 time 1767323045000000000 \"new\\n\""],
+        ["file 27", "file 644 time 1767323045000000000 \"old\\n\""],
+        ["file 28", "file 644 time 1767323045000000000 \"new\\n\""],
+        ["file 29", "file 644 time 1767323045000000000 \"old\\n\""],
+        ["file 3", "file 644 time 1767323045000000000 \"old\\n\""],
+        ["file 30", "file 644 time 1767323045000000000 \"new\\n\""],
+        ["file 31", "file 644 time 1767323045000000000 \"old\\n\""],
+        ["file 32", "file 644 time 1767323045000000000 \"new\\n\""],
+        ["file 33", "file 644 time 1767323045000000000 \"old\\n\""],
+        ["file 34", "file 644 time 1767323045000000000 \"new\\n\""],
+        ["file 35", "file 644 time 1767323045000000000 \"old\\n\""],
+        ["file 36", "file 644 time 1767323045000000000 \"new\\n\""],
+        ["file 37", "file 644 time 1767323045000000000 \"old\\n\""],
+        ["file 38", "file 644 time 1767323045000000000 \"new\\n\""],
+        ["file 39", "file 644 time 1767323045000000000 \"old\\n\""],
+        ["file 4", "file 644 time 1767323045000000000 \"new\\n\""],
+        ["file 40", "file 644 time 1767323045000000000 \"new\\n\""],
+        ["file 41", "file 644 time 1767323045000000000 \"old\\n\""],
+        ["file 42", "file 644 time 1767323045000000000 \"new\\n\""],
+        ["file 43", "file 644 time 1767323045000000000 \"old\\n\""],
+        ["file 44", "file 644 time 1767323045000000000 \"new\\n\""],
+        ["file 45", "file 644 time 1767323045000000000 \"old\\n\""],
+        ["file 46", "file 644 time 1767323045000000000 \"new\\n\""],
+        ["file 47", "file 644 time 1767323045000000000 \"old\\n\""],
+        ["file 5", "file 644 time 1767323045000000000 \"old\\n\""],
+        ["file 6", "file 644 time 1767323045000000000 \"new\\n\""],
+        ["file 7", "file 644 time 1767323045000000000 \"old\\n\""],
+        ["file 8", "file 644 time 1767323045000000000 \"new\\n\""],
+        ["file 9", "file 644 time 1767323045000000000 \"old\\n\""]
+      ]
+    },
+    {
+      "name": "binary differences, skips, limits and stdin",
+      "definition": "6af9aaf3f3f894e4042835e4c0ad39b28d72cc2d6d863f2ef666e663fd45c0e5",
+      "run": [
+        {
+          "argv": ["cmp", "a", "b"],
+          "status": 1,
+          "stdout": "a b differ: char 3, line 2\n",
+          "stderr": ""
+        },
+        {
+          "argv": ["cmp", "-b", "a", "b"],
+          "status": 1,
+          "stdout": "a b differ: byte 3, line 2 is 377 M-^? 200 M-^@\n",
+          "stderr": ""
+        },
+        {
+          "argv": ["cmp", "-l", "a", "b"],
+          "status": 1,
+          "stdout": "3 377 200\n",
+          "stderr": "cmp: EOF on 'b' after byte 4\n"
+        },
+        {
+          "argv": ["cmp", "-bl", "a", "b"],
+          "status": 1,
+          "stdout": "3 377 M-^? 200 M-^@\n",
+          "stderr": "cmp: EOF on 'b' after byte 4\n"
+        },
+        {
+          "argv": ["cmp", "-s", "a", "b"],
+          "status": 1,
+          "stdout": "",
+          "stderr": ""
+        },
+        {
+          "argv": ["cmp", "--quiet", "a", "a"],
+          "status": 0,
+          "stdout": "",
+          "stderr": ""
+        },
+        {
+          "argv": ["cmp", "-n", "2", "a", "b"],
+          "status": 0,
+          "stdout": "",
+          "stderr": ""
+        },
+        {
+          "argv": ["cmp", "-i", "1:2", "a", "b"],
+          "status": 1,
+          "stdout": "a b differ: char 1, line 1\n",
+          "stderr": ""
+        },
+        {
+          "argv": ["cmp", "a", "b", "3", "3"],
+          "status": 1,
+          "stdout": "",
+          "stderr": "cmp: EOF on 'b' after byte 1, in line 1\n"
+        },
+        {
+          "argv": ["cmp", "-sl", "a", "b"],
+          "status": 2,
+          "stdout": "",
+          "stderr": "cmp: options -l and -s are incompatible\ncmp: Try '/usr/bin/cmp --help' for more information.\n"
+        },
+        {
+          "argv": ["cmp", "a", "missing"],
+          "status": 2,
+          "stdout": "",
+          "stderr": "cmp: missing: No such file or directory\n"
+        },
+        {
+          "argv": ["cmp", "-s", "missing", "b"],
+          "status": 2,
+          "stdout": "",
+          "stderr": ""
+        },
+        {
+          "argv": ["cmp", "a"],
+          "status": 0,
+          "stdout": "",
+          "stderr": ""
+        },
+        {
+          "argv": ["cmp", "-", "b"],
+          "status": 1,
+          "stdout": "- b differ: char 1, line 1\n",
+          "stderr": ""
+        }
+      ],
+      "files": [
+        ["a", "file 644 time 1767323045000000000 \"\\u0000\\nÿ\\u0002\\u0003\""],
+        ["b", "file 644 time 1767323045000000000 \"\\u0000\\n\\u0002\""]
+      ]
+    },
+    {
+      "name": "sdiff runs diff directly with side-by-side options",
+      "definition": "951573c0db5d348e73ac8b212064fa4a2051cc97328e722f4b396894b1f9d5e5",
+      "run": [
+        {
+          "argv": ["sdiff", "-s", "mine", "other"],
+          "status": 1,
+          "stdout": "mine\t\t\t\t\t\t\t      |\tfirst\nlast\t\t\t\t\t\t\t      |\tother\n",
+          "stderr": ""
+        },
+        {
+          "argv": ["sdiff", "-l", "-w", "35", "mine", "other"],
+          "status": 1,
+          "stdout": "mine\t      |\tfirst\ncommon\t      (\nlast\t      |\tother\n",
+          "stderr": ""
+        },
+        {
+          "argv": ["sdiff", "-w", "25", "mine", "mine"],
+          "status": 0,
+          "stdout": "mine\t\tmine\ncommon\t\tcommon\nlast\t\tlast\n",
+          "stderr": ""
+        },
+        {
+          "argv": ["sdiff", "mine", "other"],
+          "status": 2,
+          "stdout": "",
+          "stderr": "sdiff: diff: No such file or directory\n"
+        }
+      ],
+      "files": [
+        ["mine", "file 644 time 1767323045000000000 \"mine\\ncommon\\nlast\\n\""],
+        ["other", "file 644 time 1767323045000000000 \"first\\ncommon\\nother\\n\""]
+      ]
+    },
+    {
+      "name": "three-way comparisons, clean merge and ed scripts",
+      "definition": "99cb6b7deaf3b409b91b19b51e78d45614998df374127d4ae4f9a15204dc7d6f",
+      "run": [
+        {
+          "argv": ["diff3", "mine", "base", "other"],
+          "status": 0,
+          "stdout": "====1\n1:1c\n  mine\n2:1c\n3:1c\n  first\n====3\n1:3c\n2:3c\n  last\n3:3c\n  other\n",
+          "stderr": ""
+        },
+        {
+          "argv": ["diff3", "mine", "mine", "mine"],
+          "status": 0,
+          "stdout": "",
+          "stderr": ""
+        },
+        {
+          "argv": ["diff3", "-m", "mine", "base", "other"],
+          "status": 0,
+          "stdout": "mine\ncommon\nother\n",
+          "stderr": ""
+        },
+        {
+          "argv": ["diff3", "-e", "mine", "base", "other"],
+          "status": 0,
+          "stdout": "3c\nother\n.\n",
+          "stderr": ""
+        },
+        {
+          "argv": ["diff3", "-A", "mine", "base", "other"],
+          "status": 0,
+          "stdout": "3c\nother\n.\n",
+          "stderr": ""
+        },
+        {
+          "argv": ["diff3", "-E", "mine", "base", "other"],
+          "status": 0,
+          "stdout": "3c\nother\n.\n",
+          "stderr": ""
+        },
+        {
+          "argv": ["diff3", "-3", "mine", "base", "other"],
+          "status": 0,
+          "stdout": "3c\nother\n.\n",
+          "stderr": ""
+        },
+        {
+          "argv": ["diff3", "-x", "mine", "base", "other"],
+          "status": 0,
+          "stdout": "",
+          "stderr": ""
+        },
+        {
+          "argv": ["diff3", "-X", "mine", "base", "other"],
+          "status": 0,
+          "stdout": "",
+          "stderr": ""
+        }
+      ],
+      "files": [
+        ["base", "file 644 time 1767323045000000000 \"first\\ncommon\\nlast\\n\""],
+        ["mine", "file 644 time 1767323045000000000 \"mine\\ncommon\\nlast\\n\""],
+        ["other", "file 644 time 1767323045000000000 \"first\\ncommon\\nother\\n\""]
+      ]
+    },
+    {
+      "name": "conflict markers, labels, ed scripts and conflicting exit status",
+      "definition": "a518a02628b4f1abe81f772207dc9ef4a00811621b95d50840679764f9ea0dc5",
+      "run": [
+        {
+          "argv": ["diff3", "-m", "mine", "base", "conflict"],
+          "status": 1,
+          "stdout": "<<<<<<< mine\nmine\n||||||| base\nfirst\n=======\ntheir first\n>>>>>>> conflict\ncommon\nother\n",
+          "stderr": ""
+        },
+        {
+          "argv": ["diff3", "-e", "mine", "base", "conflict"],
+          "status": 0,
+          "stdout": "3c\nother\n.\n1c\ntheir first\n.\n",
+          "stderr": ""
+        },
+        {
+          "argv": ["diff3", "-A", "mine", "base", "conflict"],
+          "status": 1,
+          "stdout": "3c\nother\n.\n1a\n||||||| base\nfirst\n=======\ntheir first\n>>>>>>> conflict\n.\n0a\n<<<<<<< mine\n.\n",
+          "stderr": ""
+        },
+        {
+          "argv": ["diff3", "-E", "mine", "base", "conflict"],
+          "status": 1,
+          "stdout": "3c\nother\n.\n1a\n=======\ntheir first\n>>>>>>> conflict\n.\n0a\n<<<<<<< mine\n.\n",
+          "stderr": ""
+        },
+        {
+          "argv": ["diff3", "-3", "mine", "base", "conflict"],
+          "status": 0,
+          "stdout": "3c\nother\n.\n",
+          "stderr": ""
+        },
+        {
+          "argv": ["diff3", "-x", "mine", "base", "conflict"],
+          "status": 0,
+          "stdout": "1c\ntheir first\n.\n",
+          "stderr": ""
+        },
+        {
+          "argv": ["diff3", "-X", "mine", "base", "conflict"],
+          "status": 0,
+          "stdout": "1c\ntheir first\n.\n",
+          "stderr": ""
+        },
+        {
+          "argv": [
+            "diff3",
+            "-m",
+            "-L",
+            "ours",
+            "-L",
+            "base",
+            "-L",
+            "theirs",
+            "mine",
+            "base",
+            "conflict"
+          ],
+          "status": 1,
+          "stdout": "<<<<<<< ours\nmine\n||||||| base\nfirst\n=======\ntheir first\n>>>>>>> theirs\ncommon\nother\n",
+          "stderr": ""
+        }
+      ],
+      "files": [
+        ["base", "file 644 time 1767323045000000000 \"first\\ncommon\\nlast\\n\""],
+        ["conflict", "file 644 time 1767323045000000000 \"their first\\ncommon\\nother\\n\""],
+        ["mine", "file 644 time 1767323045000000000 \"mine\\ncommon\\nlast\\n\""]
+      ]
+    },
+    {
+      "name": "stdin as each of the three files and a quoted path",
+      "definition": "d21776c4dee4f187bf8644b1337613ed0bf9b3f160608485e586d29217fe427a",
+      "run": [
+        {
+          "argv": ["diff3", "-m", "mine", "-", "other's file"],
+          "status": 0,
+          "stdout": "mine\ncommon\nother\n",
+          "stderr": ""
+        },
+        {
+          "argv": ["diff3", "-m", "mine", "base", "-"],
+          "status": 0,
+          "stdout": "mine\ncommon\nother\n",
+          "stderr": ""
+        },
+        {
+          "argv": ["diff3", "-", "base", "other's file"],
+          "status": 0,
+          "stdout": "====1\n1:1c\n  mine\n2:1c\n3:1c\n  first\n====3\n1:3c\n2:3c\n  last\n3:3c\n  other\n",
+          "stderr": ""
+        }
+      ],
+      "files": [
+        ["base", "file 644 time 1767323045000000000 \"first\\ncommon\\nlast\\n\""],
+        ["mine", "file 644 time 1767323045000000000 \"mine\\ncommon\\nlast\\n\""],
+        ["other's file", "file 644 time 1767323045000000000 \"first\\ncommon\\nother\\n\""]
+      ]
+    },
+    {
+      "name": "no diff on the search path",
+      "definition": "6d0cd88fc997273d08d2fe1990bfcc4452f128aab77b04f5d97fd561192e1730",
+      "run": [
+        {
+          "argv": ["diff3", "mine", "base", "other"],
+          "status": 2,
+          "stdout": "",
+          "stderr": "diff3: subsidiary program 'diff' not found\n"
+        },
+        {
+          "argv": ["sdiff", "-o", "out", "mine", "other"],
+          "status": 2,
+          "stdout": "",
+          "stderr": "sdiff: subsidiary program 'diff' not found\n"
+        }
+      ],
+      "files": [
+        ["base", "file 644 time 1767323045000000000 \"first\\ncommon\\nlast\\n\""],
+        ["mine", "file 644 time 1767323045000000000 \"mine\\ncommon\\nlast\\n\""],
+        ["other", "file 644 time 1767323045000000000 \"first\\ncommon\\nother\\n\""],
+        ["out", "file 644 \"\""]
+      ]
+    },
+    {
+      "name": "paginate one file and a directory with pr exiting 0",
+      "definition": "dc4a5cdfee456e93d855985505d367d01e1df1f31e17b1ea0b29ce7d56f1ab4d",
+      "run": [
+        {
+          "argv": ["diff", "-l", "a", "b"],
+          "status": 1,
+          "stdout": "-h diff -l a b\n1c1\n< old\n---\n> new\n",
+          "stderr": ""
+        },
+        {
+          "argv": ["diff", "-l", "-r", "left", "right"],
+          "status": 1,
+          "stdout": "-h diff -l -r left/a right/a\n1c1\n< old\n---\n> new\n-h diff -l -r \"left/second file\" \"right/second file\"\n1c1\n< 1\n---\n> 2\n",
+          "stderr": ""
+        }
+      ],
+      "files": [
+        ["a", "file 644 time 1767323045000000000 \"old\\n\""],
+        ["b", "file 644 time 1767323045000000000 \"new\\n\""],
+        ["left", "directory 755 time 1767323045000000000"],
+        ["left/a", "file 644 time 1767323045000000000 \"old\\n\""],
+        ["left/second file", "file 644 time 1767323045000000000 \"1\\n\""],
+        [
+          "pr",
+          "file 755 time 1767323045000000000 \"#!/bin/sh\\nprintf '%s %s\\\\n' \\\"$1\\\" \\\"$2\\\"\\nwhile IFS= read -r line; do printf '%s\\\\n' \\\"$line\\\"; done\\nexit 0\\n\""
+        ],
+        ["right", "directory 755 time 1767323045000000000"],
+        ["right/a", "file 644 time 1767323045000000000 \"new\\n\""],
+        ["right/second file", "file 644 time 1767323045000000000 \"2\\n\""]
+      ]
+    },
+    {
+      "name": "paginate one file and a directory with pr exiting 3",
+      "definition": "d13e53dd3f8adef4ba501d17b113c4e19d43bc8acf3c696e349d614bbf82b563",
+      "run": [
+        {
+          "argv": ["diff", "-l", "a", "b"],
+          "status": 2,
+          "stdout": "-h diff -l a b\n1c1\n< old\n---\n> new\n",
+          "stderr": "diff: subsidiary program 'pr' failed (exit status 3)\n"
+        },
+        {
+          "argv": ["diff", "-l", "-r", "left", "right"],
+          "status": 2,
+          "stdout": "-h diff -l -r left/a right/a\n1c1\n< old\n---\n> new\n",
+          "stderr": "diff: subsidiary program 'pr' failed (exit status 3)\n"
+        }
+      ],
+      "files": [
+        ["a", "file 644 time 1767323045000000000 \"old\\n\""],
+        ["b", "file 644 time 1767323045000000000 \"new\\n\""],
+        ["left", "directory 755 time 1767323045000000000"],
+        ["left/a", "file 644 time 1767323045000000000 \"old\\n\""],
+        ["left/second file", "file 644 time 1767323045000000000 \"1\\n\""],
+        [
+          "pr",
+          "file 755 time 1767323045000000000 \"#!/bin/sh\\nprintf '%s %s\\\\n' \\\"$1\\\" \\\"$2\\\"\\nwhile IFS= read -r line; do printf '%s\\\\n' \\\"$line\\\"; done\\nexit 3\\n\""
+        ],
+        ["right", "directory 755 time 1767323045000000000"],
+        ["right/a", "file 644 time 1767323045000000000 \"new\\n\""],
+        ["right/second file", "file 644 time 1767323045000000000 \"2\\n\""]
+      ]
+    },
+    {
+      "name": "a file name that is not valid UTF-8",
+      "definition": "bfa0e897524cb2c244841a36e20fa5bc97ba168ab8c601ab52cf089a1b619328",
+      "run": [
+        {
+          "argv": ["sh", "-c", "diff3 -m mine* base conflict"],
+          "status": 1,
+          "stdout": "<<<<<<< mineÿ\nmine\n||||||| base\nfirst\n=======\ntheir first\n>>>>>>> conflict\ncommon\nother\n",
+          "stderr": ""
+        },
+        {
+          "argv": ["sh", "-c", "diff3 -A mine* base conflict"],
+          "status": 1,
+          "stdout": "3c\nother\n.\n1a\n||||||| base\nfirst\n=======\ntheir first\n>>>>>>> conflict\n.\n0a\n<<<<<<< mineÿ\n.\n",
+          "stderr": ""
+        },
+        {
+          "argv": ["sh", "-c", "sdiff -w 35 mine* conflict"],
+          "status": 1,
+          "stdout": "mine\t      |\ttheir first\ncommon\t\tcommon\nlast\t      |\tother\n",
+          "stderr": ""
+        },
+        {
+          "argv": ["sh", "-c", "printf 'r\\nl\\n' | sdiff -w 35 -o out mine* conflict"],
+          "status": 1,
+          "stdout": "mine\t      |\ttheir first\n%common\t\tcommon\nlast\t      |\tother\n%",
+          "stderr": ""
+        },
+        {
+          "argv": ["sh", "-c", "diff3 mine* absent* base"],
+          "status": 2,
+          "stdout": "",
+          "stderr": "diff: 'absent*': No such file or directory\ndiff3: subsidiary program 'diff' failed (exit status 2)\n"
+        }
+      ],
+      "files": [
+        ["base", "file 644 time 1767323045000000000 \"first\\ncommon\\nlast\\n\""],
+        ["conflict", "file 644 time 1767323045000000000 \"their first\\ncommon\\nother\\n\""],
+        ["mineÿ", "file 644 time 1767323045000000000 \"mine\\ncommon\\nlast\\n\""],
+        ["out", "file 644 \"their first\\ncommon\\nlast\\n\""]
+      ]
+    }
+  ]
+}

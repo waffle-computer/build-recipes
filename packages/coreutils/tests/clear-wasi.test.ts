@@ -16,6 +16,8 @@ import { fileURLToPath } from "node:url"
 import { brotliDecompressSync, gunzipSync } from "node:zlib"
 import { test } from "bun:test"
 import { createRuntime } from "@waffle-os/runtime"
+import { FAMILY } from "../../../tools/release-schema.ts"
+import { compiledSourceNotices, familyUpstream } from "../../../tools/notices/compiled-sources.ts"
 import { closed } from "../../../tools/acceptance/launch.ts"
 import { launcherPackage } from "../../../tools/acceptance/launcher.ts"
 import {
@@ -137,6 +139,7 @@ async function preparePackedConsumer(_scratch: string): Promise<PackedConsumer> 
   const notices = readFileSync(noticesPath, "utf8")
   assert.match(notices, /## ncurses 6\.6 \/ COPYING/)
   assert.ok(notices.includes("Thomas E. Dickey"), "Notices missing ncurses copyright")
+  assert.ok(notices.includes(compiledSourceNotices(familyUpstream(FAMILY.COREUTILS))))
 
   return { directory: packageRoot, coreutils: loadCoreutilsPrograms({ only: ["clear"] }), wasmPath }
 }

@@ -168,6 +168,15 @@ describe("ci-plan matrix selection", () => {
     }
   })
 
+  test("a terminfo change rebuilds both clear and less", () => {
+    const plan = planCiMatrix({
+      ...FULL_OPTIONS,
+      eventName: CI_EVENTS.pullRequest,
+      changedFiles: ["packages/coreutils/provenance/clear.source.json"],
+    })
+    expect(plan.families.family).toEqual([FAMILY.COREUTILS, FAMILY.LESS])
+  })
+
   test("selects a single family on PR without triggering guests or pair_qualify", () => {
     const plan = planCiMatrix({
       ...FULL_OPTIONS,
@@ -201,7 +210,13 @@ describe("ci-plan matrix selection", () => {
       STATIC_LIBRARY_GROUP.COLOR,
     ])
     expect(zlib.has_static_libs).toBe(true)
-    expect(zlib.families.family).toEqual([FAMILY.GIT_WASI, FAMILY.PYTHON, FAMILY.TAR])
+    expect(zlib.families.family).toEqual([
+      FAMILY.FILE,
+      FAMILY.GIT_WASI,
+      FAMILY.LIBARCHIVE,
+      FAMILY.PYTHON,
+      FAMILY.TAR,
+    ])
     expect(zlib.browser.engine).toEqual([...BROWSER_ENGINES])
     expect(zlib.has_webgpu_sdk).toBe(false)
     expect(zlib.has_rust_guests).toBe(false)
@@ -218,8 +233,17 @@ describe("ci-plan matrix selection", () => {
       STATIC_LIBRARY_GROUP.IMAGE,
       STATIC_LIBRARY_GROUP.COLOR,
     ])
-    expect(zstd.families.family).toEqual([])
-    expect(zstd.has_browser).toBe(false)
+    expect(zstd.families.family).toEqual([FAMILY.LIBARCHIVE])
+    expect(zstd.has_browser).toBe(true)
+
+    const lzma = planCiMatrix({
+      ...FULL_OPTIONS,
+      eventName: CI_EVENTS.pullRequest,
+      changedFiles: ["packages/static-libs/libraries/liblzma/recipe.ts"],
+    })
+    expect(lzma.static_libs.group).toEqual([STATIC_LIBRARY_GROUP.COMPRESSION])
+    expect(lzma.families.family).toEqual([FAMILY.LIBARCHIVE])
+    expect(lzma.has_browser).toBe(true)
 
     const openexr = planCiMatrix({
       ...FULL_OPTIONS,
@@ -271,7 +295,13 @@ describe("ci-plan matrix selection", () => {
       expect(plan.static_libs.group).toEqual(
         Object.keys(STATIC_LIBRARY_GROUPS) as StaticLibraryGroup[],
       )
-      expect(plan.families.family).toEqual([FAMILY.GIT_WASI, FAMILY.PYTHON, FAMILY.TAR])
+      expect(plan.families.family).toEqual([
+        FAMILY.FILE,
+        FAMILY.GIT_WASI,
+        FAMILY.LIBARCHIVE,
+        FAMILY.PYTHON,
+        FAMILY.TAR,
+      ])
     }
   })
 
@@ -489,7 +519,9 @@ describe("ci-plan matrix selection", () => {
       changedFiles: null,
     })
     const formatted = formatGithubOutputs(plan)
-    expect(formatted).toContain('families={"family":["awk","bash","btop","coreutils","dash"')
+    expect(formatted).toContain(
+      'families={"family":["awk","bash","binutils","btop","coreutils","dash"',
+    )
     expect(formatted).toContain("has_families=true\n")
     expect(formatted).toContain("has_pair_qualify=true\n")
     expect(formatted).toContain(

@@ -16,11 +16,10 @@ import {
   wasmFile,
 } from "./program-notices.ts"
 import {
-  LICENSE_CATEGORY,
   LICENSE_POLICY,
   assertCategoryPermitted,
   assertGpl2OnlyCompatible,
-  combineEffectiveSpdx,
+  combineComponentLicenses,
   evaluateSpdxExpression,
   normalizeUpstreamLicenseLabel,
   type LicenseCategory,
@@ -602,6 +601,7 @@ export function collectFamilySpdxClosure(options: CollectSpdxClosureOptions): Pa
       normalized,
       policy,
       `${options.family} upstream ${upstream.name}`,
+      upstream.name,
     )
     assertCategoryPermitted(
       evaluation.category,
@@ -653,10 +653,11 @@ export function collectFamilySpdxClosure(options: CollectSpdxClosureOptions): Pa
   assertUniqueSpdxComponents(components, `Family ${options.family}`)
   assertGpl2OnlyCompatible(components, `Family ${options.family}`)
 
-  const allBranches = Array.from(
-    new Set(components.flatMap((component) => component.selectedBranches)),
-  )
-  allBranches.sort()
+  const {
+    selectedBranches: allBranches,
+    effectiveSpdx,
+    category,
+  } = combineComponentLicenses(components)
   const declaredBranchSet = new Set(allBranches)
   for (const marker of options.embeddedLicenseMarkers ?? []) {
     const evaluation = evaluateSpdxExpression(
@@ -671,12 +672,6 @@ export function collectFamilySpdxClosure(options: CollectSpdxClosureOptions): Pa
       `${options.family}: ${marker.path} embeds code marked ${marker.expression}, and no closure component declares ${missing.join(", ")}`,
     )
   }
-  const effectiveSpdx = combineEffectiveSpdx(allBranches)
-  const category: LicenseCategory = components.some(
-    (component) => component.category === LICENSE_CATEGORY.COPYLEFT,
-  )
-    ? LICENSE_CATEGORY.COPYLEFT
-    : LICENSE_CATEGORY.PERMISSIVE
   assertCategoryPermitted(category, policy, `Family ${options.family} closure`)
 
   const orderedArtifacts = options.artifacts

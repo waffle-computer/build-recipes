@@ -90,6 +90,18 @@ describe("Blender source pin", () => {
     }
   })
 
+  test("credits Berkeley for the LZW code in LibTIFF", () => {
+    const tiff = readStaticLibraryLock(repoRoot)[STATIC_LIBRARY.LIBTIFF]
+    const block = blenderLibraryNotices([]).find((text) => text.includes(tiff.archiveSha256))
+    assert.ok(block)
+    assert.match(
+      block,
+      /This product includes software developed by the University of California, Berkeley\./,
+    )
+    assert.ok(block.includes("libtiff/tif_lzw.c"))
+    assert.ok(block.includes("BSD-4.3TAHOE"))
+  })
+
   test("declares the license closure of everything it links or ships", () => {
     const closure = blenderLicenseClosure()
     const lock = readBlenderLock()

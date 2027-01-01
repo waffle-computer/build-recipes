@@ -12,18 +12,18 @@ import {
   chmodSync,
 } from "node:fs"
 import { resolve } from "node:path"
+import { DIFFUTILS_PROGRAM_IDS } from "../../../tools/release-schema.ts"
 import { readOrDownloadPinnedArchive } from "../../../tools/offline/archive-download.ts"
-import { sourceLock, upstreamArchive, workspaceRoot } from "./build-config.ts"
+import { configureOptions, sourceLock, upstreamArchive, workspaceRoot } from "./build-config.ts"
 
-const recipeIdentity = "gnu-diffutils-native-oracle-v1"
+const recipeIdentity = "gnu-diffutils-native-oracle-v4"
 const nativeOracleRoot = resolve(
   process.env.NATIVE_ORACLE_ROOT ?? resolve(workspaceRoot, ".build/diffutils-native-oracle"),
 )
 const nativeOracleScratchRoot = resolve(
   process.env.NATIVE_ORACLE_SCRATCH_ROOT ?? resolve(nativeOracleRoot, ".."),
 )
-const nativeDiff = resolve(nativeOracleRoot, "diff")
-const nativeCmp = resolve(nativeOracleRoot, "cmp")
+const nativePath = (program: string) => resolve(nativeOracleRoot, program)
 const metadataPath = resolve(nativeOracleRoot, "metadata.json")
 
 interface CompilerIdentity {
@@ -45,38 +45,7 @@ interface NativeOracleMetadata {
     readonly version: string
   }
   readonly compiler: CompilerIdentity
-  readonly binaries: {
-    readonly diff: BinaryMetadata
-    readonly cmp: BinaryMetadata
-  }
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return value !== null && typeof value === "object" && !Array.isArray(value)
-}
-
-function isBinaryMetadata(value: unknown): value is BinaryMetadata {
-  if (!isRecord(value)) return false
-  return typeof value.version === "string" && typeof value.sha256 === "string"
-}
-
-function isNativeOracleMetadata(value: unknown): value is NativeOracleMetadata {
-  if (!isRecord(value)) return false
-  const source = value.source
-  const compiler = value.compiler
-  const binaries = value.binaries
-  if (!isRecord(source) || !isRecord(compiler) || !isRecord(binaries)) return false
-  return (
-    value.schemaVersion === 1 &&
-    value.recipe === recipeIdentity &&
-    typeof source.archive === "string" &&
-    typeof source.archiveSha256 === "string" &&
-    typeof source.version === "string" &&
-    typeof compiler.target === "string" &&
-    typeof compiler.version === "string" &&
-    isBinaryMetadata(binaries.diff) &&
-    isBinaryMetadata(binaries.cmp)
-  )
+  readonly binaries: Readonly<Record<string, BinaryMetadata>>
 }
 
 function firstLine(output: string): string {
@@ -132,26 +101,16 @@ function expectedMetadata(compiler: CompilerIdentity): NativeOracleMetadata {
       version: sourceLock.upstream.version,
     },
     compiler,
-    binaries: {
-      diff: binaryMetadata(nativeDiff, "diff"),
-      cmp: binaryMetadata(nativeCmp, "cmp"),
-    },
+    binaries: Object.fromEntries(
+      DIFFUTILS_PROGRAM_IDS.map((name) => [name, binaryMetadata(nativePath(name), name)]),
+    ),
   }
 }
 
 function verifyCachedOracle(compiler: CompilerIdentity): void {
   assert.ok(existsSync(metadataPath), `Missing native oracle metadata: ${metadataPath}`)
   const parsed: unknown = JSON.parse(readFileSync(metadataPath, "utf8"))
-  assert.ok(isNativeOracleMetadata(parsed), "Invalid native oracle metadata")
-  assert.deepEqual(parsed.source, {
-    archive: sourceLock.upstream.archive,
-    archiveSha256: sourceLock.upstream.archiveSha256,
-    version: sourceLock.upstream.version,
-  })
-  assert.equal(parsed.compiler.target, compiler.target)
-  assert.equal(parsed.compiler.version, compiler.version)
-  assert.deepEqual(parsed.binaries.diff, binaryMetadata(nativeDiff, "diff"))
-  assert.deepEqual(parsed.binaries.cmp, binaryMetadata(nativeCmp, "cmp"))
+  assert.deepEqual(parsed, expectedMetadata(compiler), "Native oracle metadata")
   const expectedHash = process.env.NATIVE_ORACLE_COMPILER_IDENTITY
   if (expectedHash !== undefined)
     assert.equal(compilerIdentityHash(compiler), expectedHash, "Native oracle compiler identity")
@@ -167,17 +126,23 @@ async function buildNativeOracle(compiler: CompilerIdentity): Promise<void> {
   try {
     writeFileSync(archive, await readOrDownloadPinnedArchive(upstreamArchive))
     run("tar", ["-xJf", archive, "--strip-components=1", "-C", source], workspaceRoot)
-    run(resolve(source, "configure"), ["--disable-nls", "--disable-rpath"], build)
+    // Gnulib's error prints the program's name as in the guest. glibc's prints its whole path.
+    const options = configureOptions.concat([
+      "ac_cv_func_error=no",
+      "ac_cv_header_error_h=no",
+      "ac_cv_have_decl_error_at_line=no",
+    ])
+    run(resolve(source, "configure"), options, build)
     run("make", ["-C", resolve(build, "lib"), "-j2"], workspaceRoot)
     run(
       "make",
-      ["-C", resolve(build, "src"), "-j2", "paths.h", "version.h", "diff", "cmp"],
+      ["-C", resolve(build, "src"), "-j2", "paths.h", "version.h"].concat(DIFFUTILS_PROGRAM_IDS),
       workspaceRoot,
     )
-    copyFileSync(resolve(build, "src/diff"), nativeDiff)
-    copyFileSync(resolve(build, "src/cmp"), nativeCmp)
-    chmodSync(nativeDiff, 0o755)
-    chmodSync(nativeCmp, 0o755)
+    for (const name of DIFFUTILS_PROGRAM_IDS) {
+      copyFileSync(resolve(build, "src", name), nativePath(name))
+      chmodSync(nativePath(name), 0o755)
+    }
     writeFileSync(metadataPath, `${JSON.stringify(expectedMetadata(compiler), null, 2)}\n`)
   } finally {
     rmSync(archive, { force: true })
@@ -187,7 +152,8 @@ async function buildNativeOracle(compiler: CompilerIdentity): Promise<void> {
 }
 
 const compiler = compilerIdentity()
-const hasCachedArtifacts = [nativeDiff, nativeCmp, metadataPath].some(existsSync)
+const hasCachedArtifacts =
+  existsSync(metadataPath) || DIFFUTILS_PROGRAM_IDS.some((name) => existsSync(nativePath(name)))
 if (hasCachedArtifacts) {
   verifyCachedOracle(compiler)
   console.log(`Verified cached GNU diffutils ${sourceLock.upstream.version} native oracle`)
@@ -197,5 +163,5 @@ if (hasCachedArtifacts) {
   console.log(`Built GNU diffutils ${sourceLock.upstream.version} native oracle`)
 }
 
-console.log(`GNU_DIFF=${nativeDiff}`)
-console.log(`GNU_CMP=${nativeCmp}`)
+for (const name of DIFFUTILS_PROGRAM_IDS)
+  console.log(`GNU_${name.toUpperCase()}=${nativePath(name)}`)

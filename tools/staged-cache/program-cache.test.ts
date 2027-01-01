@@ -1,4 +1,5 @@
 import { describe, expect, setDefaultTimeout, test } from "bun:test"
+import assert from "node:assert/strict"
 import { execFileSync } from "node:child_process"
 import {
   existsSync,
@@ -32,7 +33,7 @@ import {
 } from "./program-key.ts"
 import { stageThreadedFixture, stageThreadedForkFixture } from "../threads/threaded-fork-fixture.ts"
 import { configFilename } from "../payloads/stock-config.ts"
-import { FAMILY, STOCK_CONFIGS } from "../release-schema.ts"
+import { CANONICAL_FAMILIES, FAMILY, STOCK_CONFIGS } from "../release-schema.ts"
 import { configPayloadFixture } from "../payloads/config-fixture.ts"
 import { namedWasiFixture } from "../program-symbols-fixture.ts"
 import { copyTreeFile } from "./snapshot.ts"
@@ -193,6 +194,7 @@ function makeFailingBackupRemove(): {
 describe("staged program cache keys and snapshots", () => {
   test("invalidates on job defaults, action input defaults, mode-only file changes, threaded sysroot drift, and env/tool changes", () => {
     expect(stagedProgramFamilies).toContain("bash")
+    expect(stagedProgramFamilies).toContain(FAMILY.BINUTILS)
     expect(stagedProgramFamilies).toContain("dash")
     expect(stagedProgramFamilies).toContain("grep")
     expect(stagedProgramFamilies).toContain("hostctl")
@@ -200,7 +202,17 @@ describe("staged program cache keys and snapshots", () => {
     expect(stagedProgramFamilies).toContain("python")
     expect(stagedProgramFamilies).toContain(FAMILY.BTOP)
     expect(stagedProgramFamilies).toContain(FAMILY.FASTFETCH)
-    expect(stagedProgramFamilies.length).toBe(16)
+    expect(stagedProgramFamilies).toContain(FAMILY.FILE)
+    expect(stagedProgramFamilies).toContain(FAMILY.GZIP)
+    expect(stagedProgramFamilies).toContain(FAMILY.LIBARCHIVE)
+    expect(stagedProgramFamilies).toContain(FAMILY.PATCH)
+    expect(stagedProgramFamilies).toContain(FAMILY.SED)
+    expect(stagedProgramFamilies).toContain(FAMILY.SQLITE3)
+    // Coreutils has a staged cache of its own.
+    assert.deepEqual(
+      stagedProgramFamilies,
+      CANONICAL_FAMILIES.filter((item) => item !== FAMILY.COREUTILS),
+    )
 
     const baseOpts = {
       root: REPO_ROOT,

@@ -18,7 +18,7 @@ import {
   deriveUpstreamsFromSourceLock,
   licenseFileSourcePath,
 } from "./family-spec.ts"
-import { FAMILY } from "./release-schema.ts"
+import { DIFFUTILS_PROGRAM_IDS, FAMILY } from "./release-schema.ts"
 import {
   collectFamilySpdxClosure,
   familyLicensePolicy,
@@ -367,8 +367,8 @@ describe("family SPDX license closure", () => {
 
       // Base family rejects copyleft; opt-in family accepts GPL-3.0-or-later; GPL-2.0-only + Apache-2.0 rejected.
       writeFileSync(join(scratch, "grep.wasm"), wasmBytes)
-      writeFileSync(join(scratch, "cmp.wasm"), wasmBytes)
-      writeFileSync(join(scratch, "diff.wasm"), wasmBytes)
+      const diffutilsPrograms = DIFFUTILS_PROGRAM_IDS.map((id) => `${id}.wasm`)
+      for (const name of diffutilsPrograms) writeFileSync(join(scratch, name), wasmBytes)
       writeFileSync(join(scratch, "git.wasm"), wasmBytes)
       const familyArtifacts = (wasmNames: readonly string[]) =>
         [artifacts[0]!, artifacts[2]!].concat(
@@ -398,7 +398,7 @@ describe("family SPDX license closure", () => {
         declaredSpdx: "MIT",
         packageLicensePaths: ["LICENSE"],
         admittedRoot: scratch,
-        artifacts: familyArtifacts(["cmp.wasm", "diff.wasm"]),
+        artifacts: familyArtifacts(diffutilsPrograms),
         upstreams: [
           {
             name: "diffutils",
@@ -614,7 +614,7 @@ test("blender SPDX closure derives all 50 locked components from blenderComponen
         sha256: sha256(bytes),
       })
     }
-    const closure = collectFamilySpdxClosure({
+    const options = {
       family: FAMILY.BLENDER,
       packageName: FAMILY.BLENDER,
       packageVersion: "0.0.0",
@@ -623,10 +623,21 @@ test("blender SPDX closure derives all 50 locked components from blenderComponen
       admittedRoot: scratch,
       artifacts,
       upstreams,
-    })
+    }
+    const closure = collectFamilySpdxClosure(options)
     expect(closure.category).toBe(LICENSE_CATEGORY.COPYLEFT)
     expect(closure.components.length).toBe(51)
     expect(closure.effectiveSpdx).toBe(readBlenderLock(repoRoot).spdxClosure)
+
+    // The combined expression would be identical if another dependency claimed the grant.
+    const misdeclared = upstreams.map((component) =>
+      component.name === "libpng"
+        ? { ...component, declaredSpdx: `${component.declaredSpdx} AND BSD-4.3TAHOE` }
+        : component,
+    )
+    expect(() => collectFamilySpdxClosure({ ...options, upstreams: misdeclared })).toThrow(
+      /blender upstream libpng: .*disallowed: BSD-4\.3TAHOE/,
+    )
   } finally {
     rmSync(scratch, { recursive: true, force: true })
   }

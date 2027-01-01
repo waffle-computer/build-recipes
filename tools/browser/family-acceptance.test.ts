@@ -281,7 +281,9 @@ describe("family browser scope isolation for git-wasi synthetic /bin/sh helper",
     const sharedBeforeCase: FamilyAcceptanceCase = {
       name: "shared /bin/sh runs before git-wasi without seeing git fixtures",
       family: FAMILY.AWK,
+      needs: [FAMILY.GIT_WASI],
       run: async (session) => {
+        await expectCommandExitCode(session, "/usr/bin/git", GIT_MAIN_EXIT_CODE)
         runtimeIdsByCase.set(sharedBeforeCase.name, session.runtime)
         await expectCommandExitCode(session, "/bin/sh", SHARED_SH_EXIT_CODE)
         expect(await session.filesystem.lookup("/usr/bin/clean-fixture")).toBeUndefined()
@@ -336,7 +338,7 @@ describe("family browser scope isolation for git-wasi synthetic /bin/sh helper",
 
     // All four git-wasi helper fetches are recorded and pass assertBrowserHelperFetches.
     assertBrowserHelperFetches([FAMILY.AWK, FAMILY.GIT_WASI, FAMILY.GREP], observedAssetPaths)
-    expect(result.fetchedPrograms).toEqual(["shared-sh", "grep", "git"])
+    expect(result.fetchedPrograms).toEqual(["git", "shared-sh", "grep", "git"])
   }, 30_000)
 
   test("single-family git-wasi runs in one isolated runtime with all four cases and helpers", async () => {

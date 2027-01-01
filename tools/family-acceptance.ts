@@ -1,10 +1,22 @@
+import { diffutilsAcceptanceCases } from "../packages/diffutils/tests/acceptance.ts"
 import { gitThreadCases } from "./threads/git-acceptance.ts"
 import { initHostctlAcceptanceCases } from "./browser/init-hostctl-acceptance.ts"
 import { initShutdownAcceptanceCases } from "./browser/init-shutdown-acceptance.ts"
+import { awkProcessCases } from "../packages/awk/tests/acceptance.ts"
+import { gzipAcceptanceCases } from "../packages/gzip/tests/acceptance.ts"
+import { lessAcceptanceCases } from "../packages/less/tests/acceptance.ts"
+import { libarchiveCases } from "../packages/libarchive/tests/acceptance.ts"
+import { patchAcceptanceCases } from "../packages/patch/tests/acceptance.ts"
+import { sedAcceptanceCases } from "../packages/sed/tests/acceptance.ts"
 import { asyncioCase } from "../packages/python/test/asyncio-case.ts"
+import { sqlitePatternsCase } from "../packages/python/test/sqlite-case.ts"
+import { sqlite3AcceptanceCases } from "../packages/sqlite3/tests/acceptance.ts"
+import { treeAcceptanceCases } from "../packages/tree/tests/acceptance.ts"
 import { subprocessCases, type SubprocessMode } from "../packages/python/test/subprocess-case.ts"
 import { assertKnownNetworkGap, KNOWN_NETWORK_GAP } from "./network-fixtures/known-gap.ts"
+import { binutilsAcceptanceCases } from "./browser/binutils-acceptance.ts"
 import { coreutilsAcceptanceCases } from "./browser/coreutils-acceptance.ts"
+import { fileAcceptanceCases } from "./browser/file-acceptance.ts"
 import { shellAcceptanceCases } from "./browser/shell-acceptance.ts"
 import {
   assert,
@@ -18,6 +30,7 @@ import {
   type FamilyAcceptanceSession,
   type PythonBrowserNetworkContext,
 } from "./acceptance/session.ts"
+import { utilLinuxAcceptanceCases } from "./browser/util-linux-acceptance.ts"
 import { BTOP_PROGRAM_ID, FAMILY, PYTHON_CONTRACT, type KnownFamily } from "./release-schema.ts"
 
 const encoder = new TextEncoder()
@@ -256,7 +269,10 @@ async function runRipgrepAcceptance(session: FamilyAcceptanceSession): Promise<v
 }
 
 async function runSedAcceptance(session: FamilyAcceptanceSession): Promise<void> {
-  const replace = stdinCommandRequest(["sed", "s/world/waffle/g"], "hello world\n")
+  const replace = {
+    ...stdinCommandRequest(["sed", "s/world/waffle/g"], "hello world\n"),
+    executable: "/bin/sed",
+  }
   expectExecution(await session.exec(replace), 0, "hello waffle\n")
 }
 
@@ -388,18 +404,23 @@ async function runPythonNetworkAcceptance(
   assert(await pythonNetwork.udp.allClosed(30_000), "Python UDP association outlived its socket")
 }
 
-async function runPythonAsyncioAcceptance(session: FamilyAcceptanceSession): Promise<void> {
-  await session.filesystem.writeFile("/accept-python/async-servers.py", asyncioCase.script)
-  const run = await session.runtime.run(
-    PYTHON_CONTRACT.installPath,
-    ["/accept-python/async-servers.py"],
-    { cwd: "/accept-python", env: { PYTHONDONTWRITEBYTECODE: "1" }, deadlineMs: 60_000 },
-  )
+async function runPythonScriptAcceptance(
+  session: FamilyAcceptanceSession,
+  name: string,
+  { script, stdout: expected }: { readonly script: string; readonly stdout: string },
+): Promise<void> {
+  const path = `/accept-python/${name}.py`
+  await session.filesystem.writeFile(path, script)
+  const run = await session.runtime.run(PYTHON_CONTRACT.installPath, [path], {
+    cwd: "/accept-python",
+    env: { PYTHONDONTWRITEBYTECODE: "1" },
+    deadlineMs: 60_000,
+  })
   const stdout = decoder.decode(run.stdout.bytes)
   const stderr = decoder.decode(run.stderr.bytes)
   assert(
-    run.exit?.kind === "exited" && run.exit.code === 0 && stdout === asyncioCase.stdout,
-    `Python asyncio failed: exit=${JSON.stringify(run.exit)} stdout=${JSON.stringify(stdout)} stderr=${JSON.stringify(stderr)}`,
+    run.exit?.kind === "exited" && run.exit.code === 0 && stdout === expected,
+    `Python ${name} failed: exit=${JSON.stringify(run.exit)} stdout=${JSON.stringify(stdout)} stderr=${JSON.stringify(stderr)}`,
   )
 }
 
@@ -476,7 +497,8 @@ async function runPythonAcceptance(session: FamilyAcceptanceSession): Promise<vo
     )
   }
 
-  await runPythonAsyncioAcceptance(session)
+  await runPythonScriptAcceptance(session, "async-servers", asyncioCase)
+  await runPythonScriptAcceptance(session, "sqlite-patterns", sqlitePatternsCase)
   await runPythonSubprocessAcceptance(session, subprocessCases.modes)
   assert(
     session.pythonNetwork !== undefined,
@@ -492,6 +514,7 @@ const BASE_FAMILY_ACCEPTANCE_CASES: readonly FamilyAcceptanceCase[] = [
     run: runFastfetchAcceptance,
   },
   { name: "awk field sum and error exit", family: "awk", run: runAwkAcceptance },
+  ...binutilsAcceptanceCases,
   {
     name: "btop command discovery, help and config error",
     family: FAMILY.BTOP,
@@ -540,12 +563,23 @@ const TAIL_FAMILY_ACCEPTANCE_CASES: readonly FamilyAcceptanceCase[] = [
 
 export const CANONICAL_FAMILY_ACCEPTANCE_CASES: readonly FamilyAcceptanceCase[] =
   BASE_FAMILY_ACCEPTANCE_CASES.concat(
+    awkProcessCases,
     gitThreadCases,
     initHostctlAcceptanceCases,
     initShutdownAcceptanceCases,
     shellAcceptanceCases,
     coreutilsAcceptanceCases,
+    diffutilsAcceptanceCases,
+    fileAcceptanceCases,
+    gzipAcceptanceCases,
+    lessAcceptanceCases,
+    libarchiveCases,
+    patchAcceptanceCases,
+    sedAcceptanceCases,
     TAIL_FAMILY_ACCEPTANCE_CASES,
+    sqlite3AcceptanceCases,
+    treeAcceptanceCases,
+    utilLinuxAcceptanceCases,
   )
 
 export function acceptanceCasesForFamilies(

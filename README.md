@@ -24,20 +24,27 @@ For programs from `programs-v0.0.41` and `programs-v0.0.42`, checking `waffleHos
 
 A release catalog lists two groups of families that belong together. A family can be in both.
 
-- `baseFamilies`: coreutils, findutils, grep, ripgrep and sed. All their licenses are permissive, and the release gate checks that.
+- `baseFamilies`: coreutils, findutils, grep and ripgrep. All their licenses are permissive, and the release gate checks that.
 - `shellFamilies`: a normal Unix shell, with what a person or an ordinary script expects to find. Some of these programs are under the GPL.
 
 | In `shellFamilies` | License of the programs |
 | --- | --- |
 | `awk` | LicenseRef-Lucent-One-True-Awk AND LicenseRef-Lucent-Plan-9-UTF |
 | `bash` | GPL-3.0-or-later AND LGPL-2.1-or-later |
-| `coreutils` | MIT AND X11-distribute-modifications-variant |
+| `coreutils` | BSD-3-Clause AND BSD-4-Clause-UC AND MIT AND X11-distribute-modifications-variant |
 | `dash` | BSD-3-Clause AND GPL-2.0-or-later |
-| `diffutils` | GPL-2.0-or-later AND GPL-3.0-or-later AND LGPL-2.1-or-later AND LGPL-3.0-or-later |
+| `diffutils` | GPL-2.0-or-later AND GPL-3.0-or-later AND LGPL-2.0-or-later AND LGPL-2.1-or-later AND LGPL-3.0-or-later |
 | `findutils` | MIT |
 | `grep` | BSD-2-Clause AND BSD-3-Clause |
-| `sed` | MIT |
-| `tar` | BSD-2-Clause AND BSD-3-Clause AND CC0-1.0 AND Zlib |
+| `gzip` | GPL-3.0-or-later AND LGPL-2.0-or-later AND LGPL-2.1-or-later AND LGPL-3.0-or-later |
+| `less` | BSD-3-Clause AND BSD-4-Clause-UC AND GPL-3.0-or-later AND X11-distribute-modifications-variant |
+| `libarchive` | 0BSD AND BSD-2-Clause AND BSD-3-Clause AND CC0-1.0 AND MIT AND Zlib AND bzip2-1.0.6 |
+| `patch` | GPL-3.0-or-later AND LGPL-2.0-or-later AND LGPL-2.1-or-later AND LGPL-3.0-or-later |
+| `sed` | GPL-2.0-or-later AND GPL-3.0-or-later AND LGPL-2.0-or-later AND LGPL-2.1-or-later AND LGPL-3.0-or-later |
+| `tar` | 0BSD AND BSD-2-Clause AND BSD-3-Clause AND CC0-1.0 AND ISC AND Zlib |
+| `util-linux` | BSD-4-Clause-UC AND GPL-2.0-or-later AND LGPL-2.1-or-later |
+
+`libarchive` provides `unzip`. `util-linux` provides `column` and `rev`.
 
 `dash` gives the system its `/bin/sh`. Without it `configure`, `system()`, `popen()` and every script that starts with `#!/bin/sh` fail. Bash is the shell for people and for scripts that name it.
 
@@ -51,7 +58,16 @@ Each family has a source archive, `<family>-source-<SHA-256>.tar.gz`, in the sam
 
 - Recipes publish raw `.wasm` (plus `.wasm.gz` / `.wasm.br` companions), declared payload archives (`<family>-<payload>.tgz`, such as `python-stdlib.tgz`), notices, corresponding-source tarballs, and a `waffle-program-release/6` catalog straight to `packages.waffleos.dev`. Every program is packed: the build has already done what a page would do before its first start and first `fork`. Large programs that fork have the copies for it in files of their own (`bash.fork.wasm` and `bash.fork-rest.wasm`), which the catalog lists in the program's `copies`, the usual ones first. Each catalog family lists its payloads (name, filename, mount path, and archive descriptor) and any payloads it `requires` from other families.
 - [Fastfetch](packages/fastfetch/README.md) installs at `/usr/bin/fastfetch`. Its `config` payload supplies the bitten pixel waffle and guest information layout under `/etc/xdg/fastfetch`.
+- [Binutils](packages/binutils/README.md) installs GNU `strings` at `/usr/bin/strings`. No other program of Binutils is built.
+- [file](packages/file/README.md) installs at `/usr/bin/file`. Its `magic` payload carries upstream's complete compiled database under `/usr/share/misc`.
+- [gzip](packages/gzip/README.md) is GNU gzip as one program that is also `gunzip` and `zcat`.
+- [less](packages/less/README.md) pages files and Git output using the same terminal definitions as `clear`.
+- [Libarchive](packages/libarchive/README.md) provides `unzip` for listing, testing and extracting ZIP and ZIP64 archives.
+- [GNU patch](packages/patch/README.md) applies unified and Git diffs, including the output of `diff -ruN`.
+- [GNU sed](packages/sed/README.md) supports in-place editing with `-i`. It requires copyleft opt-in.
 - The optional [btop recipe](packages/btop/README.md) installs `/usr/bin/btop`. Its `home-defaults` archive carries one stock configuration file under `/etc/skel`. The OS decides when to seed a new home.
+- [sqlite3](packages/sqlite3/README.md) installs the SQLite command-line shell at `/usr/bin/sqlite3`, with FTS5, R-tree and math functions.
+- The [util-linux recipe](packages/util-linux/README.md) installs only `/usr/bin/column` and `/usr/bin/rev`.
 - Releases from `programs-v0.0.41` on carry the copyright and license notices of the code compiled into their programs. Earlier releases lack some of them.
 - No npm JavaScript program wrapper packages are published from this repository.
 - Kernel primitives belong in [`waffle-computer/kernel`](https://github.com/waffle-computer/kernel) and [`waffle-computer/wasi-libc`](https://github.com/waffle-computer/wasi-libc), never downstream shims here.

@@ -21,22 +21,31 @@ export const REGISTRY_RELEASE_PREFIX = `${REGISTRY_ORIGIN}/v1/program-releases/`
 export const FAMILY = {
   AWK: "awk",
   BASH: "bash",
+  BINUTILS: "binutils",
   BLENDER: "blender",
   BTOP: "btop",
   COREUTILS: "coreutils",
   DASH: "dash",
   DIFFUTILS: "diffutils",
   FASTFETCH: "fastfetch",
+  FILE: "file",
   FINDUTILS: "findutils",
   GIT_WASI: "git-wasi",
   GREP: "grep",
+  GZIP: "gzip",
   HOSTCTL: "hostctl",
   INIT: "init",
   JQ: "jq",
+  LESS: "less",
+  LIBARCHIVE: "libarchive",
+  PATCH: "patch",
   PYTHON: "python",
   RIPGREP: "ripgrep",
   SED: "sed",
+  SQLITE3: "sqlite3",
   TAR: "tar",
+  TREE: "tree",
+  UTIL_LINUX: "util-linux",
 } as const
 
 export type KnownFamily = (typeof FAMILY)[keyof typeof FAMILY]
@@ -44,21 +53,30 @@ export type KnownFamily = (typeof FAMILY)[keyof typeof FAMILY]
 export const CANONICAL_FAMILIES = [
   FAMILY.AWK,
   FAMILY.BASH,
+  FAMILY.BINUTILS,
   FAMILY.BTOP,
   FAMILY.COREUTILS,
   FAMILY.DASH,
   FAMILY.DIFFUTILS,
   FAMILY.FASTFETCH,
+  FAMILY.FILE,
   FAMILY.FINDUTILS,
   FAMILY.GIT_WASI,
   FAMILY.GREP,
+  FAMILY.GZIP,
   FAMILY.HOSTCTL,
   FAMILY.INIT,
   FAMILY.JQ,
+  FAMILY.LESS,
+  FAMILY.LIBARCHIVE,
+  FAMILY.PATCH,
   FAMILY.PYTHON,
   FAMILY.RIPGREP,
   FAMILY.SED,
+  FAMILY.SQLITE3,
   FAMILY.TAR,
+  FAMILY.TREE,
+  FAMILY.UTIL_LINUX,
 ] as const
 
 export type CanonicalFamily = (typeof CANONICAL_FAMILIES)[number]
@@ -73,14 +91,19 @@ export const BLENDER_PROGRAM_ID = FAMILY.BLENDER
 export const BLENDER_LINKED_ROUTE_ID = "blender-upstream-cxx"
 export const BTOP_PROGRAM_ID = FAMILY.BTOP
 export const GIT_PROGRAM_ID = "git"
+export const DIFFUTILS_PROGRAM_IDS = ["diff", "cmp", "diff3", "sdiff"] as const
+/** They start `diff` with `fork`. */
+export const DIFFUTILS_FORK_PROGRAM_IDS = ["diff3", "sdiff"] as const
 export const DASH_PROGRAM_ID = "dash"
 export const BASH_PROGRAM_ID = "bash"
 export const HOSTCTL_PROGRAM_ID = "hostctl"
 export const INIT_PROGRAM_ID = "init"
+export const STRINGS_PROGRAM_ID = "strings"
 
 export const CANONICAL_PROGRAMS: Readonly<Record<CanonicalFamily, readonly string[]>> = {
   awk: ["awk"],
   [FAMILY.BASH]: [BASH_PROGRAM_ID],
+  [FAMILY.BINUTILS]: [STRINGS_PROGRAM_ID],
   [FAMILY.BTOP]: [BTOP_PROGRAM_ID],
   coreutils: [
     "b2sum",
@@ -131,21 +154,29 @@ export const CANONICAL_PROGRAMS: Readonly<Record<CanonicalFamily, readonly strin
     "which",
   ],
   [FAMILY.DASH]: [DASH_PROGRAM_ID],
-  diffutils: ["cmp", "diff"],
+  diffutils: DIFFUTILS_PROGRAM_IDS.toSorted(),
   [FAMILY.FASTFETCH]: [FAMILY.FASTFETCH],
+  [FAMILY.FILE]: [FAMILY.FILE],
   findutils: ["find", "xargs"],
   [FAMILY.GIT_WASI]: [GIT_PROGRAM_ID],
   grep: ["grep"],
+  [FAMILY.GZIP]: [FAMILY.GZIP],
   [FAMILY.HOSTCTL]: [HOSTCTL_PROGRAM_ID],
   [FAMILY.INIT]: [INIT_PROGRAM_ID],
   jq: ["jq"],
+  [FAMILY.LESS]: [FAMILY.LESS, "lessecho"],
+  [FAMILY.LIBARCHIVE]: ["unzip"],
+  [FAMILY.PATCH]: [FAMILY.PATCH],
   python: ["python"],
   ripgrep: ["rg", "rg-threads"],
   sed: ["sed"],
+  [FAMILY.SQLITE3]: [FAMILY.SQLITE3],
   tar: ["tar"],
+  [FAMILY.TREE]: [FAMILY.TREE],
+  [FAMILY.UTIL_LINUX]: ["column", "rev"],
 } as const
 
-export const CANONICAL_PROGRAM_COUNT = 65
+export const CANONICAL_PROGRAM_COUNT = 78
 
 export const RELEASE_PROGRAMS: Readonly<Record<KnownFamily, readonly string[]>> = {
   ...CANONICAL_PROGRAMS,
@@ -181,24 +212,33 @@ const { BASE, SHELL } = FAMILY_GROUP
 
 /** The groups each family belongs to, if any. Only a family in every release can be in one. */
 export const FAMILY_GROUPS: Readonly<Record<CanonicalFamily, readonly FamilyGroup[]>> = {
-  awk: [SHELL],
+  [FAMILY.AWK]: [SHELL],
   [FAMILY.BASH]: [SHELL],
+  [FAMILY.BINUTILS]: [],
   [FAMILY.BTOP]: [],
-  coreutils: [BASE, SHELL],
+  [FAMILY.COREUTILS]: [BASE, SHELL],
   // The system's /bin/sh, which configure, system(), popen() and every #!/bin/sh script start.
   [FAMILY.DASH]: [SHELL],
-  diffutils: [SHELL],
+  [FAMILY.DIFFUTILS]: [SHELL],
   [FAMILY.FASTFETCH]: [],
-  findutils: [BASE, SHELL],
+  [FAMILY.FILE]: [],
+  [FAMILY.FINDUTILS]: [BASE, SHELL],
   [FAMILY.GIT_WASI]: [],
-  grep: [BASE, SHELL],
+  [FAMILY.GREP]: [BASE, SHELL],
+  [FAMILY.GZIP]: [SHELL],
   [FAMILY.HOSTCTL]: [],
   [FAMILY.INIT]: [],
-  jq: [],
+  [FAMILY.JQ]: [],
+  [FAMILY.LESS]: [SHELL],
+  [FAMILY.LIBARCHIVE]: [SHELL],
+  [FAMILY.PATCH]: [SHELL],
   [FAMILY.PYTHON]: [],
-  ripgrep: [BASE],
-  sed: [BASE, SHELL],
-  tar: [SHELL],
+  [FAMILY.RIPGREP]: [BASE],
+  [FAMILY.SED]: [SHELL],
+  [FAMILY.SQLITE3]: [],
+  [FAMILY.TAR]: [SHELL],
+  [FAMILY.TREE]: [],
+  [FAMILY.UTIL_LINUX]: [SHELL],
 }
 
 function familiesInGroup(group: FamilyGroup): readonly CanonicalFamily[] {
@@ -209,10 +249,17 @@ export const BASE_FAMILIES = familiesInGroup(BASE)
 export const SHELL_FAMILIES = familiesInGroup(SHELL)
 export const COPYLEFT_OPT_IN_FAMILIES = [
   FAMILY.BASH,
+  FAMILY.BINUTILS,
   FAMILY.BLENDER,
   FAMILY.DASH,
   FAMILY.DIFFUTILS,
   FAMILY.GIT_WASI,
+  FAMILY.GZIP,
+  FAMILY.LESS,
+  FAMILY.PATCH,
+  FAMILY.SED,
+  FAMILY.TREE,
+  FAMILY.UTIL_LINUX,
 ] as const
 
 export const WASI_TARGETS = {
@@ -227,7 +274,9 @@ export const ORDINARY_PROFILE = "ordinary"
 export const ORDINARY_CONTINUATION_PROGRAM_IDS: ReadonlySet<string> = new Set([
   DASH_PROGRAM_ID,
   BASH_PROGRAM_ID,
+  FAMILY.FILE,
   INIT_PROGRAM_ID,
+  ...DIFFUTILS_FORK_PROGRAM_IDS,
 ])
 export const THREADED_PROGRAM_IDS: ReadonlySet<string> = new Set([
   BLENDER_PROGRAM_ID,
@@ -291,6 +340,7 @@ export function isConfigFamily(family: KnownFamily): family is ConfigFamily {
 }
 
 const FASTFETCH_CONFIG = { name: "config", mountPath: "/etc/xdg/fastfetch" } as const
+export const FILE_MAGIC = { name: "magic", mountPath: "/usr/share/misc" } as const
 export const PYTHON_STDLIB_PAYLOAD = "stdlib"
 
 export type ReleasePayloadSpec = {
@@ -307,22 +357,31 @@ export type ReleasePayloadRequirement = {
 export const FAMILY_PAYLOADS: Readonly<Record<KnownFamily, readonly ReleasePayloadSpec[]>> = {
   awk: [],
   [FAMILY.BASH]: [],
+  [FAMILY.BINUTILS]: [],
   [FAMILY.BLENDER]: [{ name: BLENDER_RESOURCES_PAYLOAD, mountPath: BLENDER_RESOURCES_MOUNT_PATH }],
   [FAMILY.BTOP]: [BTOP_HOME_DEFAULTS],
   coreutils: [],
   [FAMILY.DASH]: [],
   diffutils: [],
   [FAMILY.FASTFETCH]: [FASTFETCH_CONFIG],
+  [FAMILY.FILE]: [FILE_MAGIC],
   findutils: [],
   [FAMILY.GIT_WASI]: [],
   grep: [],
+  [FAMILY.GZIP]: [],
   [FAMILY.HOSTCTL]: [],
   [FAMILY.INIT]: [],
   jq: [],
+  [FAMILY.LESS]: [],
+  [FAMILY.LIBARCHIVE]: [],
+  [FAMILY.PATCH]: [],
   [FAMILY.PYTHON]: [{ name: PYTHON_STDLIB_PAYLOAD, mountPath: "/" }],
   ripgrep: [],
   sed: [],
+  [FAMILY.SQLITE3]: [],
   tar: [],
+  [FAMILY.TREE]: [],
+  [FAMILY.UTIL_LINUX]: [],
 }
 
 /** Payloads a family needs from other families before its programs can run. */
@@ -331,22 +390,31 @@ export const FAMILY_PAYLOAD_REQUIRES: Readonly<
 > = {
   awk: [],
   [FAMILY.BASH]: [],
+  [FAMILY.BINUTILS]: [],
   [FAMILY.BLENDER]: [{ family: FAMILY.PYTHON, payload: PYTHON_STDLIB_PAYLOAD }],
   [FAMILY.BTOP]: [],
   coreutils: [],
   [FAMILY.DASH]: [],
   diffutils: [],
   [FAMILY.FASTFETCH]: [],
+  [FAMILY.FILE]: [],
   findutils: [],
   [FAMILY.GIT_WASI]: [],
   grep: [],
+  [FAMILY.GZIP]: [],
   [FAMILY.HOSTCTL]: [],
   [FAMILY.INIT]: [],
   jq: [],
+  [FAMILY.LESS]: [],
+  [FAMILY.LIBARCHIVE]: [],
+  [FAMILY.PATCH]: [],
   [FAMILY.PYTHON]: [],
   ripgrep: [],
   sed: [],
+  [FAMILY.SQLITE3]: [],
   tar: [],
+  [FAMILY.TREE]: [],
+  [FAMILY.UTIL_LINUX]: [],
 }
 
 /**
@@ -414,7 +482,7 @@ const PROGRAM_ID_PATTERN = /^[a-z0-9][a-z0-9._+-]*$/
 const SAFE_FILENAME_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._+-]*$/
 const RELEASE_TAG_PATTERN = /^programs-v(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/
 const EXACT_VERSION_PATTERN = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/
-const INSTALL_PATH_PATTERN = /^\/(?:usr\/)?s?bin\/[A-Za-z0-9._+-]+$/
+const INSTALL_PATH_PATTERN = /^\/(?:(?:usr\/)?s?bin|usr\/libexec)\/[A-Za-z0-9._+-]+$/
 const SOURCE_ARCHIVE_PATTERN = /^([a-z0-9-]+)-source-([0-9a-f]{64})\.tar\.gz$/
 const FAMILY_NOTICES_PATTERN = /^([a-z0-9-]+)-NOTICES\.txt$/
 const FAMILY_LICENSE_TEXT_PATTERN = /^([a-z0-9-]+?)-license-[A-Za-z0-9._+-]+\.txt$/
@@ -656,7 +724,7 @@ export function assertInstallPath(value: unknown, label: string): string {
   const installPath = assertNonEmptyString(value, label)
   if (!INSTALL_PATH_PATTERN.test(installPath) || installPath.includes("..")) {
     throw new Error(
-      `${label} must be an absolute /bin, /sbin, /usr/bin, or /usr/sbin path: "${installPath}"`,
+      `${label} must be an absolute /bin, /sbin, /usr/bin, /usr/sbin, or /usr/libexec path: "${installPath}"`,
     )
   }
   const leaf = installPath.slice(installPath.lastIndexOf("/") + 1)

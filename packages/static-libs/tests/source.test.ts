@@ -52,8 +52,7 @@ import {
   type StaticLibrary,
 } from "../../../tools/static-libraries.ts"
 import { ONETBB_TESTS } from "../libraries/onetbb/recipe.ts"
-import { CONSUMER_DIRECTORY } from "../scripts/recipe.ts"
-import { loadRecipe } from "../scripts/static-libs.ts"
+import { CONSUMER_DIRECTORY, loadRecipe } from "../scripts/recipe.ts"
 import { repoRoot } from "../scripts/paths.ts"
 import { sha256Hex, STORE_RECEIPT, verifyStoreEntry, writeStoreReceipt } from "../scripts/store.ts"
 import {
@@ -74,7 +73,7 @@ describe("static-libs lock", () => {
       const directory = resolve(repoRoot, staticLibraryDirectory(library))
       assert.ok(existsSync(join(directory, "recipe.ts")), `${library} recipe`)
       assert.ok(existsSync(join(directory, "test.ts")), `${library} runtime test`)
-      const recipe = await loadRecipe(library)
+      const recipe = await loadRecipe(library, lock[library].targets[0]!)
       const headerOnly = recipe.libraryTargets.length === 0
       assert.equal(
         recipe.outputs.some((output) => output.startsWith("lib/") && output.endsWith(".a")),
@@ -142,6 +141,7 @@ describe("static-libs lock", () => {
       const evaluated = evaluateSpdxExpression(
         pin.selectedFrom ?? pin.spdx,
         copyleft ? LICENSE_POLICY.COPYLEFT_OPT_IN : LICENSE_POLICY.PERMISSIVE,
+        `static library ${library}`,
         library,
       )
       assert.equal(evaluated.effectiveSpdx, pin.spdx, library)
@@ -155,6 +155,7 @@ describe("static-libs lock", () => {
       [STATIC_LIBRARY.FREETYPE, "src/autofit/ft-hb.c", "MIT-Modern-Variant"],
       [STATIC_LIBRARY.FREETYPE, "src/pcf/pcfutil.c", "MIT-open-group"],
       [STATIC_LIBRARY.LIBJPEG_TURBO, "rdppm.c", "HPND-Pbmplus"],
+      [STATIC_LIBRARY.LIBTIFF, "libtiff/tif_lzw.c", "BSD-4.3TAHOE"],
     ] as const
     for (const [library, path, license] of files) {
       const notices = compiledSourceNotices(staticLibraryUpstream(repoRoot, library))
@@ -375,9 +376,9 @@ describe("static-libs test memory", () => {
 
   test("every recipe's test memory is admitted on each Wasm target it builds", async () => {
     for (const library of libraries) {
-      const recipe = await loadRecipe(library)
       for (const target of lock[library].targets) {
         if (target === NATIVE_TARGET) continue
+        const recipe = await loadRecipe(library, target)
         assert.doesNotThrow(() => admittedTestMemory(recipe.testMemory, target), library)
       }
     }

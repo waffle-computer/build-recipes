@@ -109,7 +109,9 @@ export async function extractPinnedSource(
     const tree = resolve(stage, "tree")
     writeFileSync(archive, bytes)
     mkdirSync(tree)
-    execFileSync("tar", ["-xf", archive, "--strip-components=1", "-C", tree], { stdio: "inherit" })
+    // The offline rebuild runs as the root of a namespace that lacks the archive's users.
+    const args = ["--no-same-owner", "-xf", archive, "--strip-components=1", "-C", tree]
+    execFileSync("tar", args, { stdio: "inherit" })
     for (const patch of source.patches) applyPatch(patch, tree)
     verify(tree)
     writeFileSync(resolve(tree, RECEIPT), identity)

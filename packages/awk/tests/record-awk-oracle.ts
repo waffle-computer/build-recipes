@@ -55,17 +55,11 @@ export function verifyNativeIdentity(): void {
       typeof receipt === "object" &&
       "revision" in receipt &&
       "archiveSha256" in receipt &&
-      "executableSha256" in receipt &&
-      "patchSha256" in receipt,
+      "executableSha256" in receipt,
   )
   assert.equal(receipt.revision, sourceLock.upstream.revision)
   assert.equal(receipt.archiveSha256, sourceLock.upstream.archiveSha256)
   assert.equal(receipt.executableSha256, sha256(readFileSync(native)))
-  assert.ok("patchSha256" in receipt)
-  assert.equal(
-    receipt.patchSha256,
-    sha256(readFileSync(resolve(import.meta.dirname, "../patches/wasi-unsupported-ops.patch"))),
-  )
 }
 
 export function readOracle(): Readonly<Record<string, AwkObservation>> {

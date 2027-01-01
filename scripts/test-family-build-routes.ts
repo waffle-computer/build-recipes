@@ -31,13 +31,6 @@ import {
   workspaceRoot,
 } from "../packages/ripgrep/scripts/build-config.ts"
 import { buildRipgrep, type Execute } from "../packages/ripgrep/scripts/build-rg.ts"
-import {
-  familyRecipe as sedRecipe,
-  packageRoot as sedRoot,
-  releaseDirectory as sedRelease,
-  targetDirectory as sedTarget,
-} from "../packages/sed/scripts/build-config.ts"
-import { buildSed } from "../packages/sed/scripts/build-sed.ts"
 import { withRustPathMaps } from "../tools/offline/build-paths.ts"
 import { parseRawOnlyArgs } from "../tools/offline/raw-only-args.ts"
 
@@ -67,51 +60,6 @@ function onlyCall(calls: Call[]) {
   assert.ok(call)
   return call
 }
-
-test("sed uses its own Cargo route and the singular patched-sysroot recipe", () => {
-  const { calls, execute } = capture()
-  const checks: { path: string; options: WasiGuestVerification }[] = []
-  buildSed({
-    execute,
-    locales: ({ env, program }) => ({
-      ...env,
-      CARGO_TARGET_DIR: resolve(workspaceRoot, sedTarget),
-      WAFFLE_PROGRAM_LOCALE_INPUTS: program,
-    }),
-    environment(recipe, target, options) {
-      assert.deepEqual(recipe, sedRecipe)
-      assert.equal(recipe.root, workspaceRoot)
-      assert.equal(recipe.waffle, expectedRuntimeRoot)
-      assert.equal(target, sedTarget)
-      assert.deepEqual(options, { profile: true })
-      return fixtureFlags
-    },
-    verifier(path, options = {}) {
-      checks.push({ path, options })
-    },
-  })
-  const call = onlyCall(calls)
-  assert.equal(call.command, "flock")
-  assert.equal(call.cwd, workspaceRoot)
-  assert.deepEqual(call.args.slice(5), [
-    "build",
-    "--locked",
-    "--release",
-    "--target",
-    "wasm32-wasip1",
-    "--manifest-path",
-    resolve(sedRoot, "Cargo.toml"),
-    "-j2",
-    "-p",
-    "shell-sed",
-    "--bin",
-    "sed",
-  ])
-  assert.equal(call.env.CARGO_ENCODED_RUSTFLAGS, mappedFlags)
-  assert.deepEqual(checks, [
-    { path: resolve(sedRelease, "sed.wasm"), options: { profile: "shared" } },
-  ])
-})
 
 async function checkRipgrep(targetTriple?: WasiTarget) {
   const expected = targetTriple ?? wasiTarget
@@ -267,28 +215,15 @@ test("a relative Cargo home is one folder for every Cargo call, also from a pack
     const expected = resolve(workspaceRoot, home)
     const environment = () => ({ ...fixtureFlags, CARGO_HOME: home })
     const { calls, execute } = capture()
-    const metadata: NodeJS.ProcessEnv[] = []
     const verifier = () => {}
     await buildRipgrep({ execute, environment, verifier, prepare: async () => {} })
-    buildSed({
-      execute,
-      environment,
-      verifier,
-      locales({ env }) {
-        metadata.push(env)
-        return { ...env, CARGO_TARGET_DIR: resolve(workspaceRoot, sedTarget) }
-      },
-    })
-    const environments = metadata.concat(calls.map((call) => call.env))
-    assert.equal(environments.length, 3)
-    for (const env of environments) {
-      assert.equal(env.CARGO_HOME, expected)
-      assert.ok(env.CARGO_ENCODED_RUSTFLAGS?.includes(`--remap-path-prefix=${expected}=cargo-home`))
-    }
+    const { env } = onlyCall(calls)
+    assert.equal(env.CARGO_HOME, expected)
+    assert.ok(env.CARGO_ENCODED_RUSTFLAGS?.includes(`--remap-path-prefix=${expected}=cargo-home`))
   }
 })
 
-for (const family of ["bash", "dash", "hostctl", "init"]) {
+for (const family of ["bash", "dash", "hostctl", "init", "sed"]) {
   test(`${family} rejects --raw-only with a dangling --sysroot before starting the build`, () => {
     const script = resolve(workspaceRoot, "packages", family, "scripts", `build-${family}.ts`)
     const result = spawnSync(

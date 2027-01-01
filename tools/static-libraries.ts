@@ -18,6 +18,7 @@ export const STATIC_LIBRARY = {
   ZSTD: "zstd",
   BROTLI: "brotli",
   LIBDEFLATE: "libdeflate",
+  LIBLZMA: "liblzma",
   MINIZIP_NG: "minizip-ng",
   BZIP2: "bzip2",
   SQLITE: "sqlite",
@@ -62,6 +63,7 @@ export const STATIC_LIBRARY_GROUPS: Readonly<Record<StaticLibraryGroup, readonly
       STATIC_LIBRARY.ZSTD,
       STATIC_LIBRARY.BROTLI,
       STATIC_LIBRARY.LIBDEFLATE,
+      STATIC_LIBRARY.LIBLZMA,
       STATIC_LIBRARY.MINIZIP_NG,
       STATIC_LIBRARY.BZIP2,
     ],
@@ -130,7 +132,14 @@ export const STATIC_LIBS_DRIVER_TREES: readonly string[] = [`${STATIC_LIBS_PACKA
 export const FAMILY_STATIC_LIBRARIES: Readonly<
   Partial<Record<CanonicalFamily, readonly StaticLibrary[]>>
 > = {
+  [FAMILY.FILE]: [STATIC_LIBRARY.ZLIB, STATIC_LIBRARY.BZIP2],
   [FAMILY.GIT_WASI]: [STATIC_LIBRARY.ZLIB],
+  [FAMILY.LIBARCHIVE]: [
+    STATIC_LIBRARY.BZIP2,
+    STATIC_LIBRARY.LIBLZMA,
+    STATIC_LIBRARY.ZLIB,
+    STATIC_LIBRARY.ZSTD,
+  ],
   [FAMILY.PYTHON]: [STATIC_LIBRARY.ZLIB, STATIC_LIBRARY.BZIP2, STATIC_LIBRARY.SQLITE],
   [FAMILY.TAR]: [STATIC_LIBRARY.ZLIB],
 }
@@ -438,6 +447,11 @@ export function noticesForLibraries(
       `Archive SHA-256: ${pin.archiveSha256}`,
       `SPDX: ${spdx}`,
     ]
+    if (library === STATIC_LIBRARY.LIBTIFF) {
+      meta.push(
+        "This product includes software developed by the University of California, Berkeley.",
+      )
+    }
     const texts = pin.licenses
       .map((license) => {
         const text = verifiedLicenseText(repoRoot, library, license)

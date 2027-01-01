@@ -11,26 +11,11 @@ import {
 import { buildDiffutils, packageRoot } from "./build-diffutils.ts"
 import { sourceLock } from "./build-config.ts"
 
-test("GNU source archive and local adaptation are immutably pinned", () => {
+test("GNU source archive is pinned", () => {
   assert.equal(sourceLock.upstream.version, "3.12")
   assert.match(sourceLock.upstream.archiveSha256, /^[0-9a-f]{64}$/)
   assert.ok(sourceLock.upstream.archive.endsWith("diffutils-3.12.tar.xz"))
-  const patch = readFileSync(resolve(packageRoot, "patches/gnu-wasi.patch"), "utf8")
-  const paths = Array.from(patch.matchAll(/^--- a\/(\S+)$/gm), (match) => match[1])
-  assert.deepEqual(paths, [
-    "lib/signal.in.h",
-    "lib/getdtablesize.c",
-    "lib/pclose.c",
-    "lib/popen.c",
-    "lib/sigaction.c",
-    "lib/time_rz.c",
-    "lib/mktime.c",
-    "src/system.h",
-    "src/dir.c",
-    "src/util.c",
-  ])
-  assert.ok(patch.includes("__wasi__"))
-  assert.ok(!patch.includes("/work/tmp/"))
+  assert.equal(sourceLock.upstream.archiveBytes, 1938800)
   assert.ok(
     readFileSync(resolve(packageRoot, "LICENSE.gnu"), "utf8").includes(
       "GNU GENERAL PUBLIC LICENSE",
@@ -38,7 +23,7 @@ test("GNU source archive and local adaptation are immutably pinned", () => {
   )
 })
 
-test("inventory declares only diff and cmp guests with canonical install paths", () => {
+test("inventory declares all four guests with canonical install paths", () => {
   const manifest = JSON.parse(
     readFileSync(resolve(packageRoot, "package-artifacts.json"), "utf8"),
   ) as {
@@ -50,16 +35,16 @@ test("inventory declares only diff and cmp guests with canonical install paths",
   }
   assert.deepEqual(
     manifest.programs.map((program) => program.id),
-    ["diff", "cmp"],
+    ["diff", "cmp", "diff3", "sdiff"],
   )
   assert.deepEqual(
     manifest.programs.map((program) => program.path),
-    ["/usr/bin/diff", "/usr/bin/cmp"],
+    ["/usr/bin/diff", "/usr/bin/cmp", "/usr/bin/diff3", "/usr/bin/sdiff"],
   )
-  assert.deepEqual(manifest.programs[1]?.aliases, ["/bin/cmp"])
+  for (const { id, aliases } of manifest.programs) assert.deepEqual(aliases, [`/bin/${id}`])
 })
 
-test("build recipe compiles only optimized diff and cmp guests", async (context) => {
+test("build recipe compiles all four optimized guests", async (context) => {
   const fixture = createReceiptedWasiRecipe({ env: { INHERITED: "yes" } })
   context.after(fixture.cleanup)
   const invocations: Array<{ command: string; args: readonly string[]; env: NodeJS.ProcessEnv }> =
@@ -74,11 +59,14 @@ test("build recipe compiles only optimized diff and cmp guests", async (context)
     },
     verifier: (path, options) => verified.push({ path, options }),
   })
-  assert.equal(invocations.length, 3)
+  // Each route is configured, compiled, linked and copied.
+  assert.equal(invocations.length, 8)
   const configure = invocations[0]
   assert.ok(configure)
   assert.ok(configure.command.endsWith("/.sources/diffutils/configure"))
   assert.ok(configure.args.includes("--disable-nls"))
+  assert.ok(configure.args.includes("ac_cv_path_PR_PROGRAM=pr"))
+  assert.ok(configure.args.includes("gl_cv_func_strcasecmp_works=yes"))
   assert.match(configure.env.CFLAGS ?? "", /-Oz/)
   assert.ok((configure.env.CFLAGS ?? "").includes(CHECKOUT_PATH_MAP))
   assert.ok((configure.env.LDFLAGS ?? "").includes(fixture.config.processObject))
@@ -87,13 +75,22 @@ test("build recipe compiles only optimized diff and cmp guests", async (context)
   assert.equal(configure.env.CC, fixture.config.linker)
   assert.equal(configure.env.WASI_SDK_PATH, fixture.sdk)
   assert.equal(configure.env.INHERITED, "yes")
-  const targets = invocations[2]
-  assert.ok(targets)
-  assert.deepEqual(targets.args.slice(-2), ["diff", "cmp"])
-  assert.equal(verified.length, 2)
-  for (const check of verified) {
-    assert.deepEqual(check.options, { sdk: fixture.sdk, profile: "shared" })
-  }
+  assert.ok(!(configure.env.LDFLAGS ?? "").includes("waffle-continuation-fork.o"))
+  assert.deepEqual(invocations[2]?.args.slice(-2), ["diff", "cmp"])
+  const forkConfigure = invocations[4]
+  assert.deepEqual(forkConfigure?.args, configure.args)
+  assert.match(forkConfigure?.env.CFLAGS ?? "", /-D_WAFFLE_CONTINUATION_FORK/)
+  assert.match(forkConfigure?.env.LDFLAGS ?? "", /waffle-continuation-fork\.o/)
+  const forkTargets = invocations[6]
+  assert.ok(forkTargets)
+  assert.deepEqual(forkTargets.args.slice(-2), ["diff3", "sdiff"])
+  assert.ok(forkTargets.args.includes("--eval=sdiff: private LDFLAGS += -Wl,-z,stack-size=131072"))
+  const common = { sdk: fixture.sdk, profile: "shared", target: "wasm32-wasip1" }
+  const forked = { ...common, forkProfile: "continuation" }
+  assert.deepEqual(
+    verified.map(({ options }) => options),
+    [common, common, forked, forked],
+  )
 })
 
 test("a changed compile recipe rebuilds every object, and an unchanged one keeps them", async (context) => {
@@ -102,7 +99,8 @@ test("a changed compile recipe rebuilds every object, and an unchanged one keeps
   context.after(first.cleanup)
   context.after(second.cleanup)
   const buildDir = resolve(first.root, "build")
-  const object = resolve(buildDir, "lib/libdiffutils_a-fnmatch.o")
+  const lib = resolve(buildDir, "diffutils-gnu-c/lib")
+  const object = resolve(lib, "libdiffutils_a-fnmatch.o")
   const compiled: boolean[] = []
   const build = (recipe: typeof first.recipe) =>
     buildDiffutils({
@@ -110,7 +108,7 @@ test("a changed compile recipe rebuilds every object, and an unchanged one keeps
       buildDir,
       prepare: async () => {},
       execute: (_command, args) => {
-        if (!args.includes(resolve(buildDir, "lib"))) return
+        if (!args.includes(lib)) return
         // Like make, compile the object only when it is missing.
         compiled.push(!existsSync(object))
         mkdirSync(dirname(object), { recursive: true })

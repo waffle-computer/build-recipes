@@ -6,6 +6,7 @@ import {
   BROWSER_ENGINES,
   CANONICAL_FAMILIES,
   expandRequiredProviderFamilies,
+  FAMILY,
   FAMILY_PAYLOAD_REQUIRES,
   GUEST_CRATES,
   type BrowserEngine,
@@ -14,6 +15,7 @@ import {
   type KnownFamily,
   type ReleasePayloadRequirement,
 } from "../tools/release-schema.ts"
+import { TERMINFO_INPUTS } from "../tools/terminfo-inputs.ts"
 import { affectsBlenderChecks, affectsBlenderJob } from "./blender-inputs.ts"
 import { HARDWARE_RECEIPT_ROOT } from "./hardware-qualification-receipt.ts"
 import { SEPARATE_LIBRARY_TESTS } from "./separate-library-tests.ts"
@@ -75,9 +77,9 @@ export const CI_CONCURRENCY_BUDGET = {
   ciPairJobs: 1,
   ciBlenderJobs: 1,
   ciPeakSlots: 12,
-  ciTotalJobsFull: 36,
+  ciTotalJobsFull: 45,
   releasePeakSlots: 11,
-  releaseTotalJobsFull: 24,
+  releaseTotalJobsFull: 33,
 } as const
 
 const DOCS_ONLY_FILES = new Set(["README.md", "AGENTS.md", "LICENSE"])
@@ -373,6 +375,7 @@ function classifyPath(filePath: string, changes: ScopedChanges): ScopedPathResul
   const family = familyFromPath(filePath)
   if (family === null) return SCOPED_PATH.unknown
   changes.families.add(family)
+  if (TERMINFO_INPUTS.includes(filePath)) changes.families.add(FAMILY.LESS)
   return SCOPED_PATH.matched
 }
 

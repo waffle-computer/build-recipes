@@ -2,7 +2,7 @@ import assert from "node:assert/strict"
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { dirname, resolve } from "node:path"
 import { wasiCommandPath } from "@waffle-os/runtime/tooling"
-import { awkCases, unsupportedCases, type AwkCase } from "../tests/awk-cases.ts"
+import { awkCases, type AwkCase } from "../tests/awk-cases.ts"
 import { runEvaluator } from "../tests/evaluator-command.ts"
 import { readOracle } from "../tests/record-awk-oracle.ts"
 import { scratchRoot } from "./build-config.ts"
@@ -84,13 +84,6 @@ for (const fixture of awkCases) {
   )
 }
 
-for (const fixture of unsupportedCases) {
-  const result = execute({ name: fixture.name, args: [fixture.program] })
-  assert.equal(result.exit, 2, fixture.name)
-  assert.equal(result.stdout, "", fixture.name)
-  assert.ok(result.stderr.includes(fixture.diagnostic), fixture.name)
-}
-
 const cwdScenarios: readonly {
   readonly label: string
   readonly cwd: string
@@ -154,5 +147,5 @@ assert.throws(
   /deadline|timed out|ETIMEDOUT/,
 )
 console.log(
-  `${awkCases.length} exact native-versus-Wasm cases, ${unsupportedCases.length} explicit capability refusals, ${cwdScenarios.length} non-root cwd checks, and a real infinite-loop deadline passed`,
+  `${awkCases.length} exact native-versus-Wasm cases, ${cwdScenarios.length} non-root cwd checks, and a real infinite-loop deadline passed`,
 )
