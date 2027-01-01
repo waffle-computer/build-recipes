@@ -398,7 +398,8 @@ test("GNU grep WASI preserves recursive text-mode results", async () => {
 test("GNU grep and PCRE2 answer as on Linux", async () => {
   const runtime = createRuntime()
   try {
-    await runFamilyAcceptance({ runtime, packages: [grep], cases: grepAcceptanceCases })
+    const cases = grepAcceptanceCases.filter(({ needs }) => !needs)
+    await runFamilyAcceptance({ runtime, packages: [grep], cases })
   } finally {
     await runtime.dispose()
   }

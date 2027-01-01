@@ -9,6 +9,10 @@ import { FAMILY } from "../../../tools/release-schema.ts"
 import lock from "../sources.lock.json" with { type: "json" }
 import { cases } from "./linux-cases.ts"
 import recording from "./linux-recording.json" with { type: "json" }
+import { cases as shellCases } from "./shell-cases.ts"
+import shellRecording from "./shell-recording.json" with { type: "json" }
+
+const source = lock.upstream.grep.archiveSha256
 
 // glibc prefixes errors with argv[0]. Gnulib uses getprogname(), which omits the directory.
 const diagnostics = [
@@ -35,7 +39,11 @@ async function checkDiagnostics(session: FamilyAcceptanceSession) {
 }
 
 export const grepAcceptanceCases: readonly FamilyAcceptanceCase[] = [
-  linuxAcceptance(FAMILY.GREP, cases, recording, lock.upstream.grep.archiveSha256),
+  linuxAcceptance(FAMILY.GREP, cases, recording, source),
+  {
+    ...linuxAcceptance(FAMILY.GREP, shellCases, shellRecording, source),
+    needs: [FAMILY.DASH],
+  },
   {
     family: FAMILY.GREP,
     name: "GNU diagnostics and binary match notices",
