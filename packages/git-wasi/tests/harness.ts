@@ -23,6 +23,7 @@ import {
 } from "@waffle-os/runtime"
 import { defineProgramPackage, type ProgramPackage } from "@waffle-os/runtime/programs"
 import { serveCopies, type CopiesServer } from "../../../tools/acceptance/copies-server.ts"
+import { expectBytes, required } from "../../../tools/acceptance/session.ts"
 import { runCountingTasks, type CountedRun } from "../../../tools/acceptance/task-count.ts"
 import { loadStagedProgramPackage } from "../../../tools/family-runtime-helpers.ts"
 import { gitWasiPackageRoot, nativeGitBinary } from "../scripts/build-git-wasi.ts"
@@ -686,11 +687,8 @@ async function runWaffleGitStep(
   }
 
   for (const [path, text] of Object.entries(step.checkFiles ?? {})) {
-    assert.deepEqual(
-      await readOptionalWaffleBytes(runtime, `/repo/${path}`),
-      Buffer.from(text),
-      path,
-    )
+    const bytes = await runtime.filesystem.readFile(`/repo/${path}`)
+    expectBytes(required(bytes, path), text, path)
   }
   const traceBytes = captureTrace2 ? await readOptionalWaffleBytes(runtime, tracePath) : undefined
   const trace2Launches = traceBytes ? parseTrace2Launches(traceBytes.toString("utf8")) : []
@@ -1095,7 +1093,7 @@ function runNativeGitStep(
   }
 
   for (const [path, text] of Object.entries(step.checkFiles ?? {})) {
-    assert.deepEqual(readFileSync(join(root, "repo", path)), Buffer.from(text), path)
+    expectBytes(readFileSync(join(root, "repo", path)), text, path)
   }
   const mappedStdout = applyNativePathFields(
     "stdout",
@@ -1260,6 +1258,7 @@ function assertStepExpectations(label: string, spec: GitStep, waffleOutcome: Ste
   if (spec.expectExit !== undefined) {
     assert.equal(waffleOutcome.exit, spec.expectExit, `${label}: unexpected exit code`)
   }
+  if (spec.expectStdout !== undefined) expectBytes(waffleOutcome.stdout, spec.expectStdout, label)
   if (spec.expectStdoutPrefix !== undefined) {
     const prefix = Buffer.from(spec.expectStdoutPrefix, "latin1")
     assert.ok(

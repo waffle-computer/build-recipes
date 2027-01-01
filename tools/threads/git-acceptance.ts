@@ -1,4 +1,10 @@
-import type { FamilyAcceptanceCase, FamilyAcceptanceSession } from "../acceptance/session.ts"
+import {
+  expectBytes,
+  required,
+  type FamilyAcceptanceCase,
+  type FamilyAcceptanceSession,
+} from "../acceptance/session.ts"
+import { encodingScenarios } from "../../packages/git-wasi/tests/encoding-scenarios.ts"
 import { cacheCase } from "../../packages/git-wasi/tests/credential-cache.ts"
 import { FAMILY } from "../release-schema.ts"
 import {
@@ -47,7 +53,7 @@ function check(value: unknown, message: string): asserts value {
 async function git(
   session: FamilyAcceptanceSession,
   cwd: string,
-  args: string[],
+  args: readonly string[],
   options: GitOptions = {},
 ) {
   const { runtime } = session
@@ -239,6 +245,29 @@ async function maintenance(session: FamilyAcceptanceSession) {
   )
 }
 
+async function encodings(session: FamilyAcceptanceSession) {
+  for (const [index, scenario] of encodingScenarios.entries()) {
+    const cwd = `/repo/encoding-${index}`
+    await session.filesystem.mkdirp(cwd)
+    for (const step of scenario.steps) await encodingStep(session, cwd, step)
+  }
+}
+
+async function encodingStep(
+  session: FamilyAcceptanceSession,
+  cwd: string,
+  step: (typeof encodingScenarios)[number]["steps"][number],
+) {
+  const fs = session.filesystem
+  if (step.kind === "write") return fs.writeFile(`${cwd}/${step.path}`, step.text)
+  if (step.kind === "remove") return fs.remove(`${cwd}/${step.path}`)
+  const stdout = await git(session, cwd, step.args, { exit: step.expectExit })
+  if (step.expectStdout !== undefined) expectBytes(stdout, step.expectStdout, step.args.join(" "))
+  for (const [path, bytes] of Object.entries(step.checkFiles ?? {})) {
+    expectBytes(required(await fs.readFile(`${cwd}/${path}`), path), bytes, path)
+  }
+}
+
 export const gitThreadCases: readonly FamilyAcceptanceCase[] = [
   {
     name: "git-wasi threaded external clean/smudge filters",
@@ -258,4 +287,9 @@ export const gitThreadCases: readonly FamilyAcceptanceCase[] = [
     run: maintenance,
   },
   cacheCase,
+  {
+    name: "git-wasi commit, patch and working tree encodings",
+    family: FAMILY.GIT_WASI,
+    run: encodings,
+  },
 ]

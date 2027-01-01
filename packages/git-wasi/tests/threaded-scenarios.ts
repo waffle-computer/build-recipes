@@ -1,3 +1,4 @@
+import { encodingScenarios } from "./encoding-scenarios.ts"
 import { FixtureName } from "./fixtures.ts"
 import type { GitScenario, ScenarioStep } from "./scenarios.ts"
 import {
@@ -192,3 +193,4 @@ export const THREADED_SCENARIOS: readonly GitScenario[] = Object.values(EntryMas
       ],
     },
   ])
+  .concat(encodingScenarios)

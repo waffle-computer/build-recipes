@@ -25,7 +25,7 @@ export type ScenarioStep =
       readonly cwd?: string
       readonly mask?: EntryMaskValue
       readonly env?: Readonly<Record<string, string>>
-      readonly checkFiles?: Readonly<Record<string, string>>
+      readonly checkFiles?: Readonly<Record<string, string | Uint8Array>>
       /** How many threads this step starts in Waffle, in Git and in the Git programs it runs. */
       readonly threads?: number
       readonly transport?: "index-pack" | "unpack-objects"
@@ -35,11 +35,12 @@ export type ScenarioStep =
       readonly requireTrace2Child?: RequiredTrace2Child
       readonly nativePathFields?: readonly NativePathField[]
       readonly expectExit?: number
+      readonly expectStdout?: string | Uint8Array
       readonly expectStdoutPrefix?: string
       readonly expectStderrExact?: string
       readonly verifyPackPrefix?: string
     }
-  | { readonly kind: "write"; readonly path: string; readonly text: string }
+  | { readonly kind: "write"; readonly path: string; readonly text: string | Uint8Array }
   | { readonly kind: "remove"; readonly path: string }
   | { readonly kind: "mkdir"; readonly path: string }
   | { readonly kind: "install-hook"; readonly path: string; readonly fixture: FixtureId }
