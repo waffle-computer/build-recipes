@@ -1,0 +1,24 @@
+{
+  "name": "@waffle-os/util-linux",
+  "version": "0.0.0",
+  "private": true,
+  "description": "column and rev from util-linux for Waffle OS.",
+  "license": "BSD-4-Clause-UC AND GPL-2.0-or-later AND LGPL-2.1-or-later",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/waffle-computer/build-recipes.git",
+    "directory": "packages/util-linux"
+  },
+  "type": "module",
+  "scripts": {
+    "build": "node scripts/build-util-linux.ts",
+    "prepare:source": "node scripts/build-util-linux.ts --prepare-only",
+    "notices": "node scripts/notices.ts",
+    "prepare:package": "bun run build && bun run notices",
+    "build:native": "node scripts/build-util-linux.ts --native",
+    "test:source": "node --test tests/source.test.ts",
+    "test:wasi": "bun test tests/util-linux-wasi.test.ts",
+    "typecheck": "tsc -p ."
+  },
+  "waffleHostInterface": 10
+}

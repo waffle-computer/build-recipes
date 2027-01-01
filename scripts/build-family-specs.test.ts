@@ -71,6 +71,41 @@ test("btop prepares pinned sources for cold and restored bundles and regenerates
   ])
 })
 
+test("util-linux rebuilds both programs offline into one folder", async () => {
+  const { rebuildRaw, rawRoutes } = buildFamilySpecs()[FAMILY.UTIL_LINUX]
+  if (!rebuildRaw) throw new Error("Missing util-linux offline rebuild")
+  const calls: (readonly string[])[] = []
+  const routes = await rebuildRaw({
+    family: FAMILY.UTIL_LINUX,
+    hydratedRoot: "/hydrated",
+    packageRoot: "/hydrated/packages/util-linux",
+    runtimeDir: "/runtime",
+    wafflifyArchivePath: "/cli",
+    sysroots: new Map([[wasiTarget, "/ordinary"]]),
+    upstreamArchives: [],
+    outputDir: "/output",
+    scratchDir: "/scratch",
+    programs: [],
+    env: {},
+    runOfflineCommand(_command, args) {
+      calls.push(args)
+      return ""
+    },
+  })
+  const script = "packages/util-linux/scripts/build-util-linux.ts"
+  expect(calls).toEqual([[script, "--raw-only", "--out", "/output", "--sysroot", "/ordinary"]])
+  const route = { routeId: "util-linux-upstream-c" }
+  expect(routes).toEqual([
+    { ...route, wasmPath: "/output/column.wasm" },
+    { ...route, wasmPath: "/output/rev.wasm" },
+  ])
+  const built = join(pkgDir(FAMILY.UTIL_LINUX), ".build")
+  expect(rawRoutes).toEqual([
+    { ...route, wasmPath: join(built, "column.wasm") },
+    { ...route, wasmPath: join(built, "rev.wasm") },
+  ])
+})
+
 test("btop rebuilds the raw file offline only with the hydrated threaded sysroot", async () => {
   const { rebuildRaw } = buildFamilySpecs()[FAMILY.BTOP]
   if (!rebuildRaw) throw new Error("Missing btop offline rebuild")
