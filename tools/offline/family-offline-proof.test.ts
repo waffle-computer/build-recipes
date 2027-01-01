@@ -43,8 +43,12 @@ import {
 } from "./offline-proof-fixture.ts"
 import { UPSTREAM_ARCHIVE_FAMILIES } from "./upstream-archives.ts"
 
-/** The tests start other processes, which can take seconds on a busy machine. */
-setDefaultTimeout(60_000)
+/**
+ * Only for a hang. The tests start other processes and write thousands of files, which takes ten
+ * seconds on a free machine and more than a minute on a busy one.
+ */
+const HANG_LIMIT_MS = 300_000
+setDefaultTimeout(HANG_LIMIT_MS)
 
 const REPO_ROOT = resolve(import.meta.dirname, "../..")
 function minimalGuest(): Uint8Array {
@@ -798,18 +802,15 @@ describe("verifyFamilyOfflineProof", () => {
   test(
     "rejects missing upstream archives for all archive-backed families before reading libc cache",
     runUpstreamArchiveFailureCheck,
-    60_000,
   )
 
   test(
     "verifies exact byte parity on Node replay and rejects gzip drift, omitted outputs, and evidence drift",
     runExactParityAndDriftChecks,
-    90_000,
   )
 
   test(
     "rebuilds raw Wasm strictly from hydrated archived sources and rejects missing inputs, checkout leaks, and raw digest drift",
     runOfflineRawRebuildChecks,
-    90_000,
   )
 })
