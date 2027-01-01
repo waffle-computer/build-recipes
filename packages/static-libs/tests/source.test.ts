@@ -150,6 +150,19 @@ describe("static-libs lock", () => {
     }
   })
 
+  test("the library that compiles each file declares its license", () => {
+    const files = [
+      [STATIC_LIBRARY.FREETYPE, "src/autofit/ft-hb.c", "MIT-Modern-Variant"],
+      [STATIC_LIBRARY.FREETYPE, "src/pcf/pcfutil.c", "MIT-open-group"],
+      [STATIC_LIBRARY.LIBJPEG_TURBO, "rdppm.c", "HPND-Pbmplus"],
+    ] as const
+    for (const [library, path, license] of files) {
+      const notices = compiledSourceNotices(staticLibraryUpstream(repoRoot, library))
+      assert.ok(notices.includes(`## ${library} / ${path}`), path)
+      assert.ok(lock[library].spdx.split(" AND ").includes(license), `${path} needs ${license}`)
+    }
+  })
+
   test("only copyleft opt-in families link copyleft static libraries", () => {
     const optIn: ReadonlySet<string> = new Set(COPYLEFT_OPT_IN_FAMILIES)
     for (const [family, linked] of Object.entries(FAMILY_STATIC_LIBRARIES)) {
