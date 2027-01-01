@@ -1052,10 +1052,15 @@ export function assembleProgramRelease(options: AssembleReleaseOptions): Assembl
       expectedSourceTree,
       `Bundle ${family} sourceTree disagrees with tagged Git tree`,
     )
+    const { releaseTag } = bundle.manifest
+    assert.ok(
+      releaseTag === undefined || releaseTag === options.tag,
+      `Bundle ${family} was built for release ${String(releaseTag)}, not ${options.tag}`,
+    )
     assertNoticesNameSource(
       family,
       readFileSync(join(bundle.publicDir, `${family}-NOTICES.txt`), "utf8"),
-      { repoRoot, sourceCommit, releaseTag: bundle.manifest.releaseTag },
+      { repoRoot, sourceCommit, releaseTag },
     )
     const spdxObj = spdxByFamily.get(family)!
     const verifiedSource = verifyFamilySourceArchiveAsData(
