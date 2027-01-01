@@ -103,6 +103,7 @@ const FAMILY_UPSTREAM_NAMES = {
   [FAMILY.SQLITE3]: "sqlite",
   [FAMILY.TAR]: "libarchive",
   [FAMILY.TREE]: FAMILY.TREE,
+  [FAMILY.UTIL_LINUX]: FAMILY.UTIL_LINUX,
 } as const
 export type CompiledFamily = keyof typeof FAMILY_UPSTREAM_NAMES
 
