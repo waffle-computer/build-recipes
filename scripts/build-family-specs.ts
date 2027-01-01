@@ -86,7 +86,7 @@ function offlineRawRebuild(
 }
 
 function singleProgramSpec(
-  family: typeof FAMILY.BTOP | typeof FAMILY.FASTFETCH,
+  family: typeof FAMILY.BTOP | typeof FAMILY.FASTFETCH | typeof FAMILY.SQLITE3,
   target: WasiTarget,
 ): FamilyProducerSpec {
   const cwd = pkgDir(family)
@@ -1183,6 +1183,7 @@ export function buildFamilySpecs(): Readonly<Record<OnboardedFamily, FamilyProdu
         },
       ],
     },
+    [FAMILY.SQLITE3]: singleProgramSpec(FAMILY.SQLITE3, wasiTarget),
     tar: {
       family: "tar",
       prepareSteps: [

@@ -21,6 +21,7 @@ export const stagedProgramFamilies = [
   FAMILY.PYTHON,
   FAMILY.RIPGREP,
   FAMILY.SED,
+  FAMILY.SQLITE3,
   FAMILY.TAR,
 ] as const
 

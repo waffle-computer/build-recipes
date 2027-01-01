@@ -531,6 +531,15 @@ export const QUALIFICATION_POLICY_BY_FAMILY: Readonly<
     expectedStatus: 0,
     expectedStdoutContains: "sed",
   }),
+  [FAMILY.SQLITE3]: hostedRunPolicy({
+    family: FAMILY.SQLITE3,
+    programId: FAMILY.SQLITE3,
+    path: "/usr/bin/sqlite3",
+    // The probe has no HOME, and SQLite warns when it looks for a start-up file there.
+    argv: ["-noinit", ":memory:", "SELECT sqlite_version()"],
+    expectedStatus: 0,
+    expectedStdout: "3.55.0\n",
+  }),
   [FAMILY.TAR]: hostedRunPolicy({
     family: FAMILY.TAR,
     programId: "tar",

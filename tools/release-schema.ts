@@ -36,6 +36,7 @@ export const FAMILY = {
   PYTHON: "python",
   RIPGREP: "ripgrep",
   SED: "sed",
+  SQLITE3: "sqlite3",
   TAR: "tar",
 } as const
 
@@ -58,6 +59,7 @@ export const CANONICAL_FAMILIES = [
   FAMILY.PYTHON,
   FAMILY.RIPGREP,
   FAMILY.SED,
+  FAMILY.SQLITE3,
   FAMILY.TAR,
 ] as const
 
@@ -142,10 +144,11 @@ export const CANONICAL_PROGRAMS: Readonly<Record<CanonicalFamily, readonly strin
   python: ["python"],
   ripgrep: ["rg", "rg-threads"],
   sed: ["sed"],
+  [FAMILY.SQLITE3]: [FAMILY.SQLITE3],
   tar: ["tar"],
 } as const
 
-export const CANONICAL_PROGRAM_COUNT = 65
+export const CANONICAL_PROGRAM_COUNT = 66
 
 export const RELEASE_PROGRAMS: Readonly<Record<KnownFamily, readonly string[]>> = {
   ...CANONICAL_PROGRAMS,
@@ -290,6 +293,7 @@ export const FAMILY_PAYLOADS: Readonly<Record<KnownFamily, readonly ReleasePaylo
   [FAMILY.PYTHON]: [{ name: PYTHON_STDLIB_PAYLOAD, mountPath: "/" }],
   ripgrep: [],
   sed: [],
+  [FAMILY.SQLITE3]: [],
   tar: [],
 }
 
@@ -314,6 +318,7 @@ export const FAMILY_PAYLOAD_REQUIRES: Readonly<
   [FAMILY.PYTHON]: [],
   ripgrep: [],
   sed: [],
+  [FAMILY.SQLITE3]: [],
   tar: [],
 }
 

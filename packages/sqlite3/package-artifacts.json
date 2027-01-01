@@ -1,0 +1,18 @@
+{
+  "files": [
+    "dist/sqlite3.wasm",
+    "dist/sqlite3-program.json",
+    "dist/sqlite3.wasm.gz",
+    "dist/sqlite3.wasm.br",
+    "dist/sqlite3.sizes.json",
+    "dist/THIRD_PARTY_NOTICES.txt"
+  ],
+  "programs": [
+    {
+      "id": "sqlite3",
+      "target": "wasm32-wasip1",
+      "path": "/usr/bin/sqlite3",
+      "aliases": []
+    }
+  ]
+}
