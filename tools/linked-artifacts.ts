@@ -2,8 +2,8 @@ import assert from "node:assert/strict"
 import { readFileSync } from "node:fs"
 import { basename } from "node:path"
 import {
+  GO_MAXIMUM_PAGES,
   ProgramOptimizationLevel,
-  SHARED_MEMORY_MAX_PAGES,
   VerificationMode,
   verifyWasiGuest,
   WASI_THREADS_TARGET,
@@ -241,13 +241,11 @@ export const LINKED_ARTIFACTS: readonly LinkedRoute[] = [
   },
   { id: "jq-upstream-c", packageName: "jq", commands: ["jq"], target: wasiTarget },
   {
-    // Go's collector lets the heap grow to twice what a document takes, so yq needs over 256 MiB for
-    // 1 MB of YAML. Its private memory only takes what it uses.
     id: "yq-upstream-go",
     packageName: FAMILY.YQ,
     commands: [FAMILY.YQ],
     target: wasiTarget,
-    packedMaximumPages: SHARED_MEMORY_MAX_PAGES,
+    packedMaximumPages: GO_MAXIMUM_PAGES,
   },
 ]
 
