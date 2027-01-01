@@ -70,7 +70,7 @@ runs:
     - name: Provision digest-checked wasi-libc sysroot
       uses: ./.github/actions/wasi-libc-cache
       with:
-        target: ${{ (inputs.family == 'btop' || inputs.family == 'xan') && 'wasm32-wasip1-threads' || (inputs.family == 'blender' || inputs.family == 'coreutils' || inputs.family == 'git-wasi' || inputs.family == 'python' || inputs.family == 'ripgrep') && 'wasm32-wasip1,wasm32-wasip1-threads' || 'wasm32-wasip1' }}
+        target: ${{ inputs.family == 'btop' && 'wasm32-wasip1-threads' || (inputs.family == 'blender' || inputs.family == 'coreutils' || inputs.family == 'git-wasi' || inputs.family == 'python' || inputs.family == 'ripgrep' || inputs.family == 'xan') && 'wasm32-wasip1,wasm32-wasip1-threads' || 'wasm32-wasip1' }}
         # btop and blender use libc++ directly. The static library builds need it for CMake.
         cxx: ${{ (inputs.family == 'btop' || inputs.family == 'blender' || inputs.family == 'file' || inputs.family == 'git-wasi' || inputs.family == 'libarchive' || inputs.family == 'python' || inputs.family == 'tar') && 'true' || 'false' }}
 
