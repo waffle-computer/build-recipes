@@ -121,7 +121,6 @@ const RUST_SOURCE_FAMILIES: ReadonlySet<KnownFamily> = new Set([
   FAMILY.HOSTCTL,
   FAMILY.INIT,
   "ripgrep",
-  "sed",
 ])
 
 export function isRustFamily(family: KnownFamily): boolean {
@@ -554,17 +553,25 @@ export const familyKeySpecs: Readonly<Record<StagedProgramFamily, FamilyKeySpec>
     requiredAnchors: ["setup-tools", "program-sdk", "program-optimizer", "wasi-libc-cache"],
     trackedInputPaths: sharedBaseInputs.concat(sharedRustInputs, ["packages/ripgrep"]),
   },
-  sed: {
-    family: "sed",
+  [FAMILY.SED]: {
+    family: FAMILY.SED,
     targets: [wasiTarget],
-    needsCargo: true,
+    needsCargo: false,
     needsNativeCc: false,
     needsBison: false,
     needsCmakeNinja: false,
-    needsLocales: true,
+    needsLocales: false,
     needsPythonDriver: false,
     requiredAnchors: ["setup-tools", "program-sdk", "program-optimizer", "wasi-libc-cache"],
-    trackedInputPaths: sharedBaseInputs.concat(sharedRustInputs, ["packages/sed"]),
+    trackedInputPaths: sharedBaseInputs.concat([
+      ".github/actions/ubuntu-main-archive",
+      ".github/actions/wasi-sdk",
+      "scripts/download-upstream-archives.ts",
+      "scripts/provision-wasi-libc.ts",
+      "tools/pinned-source.ts",
+      "tools/release-schema.ts",
+      "packages/sed",
+    ]),
   },
   [FAMILY.SQLITE3]: {
     family: FAMILY.SQLITE3,

@@ -1,5 +1,12 @@
 {
-  "files": ["dist/sed.wasm", "dist/sed-program.json", "dist/THIRD_PARTY_NOTICES.txt"],
+  "files": [
+    "dist/sed.wasm",
+    "dist/sed-program.json",
+    "dist/sed.wasm.gz",
+    "dist/sed.wasm.br",
+    "dist/sed.sizes.json",
+    "dist/THIRD_PARTY_NOTICES.txt"
+  ],
   "programs": [
     {
       "id": "sed",

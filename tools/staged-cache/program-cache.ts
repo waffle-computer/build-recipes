@@ -301,12 +301,12 @@ export const familySnapshotSpecs: Readonly<Record<StagedProgramFamily, FamilySna
     excludedDistFiles: ["dist/rg.NOTICES.txt"],
     recreatePublic: false,
   },
-  sed: {
-    family: "sed",
+  [FAMILY.SED]: {
+    family: FAMILY.SED,
     packageDir: "packages/sed",
-    rawDir: ".build/sed/wasm32-wasip1/release",
-    rawPrograms: [{ name: "sed", rawFile: "sed.wasm" }],
-    usesLocales: true,
+    rawDir: "packages/sed/.build",
+    rawPrograms: [{ name: FAMILY.SED, rawFile: "sed.wasm" }],
+    usesLocales: false,
     excludedDistFiles: ["dist/THIRD_PARTY_NOTICES.txt"],
     recreatePublic: false,
   },

@@ -17,10 +17,7 @@ import { patchBuildScript, sha256, sourceIdentity } from "./patch.ts"
 import { expectedProgramLocalePolicy, selectCatalogs, unmodifiedCoreutils } from "./selection.ts"
 import type { WasiTarget } from "@waffle-os/runtime/tooling"
 
-import { FAMILY } from "../release-schema.ts"
-
 const LOCALE_PROGRAM = {
-  SED: FAMILY.SED,
   FIND: "find",
   XARGS: "xargs",
 } as const
@@ -96,7 +93,6 @@ export function programLocalePackages(manifest: string, env: NodeJS.ProcessEnv):
 }
 
 function localeManifest(root: string, program: string): string {
-  if (program === LOCALE_PROGRAM.SED) return resolve(root, "packages/sed/Cargo.toml")
   if (program === LOCALE_PROGRAM.FIND || program === LOCALE_PROGRAM.XARGS) {
     return resolve(root, "packages/findutils/Cargo.toml")
   }
