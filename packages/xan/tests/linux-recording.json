@@ -1,0 +1,921 @@
+{
+  "source": "1f71be74b1d2dc1c5a1ab0a60b593692b371470e8b50e67cd2ba1396efe30dec",
+  "cases": [
+    {
+      "name": "version, no command, unknown command and unknown option",
+      "definition": "f732175f75b6e530791cd953d08a2a7fae31de066554d75ea0d8314aac5694eb",
+      "run": [
+        {
+          "argv": ["xan", "--version"],
+          "status": 0,
+          "stdout": "0.61.0\n",
+          "stderr": ""
+        },
+        {
+          "argv": ["xan"],
+          "status": 0,
+          "stdout": "xan (v0.61.0) is a suite of CSV command line utilities.\n\nPlease choose one of the following commands/flags:\n\n    help        Get help regarding the expression language\n    --version   Print the tool's version\n\n## Explore & visualize\n    count       Count rows in file\n    headers (h) Show header names\n    view    (v) Preview a CSV file in a human-friendly way\n    flatten (f) Display a flattened version of each row of a file\n    hist        Print a histogram with rows of CSV file as bars\n    plot        Draw a scatter plot or line chart\n    heatmap     Draw a heatmap of a CSV matrix\n    spark       Draw ascii sparklines (e.g. ââââââ) from CSV data\n    progress    Display a progress bar while reading CSV data\n\n## Search & filter\n    search      Search for (or replace) patterns in CSV data\n    filter      Only keep some CSV rows based on an evaluated expression\n    head        First rows of CSV file\n    tail        Last rows of CSV file\n    slice       Slice rows of CSV file\n    top         Find top rows of a CSV file according to some column\n    sample      Randomly sample CSV data\n    bisect      Binary search on sorted CSV data\n\n## Sort & deduplicate\n    sort        Sort CSV data\n    dedup       Deduplicate a CSV file\n    shuffle     Shuffle CSV data\n\n## Aggregate\n    frequency (freq) Show frequency tables\n    groupby          Aggregate data by groups of a CSV file\n    stats            Compute basic statistics\n    agg              Aggregate data from CSV file\n    bins             Dispatch numeric columns into bins\n    window           Compute window aggregations (cumsum, rolling mean, lag etc.)\n\n## Combine multiple CSV files\n    cat         Concatenate by row or column\n    join        Join CSV files\n    merge       Merge multiple similar already sorted CSV files\n\n## Add, transform, drop and move columns\n    select      Select columns from a CSV file\n    drop        Drop columns from a CSV file\n    map         Create a new column by evaluating an expression on each CSV row\n    transform   Transform a column by evaluating an expression on each CSV row\n    enum        Enumerate CSV file by preprending an index column\n    fill        Fill empty cells\n    complete    Add missing rows in a column of contiguous values\n    blank       Blank down contiguous identical cell values\n    separate    Split a single column into multiple ones\n\n## Format, convert & recombobulate\n    behead        Drop header from CSV file\n    rename        Rename columns of a CSV file\n    input         Read unusually formatted CSV data\n    fixlengths    Makes all rows have same length\n    fmt           Format CSV output (change field delimiter)\n    explode       Explode rows based on some column separator\n    implode       Collapse consecutive identical rows based on a diverging column\n    from          Convert a variety of formats to CSV\n    to            Convert a CSV file to a variety of data formats\n    scrape        Scrape HTML into CSV data\n    reverse       Reverse rows of CSV data\n\n## Transpose & pivot\n    transpose (t)            Transpose CSV file\n    pivot     (pivot-wider)  Split distinct values of a column into their own columns\n    unpivot   (pivot-longer) Stack multiple columns into fewer columns\n\n## Split a CSV file into multiple\n    split       Split CSV data into chunks\n    partition   Partition CSV data based on a column value\n\n## Parallelization\n    parallel (p) Map-reduce-like parallel computation\n\n## Generate CSV files\n    range       Create a CSV file from a numerical range\n\n## Lexicometry & fuzzy matching\n    tokenize    Tokenize a text column\n    vocab       Build a vocabulary over tokenized documents\n\n## Matrix & network-related commands\n    matrix      Convert CSV data to matrix data\n    network     Convert CSV data to network data\n\n## Scripting\n    run   Run a xan pipeline or script\n    eval  Evaluate/debug a single expression\n\n",
+          "stderr": ""
+        },
+        {
+          "argv": ["xan", "nothing"],
+          "status": 1,
+          "stdout": "",
+          "stderr": "xan: unknown command \"nothing\"! Use xan --help to review available commands.\n"
+        },
+        {
+          "argv": ["xan", "count", "--nothing"],
+          "status": 1,
+          "stdout": "",
+          "stderr": "Usage:\n    xan count [options] [<input>]\n\nUnknown flag: '--nothing' Use the -h/--help flag for more information.\n"
+        },
+        {
+          "argv": ["xan", "slice", "--help"],
+          "status": 0,
+          "stdout": "…4362 bytes, sha256 e22c1dc954df5d820dcbfd03479e2198a69e527be3538620836747bde9235e4b",
+          "stderr": ""
+        }
+      ],
+      "files": []
+    },
+    {
+      "name": "count and headers of files, stdin and several files",
+      "definition": "038d8869ba9d3bb3d48ff52378e39ee9ee0c85b0b863b356a6b8271f39b4b657",
+      "run": [
+        {
+          "argv": ["xan", "count", "people.csv"],
+          "status": 0,
+          "stdout": "5\n",
+          "stderr": ""
+        },
+        {
+          "argv": ["xan", "count", "-n", "people.csv"],
+          "status": 0,
+          "stdout": "6\n",
+          "stderr": ""
+        },
+        {
+          "argv": ["xan", "count", "-H"],
+          "status": 0,
+          "stdout": "5\n",
+          "stderr": ""
+        },
+        {
+          "argv": ["xan", "count", "empty.csv"],
+          "status": 0,
+          "stdout": "0\n",
+          "stderr": ""
+        },
+        {
+          "argv": ["xan", "count", "only.csv"],
+          "status": 0,
+          "stdout": "0\n",
+          "stderr": ""
+        },
+        {
+          "argv": ["xan", "headers", "people.csv"],
+          "status": 0,
+          "stdout": "0 name\n1 city\n2 age\n3 joined\n",
+          "stderr": ""
+        },
+        {
+          "argv": ["xan", "headers", "-j", "people.csv", "ages.csv"],
+          "status": 0,
+          "stdout": "people.csv\nname\ncity\nage\njoined\n\nages.csv\nname\nteam\n\nAll files don't have the same headers!\nDiverging headers: age, city, joined, team\n",
+          "stderr": ""
+        },
+        {
+          "argv": ["xan", "headers", "--csv", "people.csv", "ages.csv"],
+          "status": 0,
+          "stdout": "people.csv,ages.csv\nname,name\ncity,team\nage,\njoined,\n",
+          "stderr": ""
+        },
+        {
+          "argv": ["xan", "h", "--color", "always", "ages.csv"],
+          "status": 0,
+          "stdout": "0 name\n1 team\n",
+          "stderr": ""
+        },
+        {
+          "argv": ["xan", "headers", "empty.csv"],
+          "status": 0,
+          "stdout": "",
+          "stderr": ""
+        }
+      ],
+      "files": [
+        [
+          "ages.csv",
+          "file 644 time 1767323045000000000 \"name,team\\nAda,red\\nGrace,blue\\nKen,red\\nAda,green\\n\""
+        ],
+        ["empty.csv", "file 644 time 1767323045000000000 \"\""],
+        ["only.csv", "file 644 time 1767323045000000000 \"a,b\\n\""],
+        [
+          "people.csv",
+          "file 644 time 1767323045000000000 \"name,city,age,joined\\nAda,\\\"London, UK\\\",36,2024-02-29\\nGrace,\\\"New York\\\",85,2023-12-31\\n\\\"Linus \\\"\\\"Lin\\\"\\\"\\\",Helsinki,55,2024-02-29\\nBarbara,\\\"Boston\\nMA\\\",28,2022-07-01\\nZoÃ«,Paris,,2021-01-15\\n\""
+        ]
+      ]
+    },
+    {
+      "name": "view and flatten in fixed widths",
+      "definition": "43d8762c025edf8dec4935c3630bccbf0776b0224b75719918fb9c7f61da5cb8",
+      "run": [
+        {
+          "argv": ["xan", "view", "people.csv"],
+          "status": 0,
+          "stdout": "\nDisplaying 4 cols from 5 rows of people.csv\nâââââ¬ââââââââââââââ¬âââââââââââââ¬ââââââââââ¬âââââââââââââ\nâ - â name        â city       â age     â joined     â\nâââââ¼ââââââââââââââ¼âââââââââââââ¼ââââââââââ¼âââââââââââââ¤\nâ 0 â Ada         â London, UK â      36 â 2024-02-29 â\nâ 1 â Grace       â New York   â      85 â 2023-12-31 â\nâ 2 â Linus \"Lin\" â Helsinki   â      55 â 2024-02-29 â\nâ 3 â Barbara     â Boston\\nMA â      28 â 2022-07-01 â\nâ 4 â ZoÃ«         â Paris      â <empty> â 2021-01-15 â\nâââââ¼ââââââââââââââ¼âââââââââââââ¼ââââââââââ¼âââââââââââââ¤\nâ - â name        â city       â age     â joined     â\nâââââ´ââââââââââââââ´âââââââââââââ´ââââââââââ´âââââââââââââ\nDisplaying 4 cols from 5 rows of people.csv\n\n",
+          "stderr": ""
+        },
+        {
+          "argv": ["xan", "view", "--cols", "40", "people.csv"],
+          "status": 0,
+          "stdout": "\nDisplaying 2/4 cols from 5 rows of people.csv\nâââââ¬ââââââââââââââ¬ââââ¬âââââââââââââ\nâ - â name        â â¦ â joined     â\nâââââ¼ââââââââââââââ¼ââââ¼âââââââââââââ¤\nâ 0 â Ada         â â¦ â 2024-02-29 â\nâ 1 â Grace       â â¦ â 2023-12-31 â\nâ 2 â Linus \"Lin\" â â¦ â 2024-02-29 â\nâ 3 â Barbara     â â¦ â 2022-07-01 â\nâ 4 â ZoÃ«         â â¦ â 2021-01-15 â\nâââââ¼ââââââââââââââ¼ââââ¼âââââââââââââ¤\nâ - â name        â â¦ â joined     â\nâââââ´ââââââââââââââ´ââââ´âââââââââââââ\nDisplaying 2/4 cols from 5 rows of people.csv\n\n",
+          "stderr": ""
+        },
+        {
+          "argv": ["xan", "v", "--cols", "120", "--color", "always", "-l", "2", "people.csv"],
+          "status": 0,
+          "stdout": "\nDisplaying \u001b[36m4\u001b[0m cols from \u001b[36m2\u001b[0m first rows of \u001b[2mpeople.csv\u001b[0m\n\u001b[2mâââââ¬ââââââââ¬âââââââââââââ¬ââââââ¬âââââââââââââ\u001b[0m\n\u001b[2mâ \u001b[0m\u001b[2m-\u001b[0m\u001b[2m â \u001b[0m\u001b[1mname \u001b[0m\u001b[2m â \u001b[0m\u001b[1mcity      \u001b[0m\u001b[2m â \u001b[0m\u001b[1mage\u001b[0m\u001b[2m â \u001b[0m\u001b[1mjoined    \u001b[0m\u001b[2m â\u001b[0m\n\u001b[2mâââââ¼ââââââââ¼âââââââââââââ¼ââââââ¼âââââââââââââ¤\u001b[0m\n\u001b[2mâ \u001b[0m\u001b[2m0\u001b[0m\u001b[2m â \u001b[0m\u001b[32mAda  \u001b[0m\u001b[2m â \u001b[0m\u001b[32mLondon, UK\u001b[0m\u001b[2m â \u001b[0m\u001b[31m 36\u001b[0m\u001b[2m â \u001b[0m\u001b[35m2024-02-29\u001b[0m\u001b[2m â\u001b[0m\n\u001b[2mâ \u001b[0m\u001b[2m1\u001b[0m\u001b[2m â \u001b[0m\u001b[32mGrace\u001b[0m\u001b[2m â \u001b[0m\u001b[32mNew York  \u001b[0m\u001b[2m â \u001b[0m\u001b[31m 85\u001b[0m\u001b[2m â \u001b[0m\u001b[35m2023-12-31\u001b[0m\u001b[2m â\u001b[0m\n\u001b[2mâ \u001b[0m\u001b[2mâ¦\u001b[0m\u001b[2m â \u001b[0m\u001b[2mâ¦    \u001b[0m\u001b[2m â \u001b[0m\u001b[2mâ¦         \u001b[0m\u001b[2m â \u001b[0m\u001b[2m  â¦\u001b[0m\u001b[2m â \u001b[0m\u001b[2mâ¦         \u001b[0m\u001b[2m â\u001b[0m\n\u001b[2mâââââ¼ââââââââ¼âââââââââââââ¼ââââââ¼âââââââââââââ¤\u001b[0m\n\u001b[2mâ \u001b[0m\u001b[2m-\u001b[0m\u001b[2m â \u001b[0m\u001b[1mname \u001b[0m\u001b[2m â \u001b[0m\u001b[1mcity      \u001b[0m\u001b[2m â \u001b[0m\u001b[1mage\u001b[0m\u001b[2m â \u001b[0m\u001b[1mjoined    \u001b[0m\u001b[2m â\u001b[0m\n\u001b[2mâââââ´ââââââââ´âââââââââââââ´ââââââ´âââââââââââââ\u001b[0m\nDisplaying \u001b[36m4\u001b[0m cols from \u001b[36m2\u001b[0m first rows of \u001b[2mpeople.csv\u001b[0m\n\n",
+          "stderr": ""
+        },
+        {
+          "argv": ["xan", "view", "-I", "-M", "people.csv"],
+          "status": 0,
+          "stdout": "\nâââââââââââââââ¬âââââââââââââ¬ââââââââââ¬âââââââââââââ\nâ name        â city       â age     â joined     â\nâââââââââââââââ¼âââââââââââââ¼ââââââââââ¼âââââââââââââ¤\nâ Ada         â London, UK â      36 â 2024-02-29 â\nâ Grace       â New York   â      85 â 2023-12-31 â\nâ Linus \"Lin\" â Helsinki   â      55 â 2024-02-29 â\nâ Barbara     â Boston\\nMA â      28 â 2022-07-01 â\nâ ZoÃ«         â Paris      â <empty> â 2021-01-15 â\nâââââââââââââââ¼âââââââââââââ¼ââââââââââ¼âââââââââââââ¤\nâ name        â city       â age     â joined     â\nâââââââââââââââ´âââââââââââââ´ââââââââââ´âââââââââââââ\n\n",
+          "stderr": ""
+        },
+        {
+          "argv": ["xan", "view", "--theme", "nothing", "people.csv"],
+          "status": 1,
+          "stdout": "",
+          "stderr": "xan view: unknown \"nothing\" theme!\n"
+        },
+        {
+          "argv": ["xan", "flatten", "--cols", "50", "people.csv"],
+          "status": 0,
+          "stdout": "Row nÂ°0\nââââââââââââââââââââââââââââââââââââââââââââââââââ\nname   Ada\ncity   London, UK\nage    36\njoined 2024-02-29\n\nRow nÂ°1\nââââââââââââââââââââââââââââââââââââââââââââââââââ\nname   Grace\ncity   New York\nage    85\njoined 2023-12-31\n\nRow nÂ°2\nââââââââââââââââââââââââââââââââââââââââââââââââââ\nname   Linus \"Lin\"\ncity   Helsinki\nage    55\njoined 2024-02-29\n\nRow nÂ°3\nââââââââââââââââââââââââââââââââââââââââââââââââââ\nname   Barbara\ncity   Boston\nMA\nage    28\njoined 2022-07-01\n\nRow nÂ°4\nââââââââââââââââââââââââââââââââââââââââââââââââââ\nname   ZoÃ«\ncity   Paris\nage    <empty>\njoined 2021-01-15\n",
+          "stderr": ""
+        }
+      ],
+      "files": [
+        [
+          "people.csv",
+          "file 644 time 1767323045000000000 \"name,city,age,joined\\nAda,\\\"London, UK\\\",36,2024-02-29\\nGrace,\\\"New York\\\",85,2023-12-31\\n\\\"Linus \\\"\\\"Lin\\\"\\\"\\\",Helsinki,55,2024-02-29\\nBarbara,\\\"Boston\\nMA\\\",28,2022-07-01\\nZoÃ«,Paris,,2021-01-15\\n\""
+        ]
+      ]
+    },
+    {
+      "name": "select, search, filter and slice",
+      "definition": "6ebfdd440ecb3ebcc6337341bf06b27159a4769be5f468451c9ab7e5faf85c04",
+      "run": [
+        {
+          "argv": ["xan", "select", "city,name", "people.csv"],
+          "status": 0,
+          "stdout": "city,name\n\"London, UK\",Ada\n\"New York\",Grace\nHelsinki,\"Linus \"\"Lin\"\"\"\n\"Boston\nMA\",Barbara\nParis,ZoÃ«\n",
+          "stderr": ""
+        },
+        {
+          "argv": ["xan", "select", "!age", "people.csv"],
+          "status": 0,
+          "stdout": "name,city,joined\nAda,\"London, UK\",2024-02-29\nGrace,\"New York\",2023-12-31\n\"Linus \"\"Lin\"\"\",Helsinki,2024-02-29\nBarbara,\"Boston\nMA\",2022-07-01\nZoÃ«,Paris,2021-01-15\n",
+          "stderr": ""
+        },
+        {
+          "argv": ["xan", "select", "-e", "name, age * 2 as double", "people.csv"],
+          "status": 1,
+          "stdout": "name,double\nAda,72\nGrace,170\n\"Linus \"\"Lin\"\"\",110\nBarbara,56\n",
+          "stderr": "xan select: mul() cannot safely cast Bytes(\"\") from type \"bytes\" to type \"number\"\n"
+        },
+        {
+          "argv": ["xan", "select", "nothing", "people.csv"],
+          "status": 1,
+          "stdout": "",
+          "stderr": "xan select: 'nothing' does not exist as a named header in the given CSV data.\n"
+        },
+        {
+          "argv": ["xan", "search", "-s", "city", "on", "people.csv"],
+          "status": 0,
+          "stdout": "name,city,age,joined\nAda,\"London, UK\",36,2024-02-29\nBarbara,\"Boston\nMA\",28,2022-07-01\n",
+          "stderr": ""
+        },
+        {
+          "argv": ["xan", "search", "-r", "^[A-G].*a$", "people.csv"],
+          "status": 0,
+          "stdout": "name,city,age,joined\nAda,\"London, UK\",36,2024-02-29\nBarbara,\"Boston\nMA\",28,2022-07-01\n",
+          "stderr": ""
+        },
+        {
+          "argv": ["xan", "search", "-v", "-e", "Ada", "people.csv"],
+          "status": 0,
+          "stdout": "name,city,age,joined\nGrace,New York,85,2023-12-31\n\"Linus \"\"Lin\"\"\",Helsinki,55,2024-02-29\nBarbara,\"Boston\nMA\",28,2022-07-01\nZoÃ«,Paris,,2021-01-15\n",
+          "stderr": ""
+        },
+        {
+          "argv": ["xan", "search", "-r", "(", "people.csv"],
+          "status": 1,
+          "stdout": "",
+          "stderr": "xan search: Syntax(\n~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~\nregex parse error:\n    (\n    ^\nerror: unclosed group\n~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~\n)\n"
+        },
+        {
+          "argv": ["xan", "filter", "age > 30", "people.csv"],
+          "status": 1,
+          "stdout": "name,city,age,joined\nAda,\"London, UK\",36,2024-02-29\nGrace,New York,85,2023-12-31\n\"Linus \"\"Lin\"\"\",Helsinki,55,2024-02-29\n",
+          "stderr": "xan filter: > cannot safely cast Bytes(\"\") from type \"bytes\" to type \"number\"\n"
+        },
+        {
+          "argv": ["xan", "slice", "-s", "1", "-e", "3", "people.csv"],
+          "status": 0,
+          "stdout": "name,city,age,joined\nGrace,New York,85,2023-12-31\n\"Linus \"\"Lin\"\"\",Helsinki,55,2024-02-29\n",
+          "stderr": ""
+        },
+        {
+          "argv": ["xan", "slice", "-L", "2", "people.csv"],
+          "status": 0,
+          "stdout": "name,city,age,joined\nBarbara,\"Boston\nMA\",28,2022-07-01\nZoÃ«,Paris,,2021-01-15\n",
+          "stderr": ""
+        },
+        {
+          "argv": ["xan", "slice", "-I", "0,3", "people.csv"],
+          "status": 0,
+          "stdout": "name,city,age,joined\nAda,\"London, UK\",36,2024-02-29\nBarbara,\"Boston\nMA\",28,2022-07-01\n",
+          "stderr": ""
+        },
+        {
+          "argv": ["xan", "slice", "-l", "1"],
+          "status": 0,
+          "stdout": "name,city,age,joined\nAda,\"London, UK\",36,2024-02-29\n",
+          "stderr": ""
+        }
+      ],
+      "files": [
+        [
+          "people.csv",
+          "file 644 time 1767323045000000000 \"name,city,age,joined\\nAda,\\\"London, UK\\\",36,2024-02-29\\nGrace,\\\"New York\\\",85,2023-12-31\\n\\\"Linus \\\"\\\"Lin\\\"\\\"\\\",Helsinki,55,2024-02-29\\nBarbara,\\\"Boston\\nMA\\\",28,2022-07-01\\nZoÃ«,Paris,,2021-01-15\\n\""
+        ]
+      ]
+    },
+    {
+      "name": "sort, dedup and join",
+      "definition": "0a48b64e1a25a9a5aa7a1ee7767c3525283b187e47fd840d825aa354bd84a1a7",
+      "run": [
+        {
+          "argv": ["xan", "sort", "-s", "name", "people.csv"],
+          "status": 0,
+          "stdout": "name,city,age,joined\nAda,\"London, UK\",36,2024-02-29\nBarbara,\"Boston\nMA\",28,2022-07-01\nGrace,New York,85,2023-12-31\n\"Linus \"\"Lin\"\"\",Helsinki,55,2024-02-29\nZoÃ«,Paris,,2021-01-15\n",
+          "stderr": ""
+        },
+        {
+          "argv": ["xan", "sort", "-N", "-R", "-s", "age", "people.csv"],
+          "status": 0,
+          "stdout": "name,city,age,joined\nGrace,New York,85,2023-12-31\n\"Linus \"\"Lin\"\"\",Helsinki,55,2024-02-29\nAda,\"London, UK\",36,2024-02-29\nBarbara,\"Boston\nMA\",28,2022-07-01\nZoÃ«,Paris,,2021-01-15\n",
+          "stderr": ""
+        },
+        {
+          "argv": ["xan", "sort", "-u", "-s", "joined", "people.csv"],
+          "status": 0,
+          "stdout": "name,city,age,joined\nZoÃ«,Paris,,2021-01-15\nBarbara,\"Boston\nMA\",28,2022-07-01\nGrace,New York,85,2023-12-31\nAda,\"London, UK\",36,2024-02-29\n",
+          "stderr": ""
+        },
+        {
+          "argv": ["xan", "sort", "--check", "-s", "name", "people.csv"],
+          "status": 1,
+          "stdout": "",
+          "stderr": "xan sort: file is NOT sorted!\n     Previous record (index 2) Diverging record (index 3)\nname Linus \"Lin\" Barbara\n"
+        },
+        {
+          "argv": ["xan", "dedup", "-s", "name", "ages.csv"],
+          "status": 0,
+          "stdout": "name,team\nAda,red\nGrace,blue\nKen,red\n",
+          "stderr": ""
+        },
+        {
+          "argv": ["xan", "dedup", "-l", "-s", "name", "ages.csv"],
+          "status": 0,
+          "stdout": "name,team\nGrace,blue\nKen,red\nAda,green\n",
+          "stderr": ""
+        },
+        {
+          "argv": ["xan", "join", "name", "people.csv", "name", "ages.csv"],
+          "status": 0,
+          "stdout": "name,city,age,joined,team\nAda,\"London, UK\",36,2024-02-29,red\nGrace,New York,85,2023-12-31,blue\nAda,\"London, UK\",36,2024-02-29,green\n",
+          "stderr": ""
+        },
+        {
+          "argv": ["xan", "join", "--left", "name", "people.csv", "name", "ages.csv"],
+          "status": 0,
+          "stdout": "name,city,age,joined,team\nAda,\"London, UK\",36,2024-02-29,red\nAda,\"London, UK\",36,2024-02-29,green\nGrace,New York,85,2023-12-31,blue\n\"Linus \"\"Lin\"\"\",Helsinki,55,2024-02-29,\nBarbara,\"Boston\nMA\",28,2022-07-01,\nZoÃ«,Paris,,2021-01-15,\n",
+          "stderr": ""
+        },
+        {
+          "argv": ["xan", "join", "--full", "name", "people.csv", "name", "ages.csv"],
+          "status": 0,
+          "stdout": "name,city,age,joined,name,team\nAda,\"London, UK\",36,2024-02-29,Ada,red\nGrace,New York,85,2023-12-31,Grace,blue\n,,,,Ken,red\nAda,\"London, UK\",36,2024-02-29,Ada,green\n\"Linus \"\"Lin\"\"\",Helsinki,55,2024-02-29,,\nBarbara,\"Boston\nMA\",28,2022-07-01,,\nZoÃ«,Paris,,2021-01-15,,\n",
+          "stderr": ""
+        }
+      ],
+      "files": [
+        [
+          "ages.csv",
+          "file 644 time 1767323045000000000 \"name,team\\nAda,red\\nGrace,blue\\nKen,red\\nAda,green\\n\""
+        ],
+        [
+          "people.csv",
+          "file 644 time 1767323045000000000 \"name,city,age,joined\\nAda,\\\"London, UK\\\",36,2024-02-29\\nGrace,\\\"New York\\\",85,2023-12-31\\n\\\"Linus \\\"\\\"Lin\\\"\\\"\\\",Helsinki,55,2024-02-29\\nBarbara,\\\"Boston\\nMA\\\",28,2022-07-01\\nZoÃ«,Paris,,2021-01-15\\n\""
+        ]
+      ]
+    },
+    {
+      "name": "aggregates, groups, frequencies and statistics",
+      "definition": "912b7269cbd1493541f42bbb1945be97381d2d6946609f2d225070e11a314dca",
+      "run": [
+        {
+          "argv": ["xan", "agg", "sum(sold), mean(price) as mean, count()", "sales.csv"],
+          "status": 0,
+          "stdout": "sum(sold),mean,count()\n45,168.64166666666668,6\n",
+          "stderr": ""
+        },
+        {
+          "argv": ["xan", "agg", "sum(shop)", "sales.csv"],
+          "status": 1,
+          "stdout": "sum(shop)\n",
+          "stderr": "xan agg: <agg-expr> cannot safely cast Bytes(\"north\") from type \"bytes\" to type \"number\"\n"
+        },
+        {
+          "argv": ["xan", "agg", "sum(", "sales.csv"],
+          "status": 1,
+          "stdout": "",
+          "stderr": "xan agg: could not parse expression:  --> 1:5\n  |\n1 | sum(\n  |     ^---\n  |\n  = expected func_arg\n"
+        },
+        {
+          "argv": ["xan", "groupby", "shop", "sum(sold) as sold, max(price)", "sales.csv"],
+          "status": 0,
+          "stdout": "shop,sold,max(price)\neast,0,4\nsouth,28,3\nnorth,17,1000.0\n",
+          "stderr": ""
+        },
+        {
+          "argv": ["xan", "groupby", "-S", "shop", "count()"],
+          "status": 0,
+          "stdout": "shop,count()\nnorth,1\nsouth,1\nnorth,1\neast,1\nsouth,1\nnorth,1\n",
+          "stderr": ""
+        },
+        {
+          "argv": ["xan", "frequency", "-s", "shop,sold", "sales.csv"],
+          "status": 0,
+          "stdout": "field,value,count\nshop,north,3\nshop,south,2\nshop,east,1\nsold,10,2\nsold,-3,1\nsold,21,1\nsold,7,1\nsold,<empty>,1\n",
+          "stderr": ""
+        },
+        {
+          "argv": ["xan", "freq", "-s", "shop", "-l", "1", "sales.csv"],
+          "status": 0,
+          "stdout": "field,value,count\nshop,north,3\nshop,<rest>,3\n",
+          "stderr": ""
+        },
+        {
+          "argv": ["xan", "stats", "sales.csv"],
+          "status": 0,
+          "stdout": "field,count,count_empty,type,types,sum,mean,variance,stddev,min,max,lex_first,lex_last,min_length,max_length\nday,6,0,date,date,0,,,,,,2024-01-01,2024-01-06,10,10\nshop,6,0,string,string,0,,,,,,east,south,4,5\nsold,5,1,int,int|empty,45,9,58.8,7.6681158050723255,-3,21,-3,7,0,2\nprice,6,0,float,float|int,1011.85,168.64166666666668,138232.70868055554,371.79659584315124,0.1,1000,0.1,4,1,4\n",
+          "stderr": ""
+        },
+        {
+          "argv": ["xan", "stats", "-A", "-s", "sold", "sales.csv"],
+          "status": 0,
+          "stdout": "field,count,count_empty,type,types,sum,mean,q1,median,q3,log_dist,variance,stddev,min,max,cardinality,mode,tied_for_mode,lex_first,lex_last,min_length,max_length\nsold,5,1,int,int|empty,45,9,7,10,10,ââââ,58.8,7.6681158050723255,-3,21,4,10,1,-3,7,0,2\n",
+          "stderr": ""
+        },
+        {
+          "argv": ["xan", "map", "year(day) as year, upper(shop) as big", "sales.csv"],
+          "status": 0,
+          "stdout": "day,shop,sold,price,year,big\n2024-01-01,north,10,2.5,2024,NORTH\n2024-01-02,south,7,3,2024,SOUTH\n2024-01-03,north,-3,2.25,2024,NORTH\n2024-01-04,east,,4,2024,EAST\n2024-01-05,south,21,0.1,2024,SOUTH\n2024-01-06,north,10,1e3,2024,NORTH\n",
+          "stderr": ""
+        }
+      ],
+      "files": [
+        [
+          "sales.csv",
+          "file 644 time 1767323045000000000 \"day,shop,sold,price\\n2024-01-01,north,10,2.5\\n2024-01-02,south,7,3\\n2024-01-03,north,-3,2.25\\n2024-01-04,east,,4\\n2024-01-05,south,21,0.1\\n2024-01-06,north,10,1e3\\n\""
+        ]
+      ]
+    },
+    {
+      "name": "plot and histogram in fixed sizes",
+      "definition": "57736cbe8b0f6a53764afe8b28e314da30202b151ddb1d8c8bdc3804bc643160",
+      "run": [
+        {
+          "argv": ["xan", "plot", "--cols", "60", "--rows", "15", "x", "y", "points.csv"],
+          "status": 0,
+          "stdout": "15â¼y                                                       â \n  â                                                         \n  â                                                         \n  â                                                         \n10â¼                       â                                   \n  â                                                         \n  â                                                         \n  ââ¡                                                        \n 5â¼                                                         \n  â                                                         \n  â                                                         \n 0â¼         â¡                                              x\n  ââââââââââ¼âââââââââ¼ââââââââââ¼âââââââââ¼ââââââââââ¼ââââââââââ¼\n 1         2        3         4        5         6         7\n",
+          "stderr": ""
+        },
+        {
+          "argv": ["xan", "plot", "x", "sold", "points.csv"],
+          "status": 1,
+          "stdout": "",
+          "stderr": "xan plot: 'sold' does not exist as a named header in the given CSV data.\n"
+        },
+        {
+          "argv": ["xan", "plot", "-LT", "--cols", "60", "--rows", "15", "day", "y", "points.csv"],
+          "status": 0,
+          "stdout": "    15â¼y                                             â¢â£â¡ â ¤â â â \n      â                                       â¢â£â ¤â ¤â â â â       \n      â                                â¢â£â ¤â ¤â â â â              \n      â                         â£â£â ¤â ¤â â â â                     \n    10â¼                    â¡ â â â â                             \n      â                   â¡â                                 \n      â                 â¢ â                                   \n      ââ¡               â¡°â                                    \n     5â¼â â â¢           â¢â                                      \n      â   â â ¢â£       â¢ â                                       \n      â      â â ¤â¡   â¡â                                        \n     0â¼        â â â¢â                                       day\n      ââââââââââââââ¼âââââââââââââ¼âââââââââââââ¼ââââââââââââââ¼\n2024-01         2024-02      2024-03      2024-04    2024-06\n",
+          "stderr": ""
+        },
+        {
+          "argv": ["xan", "hist", "--cols", "50", "-l", "shop", "-v", "price", "sales.csv"],
+          "status": 0,
+          "stdout": "\nHistogram for unknown (bars: 6, sum: 1,011.8, max: 1,000):\n\nnorth |  2.5   0.25%|â                            |\nsouth |    3   0.30%|â                            |\nnorth | 2.25   0.22%|â                            |\neast  |    4   0.40%|â                            |\nsouth |  0.1   0.01%|â                            |\nnorth |1,000  98.83%|â â â â â â â â â â â â â â â â â â â â â â â â â â â â |\n\n",
+          "stderr": ""
+        },
+        {
+          "argv": ["xan", "freq", "-s", "shop", "-o", "shops.csv", "sales.csv"],
+          "status": 0,
+          "stdout": "",
+          "stderr": ""
+        },
+        {
+          "argv": ["xan", "hist", "--color", "always", "--cols", "50", "shops.csv"],
+          "status": 0,
+          "stdout": "\nHistogram for \u001b[32mshop\u001b[0m (bars: \u001b[36m3\u001b[0m, sum: \u001b[36m6\u001b[0m\u001b[36m\u001b[0m, max: \u001b[36m3\u001b[0m\u001b[36m\u001b[0m):\n\nnorth |\u001b[36m3\u001b[0m\u001b[36m\u001b[0m\u001b[35m  50.00%\u001b[0m|â â â â â â â â â â â â â â â â â â â â â â â â â â â â â â â â |\nsouth |\u001b[36m2\u001b[0m\u001b[36m\u001b[0m\u001b[35m  33.33%\u001b[0m|\u001b[90mâ â â â â â â â â â â â â â â â â â â â â â           \u001b[0m|\neast  |\u001b[36m1\u001b[0m\u001b[36m\u001b[0m\u001b[35m  16.67%\u001b[0m|â â â â â â â â â â â                      |\n\n",
+          "stderr": ""
+        }
+      ],
+      "files": [
+        [
+          "points.csv",
+          "file 644 time 1767323045000000000 \"day,x,y\\n2024-01-01,1,2.5\\n2024-02-01,2,-4\\n2024-03-01,3.5,8\\n2024-06-01,7,16\\n\""
+        ],
+        [
+          "sales.csv",
+          "file 644 time 1767323045000000000 \"day,shop,sold,price\\n2024-01-01,north,10,2.5\\n2024-01-02,south,7,3\\n2024-01-03,north,-3,2.25\\n2024-01-04,east,,4\\n2024-01-05,south,21,0.1\\n2024-01-06,north,10,1e3\\n\""
+        ],
+        [
+          "shops.csv",
+          "file 644 \"field,value,count\\nshop,north,3\\nshop,south,2\\nshop,east,1\\n\""
+        ]
+      ]
+    },
+    {
+      "name": "split into files, partition and format in place",
+      "definition": "3e802089a5831fbbf82027093a6a47f20fbde28aad5c765be9db018082625118",
+      "run": [
+        {
+          "argv": ["xan", "split", "-S", "2", "-O", "chunks", "in put/sales é.csv"],
+          "status": 0,
+          "stdout": "",
+          "stderr": ""
+        },
+        {
+          "argv": ["xan", "split", "-c", "2", "-f", "part-{}.csv", "in put/sales é.csv"],
+          "status": 0,
+          "stdout": "",
+          "stderr": ""
+        },
+        {
+          "argv": ["xan", "partition", "-O", "by shop", "shop", "in put/sales é.csv"],
+          "status": 0,
+          "stdout": "",
+          "stderr": ""
+        },
+        {
+          "argv": ["xan", "fmt", "-t", ";", "--crlf", "-o", "out.csv", "in put/sales é.csv"],
+          "status": 0,
+          "stdout": "",
+          "stderr": ""
+        },
+        {
+          "argv": ["xan", "fmt", "--quote-always", "rights.csv"],
+          "status": 0,
+          "stdout": "\"name\",\"team\"\n\"Ada\",\"red\"\n\"Grace\",\"blue\"\n\"Ken\",\"red\"\n\"Ada\",\"green\"\n",
+          "stderr": ""
+        },
+        {
+          "argv": ["xan", "fmt", "--tabs", "-i", "rights.csv"],
+          "status": 0,
+          "stdout": "",
+          "stderr": ""
+        },
+        {
+          "argv": ["xan", "count", "-d", ";", "out.csv"],
+          "status": 0,
+          "stdout": "6\n",
+          "stderr": ""
+        }
+      ],
+      "files": [
+        ["by shop", "directory 755"],
+        ["by shop/east.csv", "file 644 \"day,shop,sold,price\\n2024-01-04,east,,4\\n\""],
+        [
+          "by shop/north.csv",
+          "file 644 \"day,shop,sold,price\\n2024-01-01,north,10,2.5\\n2024-01-03,north,-3,2.25\\n2024-01-06,north,10,1e3\\n\""
+        ],
+        [
+          "by shop/south.csv",
+          "file 644 \"day,shop,sold,price\\n2024-01-02,south,7,3\\n2024-01-05,south,21,0.1\\n\""
+        ],
+        ["chunks", "directory 755"],
+        [
+          "chunks/0.csv",
+          "file 644 \"day,shop,sold,price\\n2024-01-01,north,10,2.5\\n2024-01-02,south,7,3\\n\""
+        ],
+        [
+          "chunks/2.csv",
+          "file 644 \"day,shop,sold,price\\n2024-01-03,north,-3,2.25\\n2024-01-04,east,,4\\n\""
+        ],
+        [
+          "chunks/4.csv",
+          "file 644 \"day,shop,sold,price\\n2024-01-05,south,21,0.1\\n2024-01-06,north,10,1e3\\n\""
+        ],
+        ["in put", "directory 755 time 1767323045000000000"],
+        [
+          "in put/sales Ã©.csv",
+          "file 644 time 1767323045000000000 \"day,shop,sold,price\\n2024-01-01,north,10,2.5\\n2024-01-02,south,7,3\\n2024-01-03,north,-3,2.25\\n2024-01-04,east,,4\\n2024-01-05,south,21,0.1\\n2024-01-06,north,10,1e3\\n\""
+        ],
+        [
+          "out.csv",
+          "file 644 \"day;shop;sold;price\\r\\n2024-01-01;north;10;2.5\\r\\n2024-01-02;south;7;3\\r\\n2024-01-03;north;-3;2.25\\r\\n2024-01-04;east;;4\\r\\n2024-01-05;south;21;0.1\\r\\n2024-01-06;north;10;1e3\\r\\n\""
+        ],
+        [
+          "part-0.csv",
+          "file 644 \"day,shop,sold,price\\n2024-01-01,north,10,2.5\\n2024-01-02,south,7,3\\n2024-01-03,north,-3,2.25\\n2024-01-04,east,,4\\n2024-01-05,south,21,0.1\\n2024-01-06,north,10,1e3\\n\""
+        ],
+        [
+          "rights.csv",
+          "file 644 \"name\\tteam\\nAda\\tred\\nGrace\\tblue\\nKen\\tred\\nAda\\tgreen\\n\""
+        ]
+      ]
+    },
+    {
+      "name": "to and from other formats",
+      "definition": "cefec2702405d4ca57145123422960c05e982807c983b27a8c01e6b8136db974",
+      "run": [
+        {
+          "argv": ["xan", "to", "json", "people.csv"],
+          "status": 0,
+          "stdout": "[\n  {\n    \"name\": \"Ada\",\n    \"city\": \"London, UK\",\n    \"age\": 36,\n    \"joined\": \"2024-02-29\"\n  },\n  {\n    \"name\": \"Grace\",\n    \"city\": \"New York\",\n    \"age\": 85,\n    \"joined\": \"2023-12-31\"\n  },\n  {\n    \"name\": \"Linus \\\"Lin\\\"\",\n    \"city\": \"Helsinki\",\n    \"age\": 55,\n    \"joined\": \"2024-02-29\"\n  },\n  {\n    \"name\": \"Barbara\",\n    \"city\": \"Boston\\nMA\",\n    \"age\": 28,\n    \"joined\": \"2022-07-01\"\n  },\n  {\n    \"name\": \"ZoÃ«\",\n    \"city\": \"Paris\",\n    \"age\": \"\",\n    \"joined\": \"2021-01-15\"\n  }\n]\n",
+          "stderr": ""
+        },
+        {
+          "argv": ["xan", "to", "ndjson", "--nulls", "sales.csv"],
+          "status": 0,
+          "stdout": "{\"day\":\"2024-01-01\",\"shop\":\"north\",\"sold\":10,\"price\":2.5}\n{\"day\":\"2024-01-02\",\"shop\":\"south\",\"sold\":7,\"price\":3.0}\n{\"day\":\"2024-01-03\",\"shop\":\"north\",\"sold\":-3,\"price\":2.25}\n{\"day\":\"2024-01-04\",\"shop\":\"east\",\"sold\":null,\"price\":4.0}\n{\"day\":\"2024-01-05\",\"shop\":\"south\",\"sold\":21,\"price\":0.1}\n{\"day\":\"2024-01-06\",\"shop\":\"north\",\"sold\":10,\"price\":1000.0}\n",
+          "stderr": ""
+        },
+        {
+          "argv": ["xan", "to", "md", "people.csv"],
+          "status": 0,
+          "stdout": "| name        | city       | age | joined     |\n| ----------- | ---------- | --: | ---------- |\n| Ada         | London, UK | 36  | 2024-02-29 |\n| Grace       | New York   | 85  | 2023-12-31 |\n| Linus \"Lin\" | Helsinki   | 55  | 2024-02-29 |\n| Barbara     | Boston\nMA   | 28  | 2022-07-01 |\n| ZoÃ«         | Paris      |     | 2021-01-15 |\n",
+          "stderr": ""
+        },
+        {
+          "argv": ["xan", "to", "html", "people.csv"],
+          "status": 0,
+          "stdout": "<table>\n  <thead>\n    <tr>\n      <th>name</th>\n      <th>city</th>\n      <th>age</th>\n      <th>joined</th>\n    </tr>\n  </thead>\n  <tbody>\n    <tr>\n      <td>Ada</td>\n      <td>London, UK</td>\n      <td>36</td>\n      <td>2024-02-29</td>\n    </tr>\n    <tr>\n      <td>Grace</td>\n      <td>New York</td>\n      <td>85</td>\n      <td>2023-12-31</td>\n    </tr>\n    <tr>\n      <td>Linus &quot;Lin&quot;</td>\n      <td>Helsinki</td>\n      <td>55</td>\n      <td>2024-02-29</td>\n    </tr>\n    <tr>\n      <td>Barbara</td>\n      <td>Boston\nMA</td>\n      <td>28</td>\n      <td>2022-07-01</td>\n    </tr>\n    <tr>\n      <td>ZoÃ«</td>\n      <td>Paris</td>\n      <td></td>\n      <td>2021-01-15</td>\n    </tr>\n  </tbody>\n</table>\n",
+          "stderr": ""
+        },
+        {
+          "argv": ["xan", "to", "npy", "-s", "price", "-o", "price.npy", "sales.csv"],
+          "status": 0,
+          "stdout": "",
+          "stderr": ""
+        },
+        {
+          "argv": ["xan", "from", "price.npy"],
+          "status": 0,
+          "stdout": "dim_0\n2.5\n3\n2.25\n4\n0.1\n1000\n",
+          "stderr": ""
+        },
+        {
+          "argv": ["xan", "to", "nothing", "people.csv"],
+          "status": 1,
+          "stdout": "",
+          "stderr": "xan to: could not export the file to this format!\n"
+        },
+        {
+          "argv": ["xan", "from", "rows.ndjson"],
+          "status": 0,
+          "stdout": "a,b.c,d\n1,x,\n,,\"[1,2]\"\n",
+          "stderr": ""
+        },
+        {
+          "argv": ["xan", "from", "table.md"],
+          "status": 0,
+          "stdout": "a,b\n1,two\n",
+          "stderr": ""
+        },
+        {
+          "argv": ["xan", "from", "bad.json"],
+          "status": 1,
+          "stdout": "",
+          "stderr": "xan from: EOF while parsing a value at line 1 column 5\n"
+        },
+        {
+          "argv": ["xan", "from", "-f", "txt", "-c", "line"],
+          "status": 0,
+          "stdout": "line\none\n\"two, three\"\n",
+          "stderr": ""
+        },
+        {
+          "argv": ["xan", "to", "xlsx", "-o", "sales.xlsx", "sales.csv"],
+          "status": 0,
+          "stdout": "",
+          "stderr": ""
+        },
+        {
+          "argv": ["xan", "from", "sales.xlsx"],
+          "status": 0,
+          "stdout": "day,shop,sold,price\n2024-01-01,north,10,2.5\n2024-01-02,south,7,3\n2024-01-03,north,-3,2.25\n2024-01-04,east,,4\n2024-01-05,south,21,0.1\n2024-01-06,north,10,1e3\n",
+          "stderr": ""
+        },
+        {
+          "argv": ["xan", "range", "2", "-o", "sales.xlsx"],
+          "status": 0,
+          "stdout": "",
+          "stderr": ""
+        }
+      ],
+      "files": [
+        ["bad.json", "file 644 time 1767323045000000000 \"{\\\"a\\\":\""],
+        [
+          "people.csv",
+          "file 644 time 1767323045000000000 \"name,city,age,joined\\nAda,\\\"London, UK\\\",36,2024-02-29\\nGrace,\\\"New York\\\",85,2023-12-31\\n\\\"Linus \\\"\\\"Lin\\\"\\\"\\\",Helsinki,55,2024-02-29\\nBarbara,\\\"Boston\\nMA\\\",28,2022-07-01\\nZoÃ«,Paris,,2021-01-15\\n\""
+        ],
+        [
+          "price.npy",
+          "file 644 \"NUMPY\\u0001\\u0000v\\u0000{'descr': '<f8', 'fortran_order': False, 'shape': (6, 1), }                                                          \\n\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0004@\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\b@\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0002@\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0010@¹?\\u0000\\u0000\\u0000\\u0000\\u0000@@\""
+        ],
+        [
+          "rows.ndjson",
+          "file 644 time 1767323045000000000 \"{\\\"a\\\":1,\\\"b\\\":{\\\"c\\\":\\\"x\\\"}}\\n{\\\"a\\\":null,\\\"d\\\":[1,2]}\\n\""
+        ],
+        [
+          "sales.csv",
+          "file 644 time 1767323045000000000 \"day,shop,sold,price\\n2024-01-01,north,10,2.5\\n2024-01-02,south,7,3\\n2024-01-03,north,-3,2.25\\n2024-01-04,east,,4\\n2024-01-05,south,21,0.1\\n2024-01-06,north,10,1e3\\n\""
+        ],
+        ["sales.xlsx", "file 644 \"n\\n0\\n1\\n\""],
+        ["table.md", "file 644 time 1767323045000000000 \"| a | b |\\n| - | - |\\n| 1 | two |\\n\""]
+      ]
+    },
+    {
+      "name": "quotes, delimiters and broken rows",
+      "definition": "44242e52931810eff45104280169f10b1eb5059a12c784f5bb1a84b8175ba7ad",
+      "run": [
+        {
+          "argv": ["xan", "select", "b", "quotes.csv"],
+          "status": 1,
+          "stdout": "b\n\"1\n2\"\n",
+          "stderr": "xan select: CSV error: record 3 (byte: 22): found record with 1 fields, but the previous record has 2 fields\n"
+        },
+        {
+          "argv": ["xan", "select", "a", "ragged.csv"],
+          "status": 1,
+          "stdout": "a\n",
+          "stderr": "xan select: CSV error: record 2 (byte: 4): found record with 3 fields, but the previous record has 2 fields\n"
+        },
+        {
+          "argv": ["xan", "count", "-c", "ragged.csv"],
+          "status": 1,
+          "stdout": "",
+          "stderr": "xan count: CSV error: record 2 (byte: 4): found record with 3 fields, but the previous record has 2 fields\n"
+        },
+        {
+          "argv": ["xan", "fixlengths", "ragged.csv"],
+          "status": 0,
+          "stdout": "a,b,\n1,2,3\n4,,\n",
+          "stderr": ""
+        },
+        {
+          "argv": ["xan", "input", "--escape", "\\", "escaped.csv"],
+          "status": 0,
+          "stdout": "a,b\n\"x \"\"y\"\"\",2\n",
+          "stderr": ""
+        },
+        {
+          "argv": ["xan", "input", "--no-quoting", "quotes.csv"],
+          "status": 1,
+          "stdout": "a,b\n\"\"\"x \"\"\"\"y\"\"\"\" z\"\"\",\"\"\"1\"\n",
+          "stderr": "xan input: CSV error: record 2 (line: 3, byte: 19): found record with 1 fields, but the previous record has 2 fields\n"
+        },
+        {
+          "argv": ["xan", "select", "b", "tabs.tsv"],
+          "status": 0,
+          "stdout": "b\n\"2,3\"\n",
+          "stderr": ""
+        },
+        {
+          "argv": ["xan", "select", "a", "crlf.csv"],
+          "status": 0,
+          "stdout": "a\n1\n",
+          "stderr": ""
+        },
+        {
+          "argv": ["xan", "select", "-d", "ab", "a", "crlf.csv"],
+          "status": 1,
+          "stdout": "",
+          "stderr": "Could not convert 'ab' to a single ASCII character.\n"
+        }
+      ],
+      "files": [
+        ["crlf.csv", "file 644 time 1767323045000000000 \"a,b\\r\\n1,2\\r\\n\""],
+        [
+          "escaped.csv",
+          "file 644 time 1767323045000000000 \"a,b\\n\\\"x \\\\\\\"y\\\\\\\"\\\",2\\n\""
+        ],
+        [
+          "quotes.csv",
+          "file 644 time 1767323045000000000 \"a,b\\n\\\"x \\\"\\\"y\\\"\\\" z\\\",\\\"1\\n2\\\"\\n\\\"open,2\\n\""
+        ],
+        ["ragged.csv", "file 644 time 1767323045000000000 \"a,b\\n1,2,3\\n4\\n\""],
+        ["tabs.tsv", "file 644 time 1767323045000000000 \"a\\tb\\n1\\t2,3\\n\""]
+      ]
+    },
+    {
+      "name": "other encodings and binary input",
+      "definition": "d01b364d67e5b67d112bf0737619242a2ddf58d1b93f179b4a5809cb5769a19a",
+      "run": [
+        {
+          "argv": ["xan", "select", "name", "bom.csv"],
+          "status": 0,
+          "stdout": "name\nZoÃ«\n",
+          "stderr": ""
+        },
+        {
+          "argv": ["xan", "select", "ville", "latin1.csv"],
+          "status": 0,
+          "stdout": "ville\nOrléans\n",
+          "stderr": ""
+        },
+        {
+          "argv": ["xan", "view", "latin1.csv"],
+          "status": 1,
+          "stdout": "",
+          "stderr": "xan view: utf8 decode error\n"
+        },
+        {
+          "argv": ["xan", "to", "json", "latin1.csv"],
+          "status": 1,
+          "stdout": "",
+          "stderr": "xan to: utf8 decode error\n"
+        },
+        {
+          "argv": ["xan", "headers", "utf16.csv"],
+          "status": 1,
+          "stdout": "",
+          "stderr": "xan headers: CSV parse error: record 0 (line 1, field: 0, byte: 0): invalid utf-8: invalid UTF-8 in field 0 near byte index 0\n"
+        },
+        {
+          "argv": ["xan", "count", "binary.csv"],
+          "status": 0,
+          "stdout": "1\n",
+          "stderr": ""
+        },
+        {
+          "argv": ["xan", "cat", "rows", "binary.csv"],
+          "status": 1,
+          "stdout": "\"\u0000\u001f>]|ºÙø\u00176Ut²Ñð\u000f.MlªÉè\u0007&Ed¢Áàÿ\u001e=\\{¹Ø÷\u00165Ts±Ðï\u000e-Lk©Èç\u0006%Dc¡Àßþ\u001d<[z¸×ö\u00154Sr°Ïî\r\",\"j¨Çæ\u0005$Cb ¿Þý\u001c;Zy·Öõ\u00143Rq¯Îí\f+Ji§Æå\u0004#Ba¾Ýü\u001b:Yx¶Õô\u00132Qp®Íì\u000b*Ih¦Åä\u0003\"\"A`½Üû\u001a9XwµÔó\u00121Po­Ìë\n)Hg¥Äã\u0002!@_~¼Ûú\u00198Wv´Óò\u00110On¬Ëê\t(Gf¤Ãâ\u0001 ?^}»Úù\u00187Vu³Òñ\u0010/Nm«Êé\b'Fe£Âá\u0000\u001f>]|ºÙø\u00176Ut²Ñð\u000f.MlªÉè\u0007&Ed¢Áàÿ\u001e=\\{¹Ø÷\u00165Ts±Ðï\u000e-Lk©Èç\u0006%Dc¡Àßþ\u001d<[z¸×ö\u00154Sr°Ïî\r,Kj¨Çæ\u0005$Cb ¿Þý\u001c;Zy·Öõ\u00143Rq¯Îí\f+Ji§Æå\u0004#Ba¾Ýü\u001b:Yx¶Õô\u00132Qp®Íì\u000b*Ih¦Åä\u0003A`½Üû\u001a9XwµÔó\u00121Po­Ìë\"\n",
+          "stderr": "xan cat: CSV error: record 1 (byte: 439): found record with 1 fields, but the previous record has 2 fields\n"
+        }
+      ],
+      "files": [
+        [
+          "binary.csv",
+          "file 644 time 1767323045000000000 \"\\u0000\\u001f>]|ºÙø\\u00176Ut²Ñð\\u000f.MlªÉè\\u0007&Ed¢Áàÿ\\u001e=\\\\{¹Ø÷\\u00165Ts±Ðï\\u000e-Lk©Èç\\u0006%Dc¡Àßþ\\u001d<[z¸×ö\\u00154Sr°Ïî\\r,Kj¨Çæ\\u0005$Cb ¿Þý\\u001c;Zy·Öõ\\u00143Rq¯Îí\\f+Ji§Æå\\u0004#Ba¾Ýü\\u001b:Yx¶Õô\\u00132Qp®Íì\\u000b*Ih¦Åä\\u0003\\\"A`½Üû\\u001a9XwµÔó\\u00121Po­Ìë\\n)Hg¥Äã\\u0002!@_~¼Ûú\\u00198Wv´Óò\\u00110On¬Ëê\\t(Gf¤Ãâ\\u0001 ?^}»Úù\\u00187Vu³Òñ\\u0010/Nm«Êé\\b'Fe£Âá\\u0000\\u001f>]|ºÙø\\u00176Ut²Ñð\\u000f.MlªÉè\\u0007&Ed¢Áàÿ\\u001e=\\\\{¹Ø÷\\u00165Ts±Ðï\\u000e-Lk©Èç\\u0006%Dc¡Àßþ\\u001d<[z¸×ö\\u00154Sr°Ïî\\r,Kj¨Çæ\\u0005$Cb ¿Þý\\u001c;Zy·Öõ\\u00143Rq¯Îí\\f+Ji§Æå\\u0004#Ba¾Ýü\\u001b:Yx¶Õô\\u00132Qp®Íì\\u000b*Ih¦Åä\\u0003\\\"A`½Üû\\u001a9XwµÔó\\u00121Po­Ìë\\n)Hg¥Äã\\u0002!@_~¼Ûú\\u00198Wv´Óò\\u00110On¬Ëê\\t(Gf¤Ãâ\\u0001 ?^}»Úù\\u00187Vu³Òñ\\u0010/Nm«Êé\\b'Fe£Âá\""
+        ],
+        ["bom.csv", "file 644 time 1767323045000000000 \"ï»¿name,x\\nZoÃ«,1\\n\""],
+        ["latin1.csv", "file 644 time 1767323045000000000 \"nom,ville\\nRené,Orléans\\n\""],
+        ["utf16.csv", "file 644 time 1767323045000000000 \"ÿþa\\u0000,\\u0000b\\u0000\\n\\u0000\""]
+      ]
+    },
+    {
+      "name": "gzip input by name and by option",
+      "definition": "c76ece87d575bbfa281fc11a56611207fd050daed9e790fef6518d50e7fff06c",
+      "run": [
+        {
+          "argv": ["xan", "count", "people.csv.gz"],
+          "status": 0,
+          "stdout": "5\n",
+          "stderr": ""
+        },
+        {
+          "argv": ["xan", "select", "name", "people.csv.gz"],
+          "status": 0,
+          "stdout": "name\nAda\nGrace\n\"Linus \"\"Lin\"\"\"\nBarbara\nZoÃ«\n",
+          "stderr": ""
+        },
+        {
+          "argv": ["xan", "input", "--gzip", "people"],
+          "status": 0,
+          "stdout": "name,city,age,joined\nAda,\"London, UK\",36,2024-02-29\nGrace,New York,85,2023-12-31\n\"Linus \"\"Lin\"\"\",Helsinki,55,2024-02-29\nBarbara,\"Boston\nMA\",28,2022-07-01\nZoÃ«,Paris,,2021-01-15\n",
+          "stderr": ""
+        },
+        {
+          "argv": ["xan", "select", "name", "broken.csv.gz"],
+          "status": 1,
+          "stdout": "",
+          "stderr": "xan select: unexpected end of file\n"
+        },
+        {
+          "argv": ["xan", "slice", "-B", "20", "people.csv.gz"],
+          "status": 1,
+          "stdout": "",
+          "stderr": "xan slice: can't use provided input because it does not allow for random access (e.g. stdin or piping)\n"
+        }
+      ],
+      "files": [
+        [
+          "broken.csv.gz",
+          "file 644 time 1767323045000000000 \"\\u001f\\b\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u00035A\\nÂ0\\u0010E÷9Eõ\\f$©Õºl7\\nVqãBwc\\u001b$V'TÄ3y\\f/&\\u0011\\\\}xïñï\\u000e{?\""
+        ],
+        [
+          "people",
+          "file 644 time 1767323045000000000 \"\\u001f\\b\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u00035A\\nÂ0\\u0010E÷9Eõ\\f$©Õºl7\\nVqãBwc\\u001b$V'TÄ3y\\f/&\\u0011\\\\}xïñï\\u000e{?½/\\u000e¯Á\\u001bT30B\\u0017d\\bÅa\\u0003XÎÑj;#mÉ.Õ*rï\\u0010vîY\\u001cC\\u001c\\u0001ë*ë¥Ò(è¼<R\\u0001y\\u0001\\u0000×î¼\\u001e«_öi992B\\u001bÒ\\u0014Dm\\u001b@[çÂ^6ê\\u0014>oÜsô\\t36¤\\rJ}\\u0001(W4³\\u0000\\u0000\\u0000\""
+        ],
+        [
+          "people.csv.gz",
+          "file 644 time 1767323045000000000 \"\\u001f\\b\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u00035A\\nÂ0\\u0010E÷9Eõ\\f$©Õºl7\\nVqãBwc\\u001b$V'TÄ3y\\f/&\\u0011\\\\}xïñï\\u000e{?½/\\u000e¯Á\\u001bT30B\\u0017d\\bÅa\\u0003XÎÑj;#mÉ.Õ*rï\\u0010vîY\\u001cC\\u001c\\u0001ë*ë¥Ò(è¼<R\\u0001y\\u0001\\u0000×î¼\\u001e«_öi992B\\u001bÒ\\u0014Dm\\u001b@[çÂ^6ê\\u0014>oÜsô\\t36¤\\rJ}\\u0001(W4³\\u0000\\u0000\\u0000\""
+        ]
+      ]
+    },
+    {
+      "name": "40000 rows",
+      "definition": "8c9e46f0e7b6af5722d57d509c671367d490c8c6e443fd645833a7fcc9b5b7d8",
+      "run": [
+        {
+          "argv": ["xan", "count", "large.csv"],
+          "status": 0,
+          "stdout": "40000\n",
+          "stderr": ""
+        },
+        {
+          "argv": ["xan", "sort", "-N", "-s", "key", "large.csv"],
+          "status": 0,
+          "stdout": "…1582601 bytes, sha256 0309ee62ca62bca895ba4d4d211f227bd5534a1b5e280d4608f5ddb871d089aa",
+          "stderr": ""
+        },
+        {
+          "argv": ["xan", "sort", "-e", "-s", "text", "large.csv"],
+          "status": 0,
+          "stdout": "…1582601 bytes, sha256 38774a291e8666216f56ef64bac8d64304fe62df7cca428df9358429216f9d85",
+          "stderr": ""
+        },
+        {
+          "argv": ["xan", "groupby", "group", "sum(value), median(value)", "large.csv"],
+          "status": 0,
+          "stdout": "group,sum(value),median(value)\ngroup4,356767.875,62.4375\ngroup6,356696.375,62.375\ngroup1,356875.0,62.5\ngroup3,356803.625,62.5\ngroup5,356732.125,62.375\ngroup2,356839.375,62.5\ngroup0,356785.625,62.375\n",
+          "stderr": ""
+        },
+        {
+          "argv": ["xan", "dedup", "-s", "group", "large.csv"],
+          "status": 0,
+          "stdout": "key,group,text,value\n0,group0,\"text 0, quoted\",0\n7919,group2,\"text 7919, quoted\",114.875\n15838,group4,\"text 15838, quoted\",104.75\n23757,group6,\"text 23757, quoted\",94.625\n31676,group1,\"text 31676, quoted\",84.5\n39595,group3,\"text 39595, quoted\",74.375\n15433,group5,\"text 15433, quoted\",54.125\n",
+          "stderr": ""
+        },
+        {
+          "argv": ["xan", "stats", "-s", "key,value", "large.csv"],
+          "status": 0,
+          "stdout": "field,count,count_empty,type,types,sum,mean,variance,stddev,min,max,lex_first,lex_last,min_length,max_length\nkey,40000,0,int,int,799980000,19999.499999999836,133333333.24999897,11547.005380184031,0,39999,0,9999,1,5\nvalue,40000,0,float,float|int,2497500,62.43749999999992,1302.08203125,36.08437378215119,0,124.875,0,99.875,1,7\n",
+          "stderr": ""
+        },
+        {
+          "argv": ["xan", "slice", "-L", "3", "large.csv"],
+          "status": 0,
+          "stdout": "key,group,text,value\n16243,group3,\"text 16243, quoted\",30.375\n24162,group5,\"text 24162, quoted\",20.25\n32081,group0,\"text 32081, quoted\",10.125\n",
+          "stderr": ""
+        }
+      ],
+      "files": [
+        [
+          "large.csv",
+          "file 644 time 1767323045000000000 \"…1582601 bytes, sha256 0fdeaa1f7dc6dd50be32ac0b12b509c6b90ed8fb62226c9b805f77cbb52bbc97\""
+        ]
+      ]
+    },
+    {
+      "name": "seeded sample and shuffle",
+      "definition": "3f7ace72482517e38745fd1a0d7f3844c7e3179df75c49fad65d2fad30f3d134",
+      "run": [
+        {
+          "argv": ["xan", "sample", "--seed", "7", "3", "sales.csv"],
+          "status": 0,
+          "stdout": "day,shop,sold,price\n2024-01-05,south,21,0.1\n2024-01-02,south,7,3\n2024-01-03,north,-3,2.25\n",
+          "stderr": ""
+        },
+        {
+          "argv": ["xan", "shuffle", "--seed", "7", "sales.csv"],
+          "status": 0,
+          "stdout": "day,shop,sold,price\n2024-01-06,north,10,1e3\n2024-01-01,north,10,2.5\n2024-01-05,south,21,0.1\n2024-01-04,east,,4\n2024-01-03,north,-3,2.25\n2024-01-02,south,7,3\n",
+          "stderr": ""
+        },
+        {
+          "argv": ["xan", "range", "5"],
+          "status": 0,
+          "stdout": "n\n0\n1\n2\n3\n4\n",
+          "stderr": ""
+        }
+      ],
+      "files": [
+        [
+          "sales.csv",
+          "file 644 time 1767323045000000000 \"day,shop,sold,price\\n2024-01-01,north,10,2.5\\n2024-01-02,south,7,3\\n2024-01-03,north,-3,2.25\\n2024-01-04,east,,4\\n2024-01-05,south,21,0.1\\n2024-01-06,north,10,1e3\\n\""
+        ]
+      ]
+    }
+  ]
+}

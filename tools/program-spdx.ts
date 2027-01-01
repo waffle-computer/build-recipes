@@ -122,6 +122,7 @@ const permissiveRank = new Map<string, number>(PERMISSIVE_ORDER.map((id, index) 
 const copyleftRank = new Map<string, number>(COPYLEFT_ORDER.map((id, index) => [id, index]))
 
 const UPSTREAM_LICENSE_ALIASES: ReadonlyMap<string, string> = new Map([
+  ["GPL-2.0+", "GPL-2.0-or-later"],
   ["Lucent Technologies permissive license", "LicenseRef-Lucent-One-True-Awk"],
   ["MIT License", "MIT"],
 ])

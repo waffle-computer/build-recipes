@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test"
+import { LINKED_LIBRARY, systemLibrary } from "../notices/library-notices.ts"
 import { FAMILY } from "../release-schema.ts"
 import { PROGRAM_STACK_BYTES, verifyProgramStack } from "./program-stack.ts"
 
@@ -123,5 +124,7 @@ test("only Go skips the wasm-ld stack check", () => {
   const bytes = linked(LINKED_STACKS.plain.small)
   const module = new WebAssembly.Module(bytes)
   expect(() => verifyProgramStack(FAMILY.AWK, module, bytes, "awk.wasm")).toThrow(/65536 bytes/)
+  expect(systemLibrary(FAMILY.XAN)).toBe(LINKED_LIBRARY.WASI_LIBC)
+  expect(() => verifyProgramStack(FAMILY.XAN, module, bytes, "xan.wasm")).toThrow(/65536 bytes/)
   expect(() => verifyProgramStack(FAMILY.YQ, module, bytes, "yq.wasm")).not.toThrow()
 })

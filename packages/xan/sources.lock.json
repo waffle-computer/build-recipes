@@ -1,0 +1,15 @@
+{
+  "upstream": {
+    "name": "xan",
+    "version": "0.61.0",
+    "commit": "b2018678d390cb301c097698861e8184738a7fd3",
+    "spdx": "Unlicense OR MIT",
+    "archive": {
+      "label": "xan 0.61.0",
+      "url": "https://static.crates.io/crates/xan/xan-0.61.0.crate",
+      "sha256": "1f71be74b1d2dc1c5a1ab0a60b593692b371470e8b50e67cd2ba1396efe30dec",
+      "bytes": 466163
+    },
+    "patches": []
+  }
+}

@@ -1,6 +1,7 @@
 import assert from "node:assert/strict"
 import { join, resolve } from "node:path"
 import { WASI_THREADS_TARGET, wasiTarget, type WasiTarget } from "@waffle-os/runtime/tooling"
+import { crateArchives as xanCrateArchives } from "../packages/xan/scripts/source.ts"
 import type { OfflineRawRebuildCallback } from "../tools/offline/family-offline-proof.ts"
 import type { OnboardedFamily } from "../tools/family-spec.ts"
 import { LINKED_LIBRARY, systemLibrary } from "../tools/notices/library-notices.ts"
@@ -40,6 +41,8 @@ export interface FamilyProducerSpec<TFamily extends KnownFamily = KnownFamily> {
   readonly verifySteps: readonly GateCommand[]
   readonly rawRoutes: readonly RawRouteCheck[]
   readonly rebuildRaw?: OfflineRawRebuildCallback
+  /** A folder with the archives of all crates, for a program whose license asks for their sources. */
+  readonly crateArchives?: string
 }
 
 export function pkgDir(family: KnownFamily): string {
@@ -116,6 +119,7 @@ function singleProgramSpec(
     | typeof FAMILY.SED
     | typeof FAMILY.SQLITE3
     | typeof FAMILY.TREE
+    | typeof FAMILY.XAN
     | typeof FAMILY.YQ,
   target: WasiTarget,
 ): FamilyProducerSpec {
@@ -1267,6 +1271,10 @@ export function buildFamilySpecs(): Readonly<Record<OnboardedFamily, FamilyProdu
       wasiTarget,
       RELEASE_PROGRAMS[FAMILY.UTIL_LINUX],
     ),
+    [FAMILY.XAN]: {
+      ...singleProgramSpec(FAMILY.XAN, WASI_THREADS_TARGET),
+      crateArchives: xanCrateArchives,
+    },
     [FAMILY.YQ]: singleProgramSpec(FAMILY.YQ, wasiTarget),
   }
 }

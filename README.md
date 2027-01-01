@@ -73,6 +73,7 @@ Each family has a source archive, `<family>-source-<SHA-256>.tar.gz`, in the sam
 - [sqlite3](packages/sqlite3/README.md) installs the SQLite command-line shell at `/usr/bin/sqlite3`, with FTS5, R-tree and math functions.
 - [tree](packages/tree/README.md) draws a folder as a tree, and also writes JSON, XML and HTML. It requires copyleft opt-in.
 - The [util-linux recipe](packages/util-linux/README.md) installs only `/usr/bin/column` and `/usr/bin/rev`.
+- [xan](packages/xan/README.md) installs the CSV tool at `/usr/bin/xan`, as one program with threads.
 - [yq](packages/yq/README.md) installs at `/usr/bin/yq`. It is the unmodified Go program, and needs a runtime that packs Go programs.
 - Releases from `programs-v0.0.41` on carry the copyright and license notices of the code compiled into their programs. Earlier releases lack some of them.
 - No npm JavaScript program wrapper packages are published from this repository.

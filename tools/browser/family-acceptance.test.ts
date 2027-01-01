@@ -1,6 +1,8 @@
 import assert from "node:assert/strict"
 import { createHash } from "node:crypto"
 import { gunzipSync } from "node:zlib"
+import { join } from "node:path"
+import type { BunPlugin } from "bun"
 import { describe, expect, test } from "bun:test"
 import { createRuntime } from "@waffle-os/runtime"
 import { defineProgramPackage, installPrograms } from "@waffle-os/runtime/programs"
@@ -579,4 +581,25 @@ describe("family browser scope isolation for git-wasi synthetic /bin/sh helper",
       /missing from browser manifest/,
     )
   }, 30_000)
+})
+
+test("the cases that browsers read import nothing from Node", async () => {
+  const found: string[] = []
+  const noteNodeModules: BunPlugin = {
+    name: "note-node-modules",
+    setup(build) {
+      build.onResolve({ filter: /^node:/ }, ({ path, importer }) => {
+        found.push(`${importer} imports ${path}`)
+        return { path, external: true }
+      })
+    },
+  }
+  const { success } = await Bun.build({
+    entrypoints: [join(import.meta.dir, "../family-acceptance.ts")],
+    external: ["@waffle-os/*"],
+    plugins: [noteNodeModules],
+    target: "browser",
+  })
+  expect(success).toBe(true)
+  expect(found).toEqual([])
 })

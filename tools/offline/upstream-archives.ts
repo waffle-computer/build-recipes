@@ -6,7 +6,7 @@ import { assertLowerHex40, assertLowerHex64, assertNonEmptyString } from "../jso
 import { LINKED_LIBRARY, systemLibrary } from "../notices/library-notices.ts"
 import { goModuleUrl, type GoModulePin, type GoSourceLock } from "./go-archives.ts"
 import { PYTHON_UPSTREAM_ARCHIVE } from "../payloads/python-descriptor.ts"
-import { FAMILY, type KnownFamily } from "../release-schema.ts"
+import { FAMILY, RUST_SDK_LIBRARY, usesRustSdk, type KnownFamily } from "../release-schema.ts"
 import {
   FAMILY_STATIC_LIBRARIES,
   STATIC_LIBS_ARCHIVE_SOURCE,
@@ -38,6 +38,7 @@ export const UPSTREAM_ARCHIVE_FAMILIES = [
   FAMILY.TAR,
   FAMILY.TREE,
   FAMILY.UTIL_LINUX,
+  FAMILY.XAN,
   FAMILY.YQ,
 ] as const
 
@@ -143,6 +144,7 @@ export function pinnedUpstreamArchivesForFamily(
   if (family === FAMILY.BLENDER) return pinnedBlenderArchives(repoRoot)
   return familyOwnArchives(family, repoRoot).concat(
     pinnedStaticLibraryArchives(repoRoot, FAMILY_STATIC_LIBRARIES[family] ?? []),
+    usesRustSdk(family) ? [RUST_SDK_LIBRARY.archive] : [],
   )
 }
 
@@ -257,7 +259,7 @@ function familyOwnArchives(
   ) {
     return [pinnedArchive(family, (lock as { upstream: ArchivePin }).upstream)]
   }
-  if (family === FAMILY.UTIL_LINUX) {
+  if (family === FAMILY.UTIL_LINUX || family === FAMILY.XAN) {
     const { archive } = (lock as { upstream: { archive: PinnedUpstreamArchive } }).upstream
     return [{ ...archive, bytes: assertPositiveArchiveBytes(archive.bytes, family) }]
   }

@@ -46,6 +46,7 @@ export const ONBOARDED_FAMILIES_LIST = [
   FAMILY.TAR,
   FAMILY.TREE,
   FAMILY.UTIL_LINUX,
+  FAMILY.XAN,
   FAMILY.YQ,
 ] as const
 
@@ -478,6 +479,19 @@ export const FAMILY_LICENSE_METADATA: Readonly<Record<KnownFamily, FamilyLicense
       },
     ],
   },
+  [FAMILY.XAN]: {
+    // The program as a whole. The crate `namedlock` is under the GPL 2 or later, others are under the Apache License
+    // alone, and only version 3 allows both.
+    declaredSpdx: "GPL-3.0-or-later",
+    packageLicenseFiles: [
+      { sourceRelative: "licenses/GPL-3.0.txt", publicFilename: "xan-license-GPL-3.0.txt" },
+    ],
+    // Upstream's own code.
+    extraLicenseFiles: [
+      { sourceRelative: "licenses/UNLICENSE.txt", publicFilename: "xan-license-UNLICENSE.txt" },
+      { sourceRelative: "licenses/MIT.txt", publicFilename: "xan-license-MIT.txt" },
+    ],
+  },
   [FAMILY.YQ]: {
     declaredSpdx: "MIT",
     packageLicenseFiles: [
@@ -529,6 +543,7 @@ export const FAMILY_BUILD_GATES: Readonly<Record<KnownFamily, readonly string[]>
   tar: ["tar:prepare", "tar:native", "tar:build", "tar:notices"],
   [FAMILY.TREE]: ["tree:prepare", "tree:build", "tree:notices"],
   [FAMILY.UTIL_LINUX]: ["util-linux:prepare", "util-linux:build", "util-linux:notices"],
+  [FAMILY.XAN]: ["xan:prepare", "xan:build", "xan:notices"],
   [FAMILY.YQ]: ["yq:prepare", "yq:build", "yq:notices"],
 }
 
@@ -624,6 +639,7 @@ export const FAMILY_VERIFY_GATES: Readonly<Record<KnownFamily, readonly string[]
   tar: ["tar:test:native", "tar:test:source", "tar:typecheck", "tar:test:wasi"],
   [FAMILY.TREE]: ["tree:test:source", "tree:test:wasi", "tree:typecheck"],
   [FAMILY.UTIL_LINUX]: ["util-linux:test:source", "util-linux:test:wasi", "util-linux:typecheck"],
+  [FAMILY.XAN]: ["xan:test:source", "xan:test:wasi", "xan:typecheck"],
   [FAMILY.YQ]: ["yq:test:source", "yq:test:wasi", "yq:typecheck"],
 }
 
@@ -666,6 +682,7 @@ export const FAMILY_RESTORE_GATES: Readonly<Record<OnboardedFamily, readonly str
     "util-linux:prepare",
     "util-linux:notices",
   ],
+  [FAMILY.XAN]: ["xan:staged-cache:restore", "xan:prepare", "xan:notices"],
   [FAMILY.YQ]: ["yq:staged-cache:restore", "yq:prepare", "yq:notices"],
 }
 
@@ -697,6 +714,7 @@ export const FAMILY_EXTRA_EVIDENCE_FILES: Readonly<Record<KnownFamily, readonly 
   tar: ["dist/tar.sizes.json", "dist/tar.source.json"],
   [FAMILY.TREE]: ["dist/tree.sizes.json"],
   [FAMILY.UTIL_LINUX]: ["dist/util-linux.sizes.json"],
+  [FAMILY.XAN]: ["dist/xan.sizes.json"],
   [FAMILY.YQ]: ["dist/yq.sizes.json"],
 }
 
@@ -961,33 +979,35 @@ function goUpstreams(
   )
 }
 
+function pythonUpstreams(repoRoot: string): readonly UpstreamLicenseDeclaration[] {
+  const provenance = readPackageJsonFile(
+    repoRoot,
+    FAMILY.PYTHON,
+    "third-party/cpython/provenance.json",
+  ) as PythonProvenanceLock
+  assert.ok(
+    typeof provenance.tag === "string" &&
+      provenance.tag.length > 0 &&
+      typeof provenance.peeled_commit === "string" &&
+      provenance.peeled_commit.length >= 12,
+    "Invalid packages/python/third-party/cpython/provenance.json",
+  )
+  return [
+    {
+      name: "cpython",
+      version: `${provenance.tag}+${provenance.peeled_commit.slice(0, 12)}`,
+      declaredSpdx: "PSF-2.0",
+      licenseTextPaths: ["python-license-cpython-LICENSE.txt", "python-NOTICES.txt"],
+    },
+  ]
+}
+
 function familyOwnUpstreams(
   repoRoot: string,
   family: OnboardedFamily,
 ): readonly UpstreamLicenseDeclaration[] {
   if (FIRST_PARTY_FAMILIES.has(family)) return []
-  if (family === FAMILY.PYTHON) {
-    const provenance = readPackageJsonFile(
-      repoRoot,
-      FAMILY.PYTHON,
-      "third-party/cpython/provenance.json",
-    ) as PythonProvenanceLock
-    assert.ok(
-      typeof provenance.tag === "string" &&
-        provenance.tag.length > 0 &&
-        typeof provenance.peeled_commit === "string" &&
-        provenance.peeled_commit.length >= 12,
-      "Invalid packages/python/third-party/cpython/provenance.json",
-    )
-    return [
-      {
-        name: "cpython",
-        version: `${provenance.tag}+${provenance.peeled_commit.slice(0, 12)}`,
-        declaredSpdx: "PSF-2.0",
-        licenseTextPaths: ["python-license-cpython-LICENSE.txt", "python-NOTICES.txt"],
-      },
-    ]
-  }
+  if (family === FAMILY.PYTHON) return pythonUpstreams(repoRoot)
   if (isRustRecipeFamily(family)) {
     return deriveRustRecipeUpstreams(repoRoot, family)
   }
@@ -1049,6 +1069,18 @@ function familyOwnUpstreams(
           "tree-license-LICENSE.LGPL-2.1.txt",
           "tree-NOTICES.txt",
         ],
+      },
+    ]
+  }
+  if (family === FAMILY.XAN) {
+    const { upstream } = raw as typeof import("../packages/xan/sources.lock.json")
+    return [
+      {
+        name: upstream.name,
+        version: upstream.version,
+        declaredSpdx: upstream.spdx,
+        source: upstream.archive.url,
+        licenseTextPaths: ["xan-license-UNLICENSE.txt", "xan-license-MIT.txt", "xan-NOTICES.txt"],
       },
     ]
   }

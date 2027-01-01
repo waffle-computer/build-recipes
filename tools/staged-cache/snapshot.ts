@@ -31,6 +31,7 @@ export const stagedProgramFamilies = [
   FAMILY.TAR,
   FAMILY.TREE,
   FAMILY.UTIL_LINUX,
+  FAMILY.XAN,
   FAMILY.YQ,
 ] as const
 

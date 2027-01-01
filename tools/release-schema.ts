@@ -46,6 +46,7 @@ export const FAMILY = {
   TAR: "tar",
   TREE: "tree",
   UTIL_LINUX: "util-linux",
+  XAN: "xan",
   YQ: "yq",
 } as const
 
@@ -78,6 +79,7 @@ export const CANONICAL_FAMILIES = [
   FAMILY.TAR,
   FAMILY.TREE,
   FAMILY.UTIL_LINUX,
+  FAMILY.XAN,
   FAMILY.YQ,
 ] as const
 
@@ -176,10 +178,11 @@ export const CANONICAL_PROGRAMS: Readonly<Record<CanonicalFamily, readonly strin
   tar: ["tar"],
   [FAMILY.TREE]: [FAMILY.TREE],
   [FAMILY.UTIL_LINUX]: ["column", "rev"],
+  [FAMILY.XAN]: [FAMILY.XAN],
   [FAMILY.YQ]: [FAMILY.YQ],
 } as const
 
-export const CANONICAL_PROGRAM_COUNT = 79
+export const CANONICAL_PROGRAM_COUNT = 80
 
 export const RELEASE_PROGRAMS: Readonly<Record<KnownFamily, readonly string[]>> = {
   ...CANONICAL_PROGRAMS,
@@ -242,6 +245,7 @@ export const FAMILY_GROUPS: Readonly<Record<CanonicalFamily, readonly FamilyGrou
   [FAMILY.TAR]: [SHELL],
   [FAMILY.TREE]: [],
   [FAMILY.UTIL_LINUX]: [SHELL],
+  [FAMILY.XAN]: [],
   [FAMILY.YQ]: [],
 }
 
@@ -264,8 +268,29 @@ export const COPYLEFT_OPT_IN_FAMILIES = [
   FAMILY.SED,
   FAMILY.TREE,
   FAMILY.UTIL_LINUX,
+  // Its crate `namedlock` is under the GPL.
+  FAMILY.XAN,
   FAMILY.YQ,
 ] as const
+
+/** Families that `cargo waffle` of the locked runtime compiles, together with the standard library. */
+const RUST_SDK_FAMILIES: ReadonlySet<KnownFamily> = new Set([FAMILY.XAN])
+
+export function usesRustSdk(family: KnownFamily): boolean {
+  return RUST_SDK_FAMILIES.has(family)
+}
+
+/** What the SDK builds the standard library from. Its patches are in the archive of the runtime. */
+export const RUST_SDK_LIBRARY = {
+  version: "nightly-2026-09-15",
+  commit: "574ff7d98bd6d037e5236a8453029173b32631fd",
+  archive: {
+    label: "rust-src nightly-2026-09-15",
+    url: "https://static.rust-lang.org/dist/2026-09-15/rust-src-nightly.tar.xz",
+    sha256: "dee5c574fab79b4b45aa24f7260613977d820e62013a7923647c066c10bdaec5",
+    bytes: 5_927_464,
+  },
+} as const
 
 export const WASI_TARGETS = {
   wasip1: "wasm32-wasip1",
@@ -289,6 +314,7 @@ export const THREADED_PROGRAM_IDS: ReadonlySet<string> = new Set([
   "dd",
   GIT_PROGRAM_ID,
   "rg-threads",
+  FAMILY.XAN,
 ])
 export const REQUIRED_SYMBOL_PROGRAM_IDS: ReadonlySet<string> = new Set(["echo"])
 
@@ -387,6 +413,7 @@ export const FAMILY_PAYLOADS: Readonly<Record<KnownFamily, readonly ReleasePaylo
   tar: [],
   [FAMILY.TREE]: [],
   [FAMILY.UTIL_LINUX]: [],
+  [FAMILY.XAN]: [],
   [FAMILY.YQ]: [],
 }
 
@@ -421,6 +448,7 @@ export const FAMILY_PAYLOAD_REQUIRES: Readonly<
   tar: [],
   [FAMILY.TREE]: [],
   [FAMILY.UTIL_LINUX]: [],
+  [FAMILY.XAN]: [],
   [FAMILY.YQ]: [],
 }
 

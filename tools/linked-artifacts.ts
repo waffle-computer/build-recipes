@@ -66,6 +66,8 @@ export interface LinkedRoute {
   readonly packedMaximumPages?: number
   /** The level `wasm-opt` runs at. The build and its offline replay both use it. Size when omitted. */
   readonly optimizationLevel?: ProgramOptimizationLevel
+  /** The most nodes of a function that `wasm-opt` puts into its only caller. Both use it too. */
+  readonly oneCallerInlineMaxNodes?: number
 }
 
 export const LINKED_ARTIFACTS: readonly LinkedRoute[] = [
@@ -295,6 +297,17 @@ export const LINKED_ARTIFACTS: readonly LinkedRoute[] = [
     packageName: FAMILY.UTIL_LINUX,
     commands: ["column", "rev"],
     target: wasiTarget,
+  },
+  {
+    id: "xan-rust",
+    packageName: FAMILY.XAN,
+    commands: [FAMILY.XAN],
+    target: WASI_THREADS_TARGET,
+    forkProfile: FORK_PROFILE.CONTINUATION,
+    threadMaximumPages: 512,
+    // One function calls about 75 commands, and `view -p` forks below it. With all of them inside,
+    // it is too large to be prepared for that.
+    oneCallerInlineMaxNodes: 1_500,
   },
   {
     id: "yq-upstream-go",
