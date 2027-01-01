@@ -1,6 +1,6 @@
 # Waffle static-libs
 
-Pinned upstream C and C++ libraries, built as static archives and headers for `wasm32-wasip1-threads` (and `wasm32-wasip1` or the host where a consumer needs them). Program families link these instead of carrying private copies. git-wasi, python, tar and libarchive all link the zlib here. Python also uses bzip2 and SQLite. Libarchive adds bzip2, liblzma and zstd.
+Pinned upstream C and C++ libraries, built as static archives and headers for `wasm32-wasip1-threads` (and `wasm32-wasip1` or the host where a consumer needs them). Program families link these instead of carrying private copies. git-wasi, python, tar, file and libarchive all link the zlib here. Python also uses bzip2 and SQLite, and file uses bzip2. Libarchive adds bzip2, liblzma and zstd.
 
 | Group       | Libraries                                                                                                              |
 | ----------- | ---------------------------------------------------------------------------------------------------------------------- |

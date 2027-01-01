@@ -55,7 +55,6 @@ const CARGO_MANIFESTS: Partial<Record<KnownFamily, string>> = {
   findutils: "Cargo.toml",
   [FAMILY.HOSTCTL]: `packages/${FAMILY.HOSTCTL}/Cargo.toml`,
   [FAMILY.INIT]: `packages/${FAMILY.INIT}/Cargo.toml`,
-  sed: "packages/sed/Cargo.toml",
 }
 /** Cargo may have to download the toolchain and all crates. */
 const CARGO_TIMEOUT_MS = 600_000
