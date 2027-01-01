@@ -92,7 +92,7 @@ static int start(int argc, char **argv) {
 
 int main(int argc, char **argv) {
   if (start(argc, argv)) return 1;
-  int failed = PyRun_SimpleString(SCRIPT) != 0;
+  int failed = PyRun_SimpleString(argc > 1 ? argv[1] : SCRIPT) != 0;
   failed |= join_c_threads();
   fflush(stdout);
   failed |= Py_FinalizeEx() != 0;

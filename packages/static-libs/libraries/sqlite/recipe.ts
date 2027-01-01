@@ -14,6 +14,12 @@ import type { StaticLibraryRecipe } from "../../scripts/recipe.ts"
  * opcode script never mention it, and the pragma table checks it when it is compiled. Check that
  * again when the pin changes.
  *
+ * `LIKE` and `GLOB` recurse once per wildcard, on the JavaScript engine's stack, which a program can
+ * neither measure nor enlarge. With SQLite's default of 50,000 bytes, Python died at 5,022 pairs of a
+ * wildcard and a letter in Chromium, 7,307 in Firefox and 20,937 in Bun. 2,048 bytes allow 1,024
+ * pairs, a fifth of what worked in Chromium, and longer patterns are an ordinary SQL error. SQLite's
+ * other limits hold in every engine.
+ *
  * The features match CPython's macOS installer, plus the SQL math functions that SQLite's own
  * configure script enables by default.
  */
@@ -27,6 +33,7 @@ export default {
       "SQLITE_ENABLE_FTS5",
       "SQLITE_ENABLE_MATH_FUNCTIONS",
       "SQLITE_ENABLE_RTREE",
+      "SQLITE_MAX_LIKE_PATTERN_LENGTH=2048",
       "SQLITE_OMIT_WAL",
     ].join(";")}`,
   ],
