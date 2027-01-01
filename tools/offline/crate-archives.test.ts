@@ -156,11 +156,12 @@ test(
     build("complete")
     rmSync(join(kept(), "inner-1.0.0.crate"))
     expect(() => build("incomplete")).toThrow(/inner-1\.0\.0\.crate/)
+    rmSync(kept(), { recursive: true })
+    expect(() => build("nothing")).toThrow(/local registry/)
   },
   CARGO_TIMEOUT_MS,
 )
 
-test("a family without such a folder adds nothing and keeps the machine's Cargo home", () => {
+test("a family without such a folder adds nothing", () => {
   expect(crateArchiveEntries(undefined)).toEqual([])
-  expect(archivedCargoHome(root, join(root, "home"))).toBeUndefined()
 })

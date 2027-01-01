@@ -17,6 +17,7 @@ import {
   resolveCanonicalCommandForRoute,
 } from "../linked-artifacts.ts"
 import type { AdmittedFamilyResult } from "../program-admission.ts"
+import { usesRustSdk } from "../rust-sdk-library.ts"
 import { sha256Hex } from "../runtime-bootstrap.ts"
 import { archivedCargoHome } from "./crate-archives.ts"
 import type { PinnedUpstreamArchive } from "./upstream-archives.ts"
@@ -555,7 +556,9 @@ export async function runOfflineRawRebuild(params: {
     networkGuardPath,
   )
 
-  const cargoHome = archivedCargoHome(params.hydratedRoot, join(params.scratchDir, "cargo-home"))
+  const cargoHome = usesRustSdk(params.family)
+    ? archivedCargoHome(params.hydratedRoot, join(params.scratchDir, "cargo-home"))
+    : undefined
   const patch = offlineEnvPatch({
     tmpDir: params.scratchDir,
     upstreamArchiveDir: params.upstreamArchiveDir,

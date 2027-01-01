@@ -179,13 +179,9 @@ export function crateArchiveEntries(directory: string | undefined): TarEntry[] {
     }))
 }
 
-/**
- * An empty Cargo home that knows no crates but those of the source archive unpacked in `source`. Without such crates
- * there is none, and Cargo uses the machine's.
- */
-export function archivedCargoHome(source: string, home: string): string | undefined {
+/** An empty Cargo home that knows no crates but those of the source archive unpacked in `source`. */
+export function archivedCargoHome(source: string, home: string): string {
   const registry = join(source, REGISTRY)
-  if (!existsSync(registry)) return undefined
   mkdirSync(home)
   const config = [
     '[source.crates-io]\nreplace-with = "archive"',
