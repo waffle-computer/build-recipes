@@ -94,6 +94,15 @@ const WORKER_CHURN_CASES = {
 } as const satisfies ProgramCases
 
 /**
+ * A case that is right and fails now and then, in 4 of 13 runs of CI. The monotonic clocks of two
+ * threads can be a few microseconds apart, so the later of two readings can be the smaller one.
+ * waffle-computer/kernel#2710 repairs that. Remove this list with the first runtime that has it.
+ */
+const CLOCK_ORDER_CASES = {
+  test_tick_count: ["Test for subtracting calls to tick_count from different threads"],
+} as const satisfies ProgramCases
+
+/**
  * Programs with no doctest case to run here, checked by exit status alone. test_tbb_version is a
  * compile-time check. The only cases of the other two need setrlimit (test_eh_thread) and CPU
  * affinity (test_hw_concurrency), which WASI lacks.
@@ -110,6 +119,7 @@ const EXCLUSIONS: readonly ProgramCases[] = [
   THREAD_LIMIT_CASES,
   SLOW_THREAD_CREATION_CASES,
   WORKER_CHURN_CASES,
+  CLOCK_ORDER_CASES,
 ]
 
 /** doctest splits filters on commas; a literal comma in a test-case name is escaped. */
