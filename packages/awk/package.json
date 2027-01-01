@@ -13,6 +13,7 @@
     "build": "node scripts/build-awk.ts",
     "build:native": "node scripts/build-awk.ts --native",
     "test": "bun test tests/awk-wasi.test.ts",
+    "test:process": "bun test tests/awk-process.test.ts",
     "test:oracle": "node scripts/test-awk.ts",
     "test:wasi": "bun test tests/awk-wasi.test.ts",
     "test:source": "node --test scripts/awk-source.test.ts tests/command-deadline.test.ts",
