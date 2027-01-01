@@ -1,9 +1,9 @@
 # Building the programs again
 
-Every family of programs in a Waffle release has a source archive, `<family>-source-<SHA-256>.tar.gz`, beside its programs on `packages.waffleos.dev`. `SOURCE-SHA256SUMS` in the same folder lists them all. An archive has everything that went into the programs, except the general tools listed below:
+Every family of programs in a Waffle release has a source archive, `<family>-source-<SHA-256>.tar.gz`, beside its programs on `packages.waffleos.dev`. `SOURCE-SHA256SUMS` in the same folder lists them all. An archive has these parts. What it leaves out is under [Downloads](#downloads) and [Code that the tools add](#code-that-the-tools-add).
 
 - `packages/<family>/`: the build recipe with its patches, licenses and `sources.lock.json`, which names every upstream source and says what was changed.
-- `upstream/`: the unmodified upstream archives. The file name is the SHA-256 in `sources.lock.json`.
+- `upstream/`: the unmodified upstream archives. The file name is the SHA-256 in `sources.lock.json`. Every copyleft program has its source here.
 - `deps/`: the source of the C library linked into every program, and our tools that build, prepare and pack them.
 - `tools/` and `scripts/`: the parts that all recipes share.
 - `CORRESPONDING-SOURCE-MANIFEST.json`: the commit of this repository and the SHA-256 of every released file.
@@ -33,7 +33,25 @@ A build uses one package from npm, `@waffle-os/runtime`, which needs no other pa
 | `wafflify-<target>.tar.gz`             | Prepares a compiled program for signals and `fork`              | `wafflify.tag`                                  | `crates/wafflify` in the same repository at the same commit                                                                        |
 | `waffle-wasi-libc-source-<tag>.tar.gz` | The C library                                                   | `tag` in the runtime's `scripts/wasi-libc.json` | This is the source                                                                                                                 |
 
-Two things still come over the network, both checked by SHA-256. The C library is downloaded already compiled, from the release of [waffle-computer/wasi-libc](https://github.com/waffle-computer/wasi-libc) with that tag. Families in Rust download the crates that `Cargo.lock` names from [crates.io](https://crates.io).
+## Downloads
+
+A build still gets these over the network. Each part of a program is pinned by a SHA-256 or a Git commit:
+
+- The C library, already compiled, from the release of [waffle-computer/wasi-libc](https://github.com/waffle-computer/wasi-libc) with that tag.
+- The upstream source of `awk`, `grep` and `ripgrep`. Their notices name the address.
+- The crates in `Cargo.lock`, for families in Rust. Most are from [crates.io](https://crates.io). Coreutils also takes a Git checkout of [uutils](https://github.com/uutils/coreutils).
+- For Blender, Meson with its Python packages and upstream's test files. They are tools for the build and the tests, and no part of the program. Meson's version isn't pinned.
+
+## Code that the tools add
+
+The compilers and our tools put some code of their own into a program. Its source isn't in the archive:
+
+| Code                                                  | In                                     | Source                                                                                                                                      |
+| ----------------------------------------------------- | -------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
+| compiler-rt, the arithmetic helpers of the C compiler | all programs                           | [llvm/llvm-project](https://github.com/llvm/llvm-project) at `llvmRevision` in the runtime's `scripts/wasi-libc.json`                       |
+| libc++, libc++abi and libunwind                       | programs in C++                        | The same commit. `scripts/build-waffle-cxx-sysroot.sh` in the source of the C library builds them                                           |
+| The Rust standard library                             | programs in Rust                       | [rust-lang/rust](https://github.com/rust-lang/rust), the tag in `rust-toolchain.toml`                                                       |
+| Code for signals and `fork`, which Wafflify generates | programs that `fork` or handle signals | [waffle-computer/kernel](https://github.com/waffle-computer/kernel), `crates/wafflify` at `runtime.kernelCommit` in `waffle-sdk.lock.json`. |
 
 ## Steps
 
@@ -57,6 +75,35 @@ bun run prepare:package
 sha256sum dist/*.wasm
 ```
 
-The sums are those in the manifest, except for programs that contain the path of the folder they were built in, such as `diff`. Python has no `prepare:package`; use `prepare:source`, `build` and `notices` there. Blender's steps are in `packages/blender/README.md`.
+The sums are those in the manifest, except for programs that contain the path of the folder they were built in, such as `diff`. Python has no `prepare:package`. Use `prepare:source`, `build` and `notices` there.
 
-To change a program, change its recipe. To change the C library, unpack its source and build it with `bash scripts/build-waffle-sysroot.sh --sysroot /path/to/sysroots/wasm32-wasip1`. Then set `WAFFLE_DEV_SYSROOT=/path/to/sysroots` for the steps above. Its README has the details, also for the target `wasm32-wasip1-threads`.
+To change a program, change its recipe.
+
+### Blender
+
+Blender's build also needs [uv](https://docs.astral.sh/uv/), `pkg-config` and the headers of Expat. Do the steps above up to the line with `tar`. Then, still in the folder of the archive:
+
+```sh
+env -u WAFFLE_UPSTREAM_ARCHIVE_DIR bun packages/wink/scripts/build-wink.ts --provision-meson-venv
+cd packages/blender
+bun scripts/cli.ts test-data
+bun scripts/cli.ts install
+bun scripts/cli.ts stage
+```
+
+## Your own C library
+
+Unpack `deps/waffle-wasi-libc-source-<tag>.tar.gz`, change it, and build it in its folder with `WASI_SDK_PATH` set as above. `targets` in `CORRESPONDING-SOURCE-MANIFEST.json` says for which targets the family needs it:
+
+```sh
+target=wasm32-wasip1
+bash scripts/build-waffle-sysroot.sh --target $target --sysroot /path/to/sysroots/$target
+```
+
+Git, Python, tar and btop need the files of libc++ in the same folder. They are in the release of the C library with the same tag. `cxxSysroots` in the runtime's `scripts/wasi-libc.json` has the SHA-256:
+
+```sh
+tar -xzf waffle-cxx-sysroot-<tag>-$target.tar.gz -C /path/to/sysroots/$target --strip-components=1
+```
+
+Then set `WAFFLE_DEV_SYSROOT=/path/to/sysroots` and do the steps above. We have tried this with dash, tar, Python and Git, but not with Blender.
