@@ -1539,6 +1539,49 @@
       ]
     },
     {
+      "name": "LIKE and GLOB accept 2048 bytes and reject longer patterns without ending the shell",
+      "definition": "a5fea270c055705e30c5966e866b142d5bff247eb896f48c4d6b63ac9a4aadc1",
+      "run": [
+        {
+          "argv": ["sqlite3"],
+          "status": 0,
+          "stdout": "1\n",
+          "stderr": ""
+        },
+        {
+          "argv": ["sqlite3"],
+          "status": 1,
+          "stdout": "still here\n",
+          "stderr": "Error near line 1: LIKE or GLOB pattern too complex\n"
+        },
+        {
+          "argv": ["sqlite3"],
+          "status": 1,
+          "stdout": "still here\n",
+          "stderr": "Error near line 1: LIKE or GLOB pattern too complex\n"
+        },
+        {
+          "argv": ["sqlite3"],
+          "status": 0,
+          "stdout": "1\n",
+          "stderr": ""
+        },
+        {
+          "argv": ["sqlite3"],
+          "status": 1,
+          "stdout": "still here\n",
+          "stderr": "Error near line 1: LIKE or GLOB pattern too complex\n"
+        },
+        {
+          "argv": ["sqlite3"],
+          "status": 1,
+          "stdout": "still here\n",
+          "stderr": "Error near line 1: LIKE or GLOB pattern too complex\n"
+        }
+      ],
+      "files": []
+    },
+    {
       "name": "deep nesting",
       "definition": "2aaf473e7af97c44ffaf1daf69565b09a5dc3ed867b961b9e3f49448e761b30c",
       "run": [
@@ -1891,7 +1934,7 @@
         {
           "argv": ["sqlite3", "shop.db"],
           "status": 0,
-          "stdout": "              length 1000000000\n          sql_length 1000000000\n              column 2000\n          expr_depth 1000\n        parser_depth 2500\n     compound_select 500\n             vdbe_op 250000000\n        function_arg 1000\n            attached 10\n like_pattern_length 50000\n     variable_number 32766\n       trigger_depth 1000\n      worker_threads 0\n              schema 10000000\n       trigger_steps 65000\n                ctes 50000\n        echo: off\n         eqp: off\n     explain: auto\n     headers: off\n        mode: list\n   nullvalue: \"\"\n      output: stdout\ncolseparator: \"|\"\nrowseparator: \"\\n\"\n       stats: off\n       width: \n    filename: shop.db\n1;Ada;London|2;ZoÃ«;ZÃ¼rich|3;O'Hara;NIL|4;æ¥æ¬;æ±äº¬|",
+          "stdout": "              length 1000000000\n          sql_length 1000000000\n              column 2000\n          expr_depth 1000\n        parser_depth 2500\n     compound_select 500\n             vdbe_op 250000000\n        function_arg 1000\n            attached 10\n like_pattern_length 2048\n     variable_number 32766\n       trigger_depth 1000\n      worker_threads 0\n              schema 10000000\n       trigger_steps 65000\n                ctes 50000\n        echo: off\n         eqp: off\n     explain: auto\n     headers: off\n        mode: list\n   nullvalue: \"\"\n      output: stdout\ncolseparator: \"|\"\nrowseparator: \"\\n\"\n       stats: off\n       width: \n    filename: shop.db\n1;Ada;London|2;ZoÃ«;ZÃ¼rich|3;O'Hara;NIL|4;æ¥æ¬;æ±äº¬|",
           "stderr": ""
         },
         {

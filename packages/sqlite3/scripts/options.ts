@@ -27,6 +27,8 @@ const PLATFORM_OPTIONS = [
   "SQLITE_THREADSAFE=0",
   "SQLITE_OMIT_LOAD_EXTENSION",
   "SQLITE_MAX_MMAP_SIZE=0",
+  // LIKE and GLOB can recurse once per wildcard and exhaust the browser's stack.
+  "SQLITE_MAX_LIKE_PATTERN_LENGTH=2048",
   "HAVE_FDATASYNC=1",
   "HAVE_PREAD=1",
   "HAVE_PWRITE=1",

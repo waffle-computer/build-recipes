@@ -410,6 +410,23 @@ export const cases: readonly LinuxCase[] = [
     ],
   },
   {
+    name: "LIKE and GLOB accept 2048 bytes and reject longer patterns without ending the shell",
+    get run() {
+      return Object.entries({ LIKE: "%a", GLOB: "*a" }).flatMap(([operator, pair]) => {
+        const pattern = pair.repeat(1024)
+        // Replacing the last ASCII character with é adds one byte without adding a character.
+        return [
+          script([`SELECT '${"a".repeat(1024)}' ${operator} '${pattern}';`]),
+          script([`SELECT 'a' ${operator} '${pattern.slice(0, -1)}é';`, "SELECT 'still here';"]),
+          script([
+            `SELECT '${"a".repeat(24_000)}' ${operator} '${pair.repeat(24_000)}';`,
+            "SELECT 'still here';",
+          ]),
+        ]
+      })
+    },
+  },
+  {
     name: "deep nesting",
     run: [
       script(`SELECT ${nested(200, "(1+", "0", ")")};\n`),
