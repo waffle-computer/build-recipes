@@ -123,6 +123,7 @@ export async function checkFastfetch(runtime: Runtime) {
   assert.equal(info[1].result.name, "Waffle OS")
   assert.equal(info[2].result.architecture, "wasm32")
   const { uptime } = info[3].result
+  assert(Number.isFinite(uptime), `Uptime ${uptime} is not a number`)
   assert(before <= uptime && uptime <= after, `Uptime ${uptime} is not in ${before}..${after}`)
   await runtime.filesystem.writeFile(release, 'NAME="Test guest"\nID=test\n')
   assert.match(await run(runtime, []), /Test guest/)
