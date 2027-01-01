@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs"
 import { resolve } from "node:path"
 import { runtimeBuildInputs } from "@waffle-os/runtime/tooling"
 import { assertLowerHex40, assertLowerHex64, assertNonEmptyString } from "../json-strict.ts"
+import { LINKED_LIBRARY, systemLibrary } from "../notices/library-notices.ts"
 import { goModuleUrl, type GoModulePin, type GoSourceLock } from "./go-archives.ts"
 import { PYTHON_UPSTREAM_ARCHIVE } from "../payloads/python-descriptor.ts"
 import { FAMILY, type KnownFamily } from "../release-schema.ts"
@@ -210,7 +211,9 @@ function familyOwnArchives(
       },
     ]
   }
-  if (family === FAMILY.YQ) return goProgramArchives(family, lock as GoSourceLock)
+  if (systemLibrary(family) === LINKED_LIBRARY.GO_STD) {
+    return goProgramArchives(family, lock as GoSourceLock)
+  }
   if (family === FAMILY.JQ || family === FAMILY.DIFFUTILS) {
     return [pinnedArchive(family, (lock as { upstream: ArchivePin }).upstream)]
   }

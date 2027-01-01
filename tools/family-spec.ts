@@ -4,6 +4,7 @@ import { join, resolve } from "node:path"
 import { blenderComponentDeclarations } from "./notices/blender.ts"
 import { BTOP_LICENSE_METADATA, btopUpstreams } from "./notices/btop.ts"
 import { compiledSourcesGate, isCompiledFamily } from "./notices/compiled-sources.ts"
+import { LINKED_LIBRARY, systemLibrary } from "./notices/library-notices.ts"
 import { goModuleUrl, type GoSourceLock } from "./offline/go-archives.ts"
 import { FixtureName } from "./threads/git-fixtures.ts"
 import {
@@ -843,8 +844,9 @@ function familyOwnUpstreams(
       },
     ]
   }
-  if (family === FAMILY.YQ) {
-    return goUpstreams(raw as GoSourceLock, ["yq-license-LICENSE.yq.txt"], "yq-NOTICES.txt")
+  if (systemLibrary(family) === LINKED_LIBRARY.GO_STD) {
+    const license = `${family}-license-LICENSE.${family}.txt`
+    return goUpstreams(raw as GoSourceLock, [license], `${family}-NOTICES.txt`)
   }
   if (family === "awk") {
     const lock = raw as SingleUpstreamLock
