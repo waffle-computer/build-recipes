@@ -12,6 +12,7 @@ import {
   COPYLEFT_OPT_IN_FAMILIES,
   expandRequiredProviderFamilies,
   FAMILY,
+  FAMILY_GROUPS,
   FAMILY_PAYLOADS,
   FAMILY_PAYLOAD_REQUIRES,
   LICENSE_POLICY,
@@ -24,6 +25,7 @@ import {
   RELEASE_OPERATIONS,
   RELEASE_SCHEMA_VERSION,
   REQUIRED_SYMBOL_PROGRAM_IDS,
+  SHELL_FAMILIES,
   SOURCE_RECEIPT_SCHEMA,
   TAG_STATES,
   THREADED_PROGRAM_IDS,
@@ -290,11 +292,12 @@ function makeFullCatalogFixture() {
     },
     licenseGate: { passed: true },
     baseFamilies: [...BASE_FAMILIES],
+    shellFamilies: [...SHELL_FAMILIES],
     families,
   }
 }
 
-describe("waffle-program-release/6 schema", () => {
+describe("release catalog schema", () => {
   test("validates the full catalog including distinct rg and rg-threads", () => {
     const raw = JSON.stringify(makeFullCatalogFixture())
     const catalog = parseReleaseCatalogJson(raw, { requireFullSet: true })
@@ -673,10 +676,36 @@ describe("waffle-program-release/6 schema", () => {
     ).toThrow(/not an approved copyleft opt-in/)
 
     expect(COPYLEFT_OPT_IN_FAMILIES).toContain(FAMILY.BLENDER)
+  })
 
-    expect(() => validateBaseLicensePolicy([], BASE_FAMILIES.slice(1))).toThrow(
-      new RegExp(`fixed ${BASE_FAMILIES.length}-family base set`),
-    )
+  test("puts every canonical family in its groups and lists exactly those in the catalog", () => {
+    const grouped = Object.keys(FAMILY_GROUPS)
+    grouped.sort()
+    expect(grouped).toEqual([...CANONICAL_FAMILIES])
+    expect(SHELL_FAMILIES).not.toContain(FAMILY.RIPGREP)
+    expect(SHELL_FAMILIES).toContain(FAMILY.BASH)
+    expect(SHELL_FAMILIES).toContain(FAMILY.DASH)
+
+    const fixture = makeFullCatalogFixture()
+    const parsed = validateReleaseCatalog(fixture)
+    expect(parsed.baseFamilies).toEqual(BASE_FAMILIES)
+    expect(parsed.shellFamilies).toEqual(SHELL_FAMILIES)
+    for (const group of ["baseFamilies", "shellFamilies"] as const) {
+      const exact = new RegExp(`${group} must be exactly`)
+      const families = fixture[group]
+      const wrong = [
+        families.slice(1),
+        families.toReversed(),
+        families.concat(FAMILY.JQ),
+        [families.join()],
+      ]
+      for (const list of wrong) {
+        expect(() => validateReleaseCatalog({ ...fixture, [group]: list })).toThrow(exact)
+      }
+      expect(() => validateReleaseCatalog({ ...fixture, [group]: undefined })).toThrow(
+        `${group} must be an array`,
+      )
+    }
   })
 
   test("declares blender v5 payloads, python/stdlib requirement, provider closure, and strict validation", () => {

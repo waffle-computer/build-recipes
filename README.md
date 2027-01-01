@@ -20,13 +20,47 @@ Programs that draw in a window with [Wink](packages/wink/README.md#swapping-fram
 
 For programs from `programs-v0.0.41` and `programs-v0.0.42`, checking `waffleHostInterface` does not catch a runtime that is too old. It is 8 in 0.0.200 as well, but that version lacks `prlimit`, which the programs import, and `ppoll`, which some of them import. They then fail to load with `unsupported import`.
 
+## Program groups
+
+A release catalog lists two groups of families that belong together. A family can be in both.
+
+The groups are part of `waffle-program-release/7`. Releases up to `programs-v0.0.44` have an older catalog version without `shellFamilies`, and with `sed` in `baseFamilies`. It has since become GNU `sed`, which is under the GPL, so it is now in the shell group only.
+
+- `baseFamilies`: coreutils, findutils, grep and ripgrep. All their licenses are permissive, and the release gate checks that.
+- `shellFamilies`: a normal Unix shell, with what a person or an ordinary script expects to find. Some of these programs are under the GPL.
+
+| In `shellFamilies` | License of the programs |
+| --- | --- |
+| `awk` | LicenseRef-Lucent-One-True-Awk AND LicenseRef-Lucent-Plan-9-UTF |
+| `bash` | GPL-3.0-or-later AND LGPL-2.1-or-later |
+| `coreutils` | BSD-3-Clause AND BSD-4-Clause-UC AND MIT AND X11-distribute-modifications-variant |
+| `dash` | BSD-3-Clause AND GPL-2.0-or-later |
+| `diffutils` | GPL-2.0-or-later AND GPL-3.0-or-later AND LGPL-2.0-or-later AND LGPL-2.1-or-later AND LGPL-3.0-or-later |
+| `findutils` | MIT |
+| `grep` | BSD-2-Clause AND BSD-3-Clause |
+| `gzip` | GPL-3.0-or-later AND LGPL-2.0-or-later AND LGPL-2.1-or-later AND LGPL-3.0-or-later |
+| `less` | BSD-3-Clause AND BSD-4-Clause-UC AND GPL-3.0-or-later AND X11-distribute-modifications-variant |
+| `libarchive` | 0BSD AND BSD-2-Clause AND BSD-3-Clause AND CC0-1.0 AND MIT AND Zlib AND bzip2-1.0.6 |
+| `patch` | GPL-3.0-or-later AND LGPL-2.0-or-later AND LGPL-2.1-or-later AND LGPL-3.0-or-later |
+| `sed` | GPL-2.0-or-later AND GPL-3.0-or-later AND LGPL-2.0-or-later AND LGPL-2.1-or-later AND LGPL-3.0-or-later |
+| `tar` | 0BSD AND BSD-2-Clause AND BSD-3-Clause AND CC0-1.0 AND ISC AND Zlib |
+| `util-linux` | BSD-4-Clause-UC AND GPL-2.0-or-later AND LGPL-2.1-or-later |
+
+`libarchive` provides `unzip`. `util-linux` provides `column` and `rev`.
+
+`dash` gives the system its `/bin/sh`. Without it `configure`, `system()`, `popen()` and every script that starts with `#!/bin/sh` fail. Bash is the shell for people and for scripts that name it.
+
+Each family declares its groups in `FAMILY_GROUPS` in [`tools/release-schema.ts`](tools/release-schema.ts). The catalog's `licenseGate` adds the licenses of the libraries linked into the programs.
+
+A published release has every family of both groups. A dry run can have only some families, and its catalog still names all members of the groups.
+
 ## Source code of the programs
 
 Each family has a source archive, `<family>-source-<SHA-256>.tar.gz`, in the same folder of `packages.waffleos.dev` as its programs. It has the upstream archives, our changes, the recipe and the source of the C library. `SOURCE-SHA256SUMS` lists the archives of a release, and [REBUILDING.md](REBUILDING.md) tells how to build the programs from one.
 
 ## Design
 
-- Recipes publish raw `.wasm` (plus `.wasm.gz` / `.wasm.br` companions), declared payload archives (`<family>-<payload>.tgz`, such as `python-stdlib.tgz`), notices, corresponding-source tarballs, and a `waffle-program-release/6` catalog straight to `packages.waffleos.dev`. Every program is packed: the build has already done what a page would do before its first start and first `fork`. Large programs that fork have the copies for it in files of their own (`bash.fork.wasm` and `bash.fork-rest.wasm`), which the catalog lists in the program's `copies`, the usual ones first. Each catalog family lists its payloads (name, filename, mount path, and archive descriptor) and any payloads it `requires` from other families.
+- Recipes publish raw `.wasm` (plus `.wasm.gz` / `.wasm.br` companions), declared payload archives (`<family>-<payload>.tgz`, such as `python-stdlib.tgz`), notices, corresponding-source tarballs, and a `waffle-program-release/7` catalog straight to `packages.waffleos.dev`. Every program is packed: the build has already done what a page would do before its first start and first `fork`. Large programs that fork have the copies for it in files of their own (`bash.fork.wasm` and `bash.fork-rest.wasm`), which the catalog lists in the program's `copies`, the usual ones first. Each catalog family lists its payloads (name, filename, mount path, and archive descriptor) and any payloads it `requires` from other families.
 - [Fastfetch](packages/fastfetch/README.md) installs at `/usr/bin/fastfetch`. Its `config` payload supplies the bitten pixel waffle and guest information layout under `/etc/xdg/fastfetch`.
 - [Binutils](packages/binutils/README.md) installs GNU `strings` at `/usr/bin/strings`. No other program of Binutils is built.
 - [file](packages/file/README.md) installs at `/usr/bin/file`. Its `magic` payload carries upstream's complete compiled database under `/usr/share/misc`.

@@ -12,9 +12,10 @@ import {
   type PayloadMountFilesystem,
 } from "../tools/payloads/browser-payload.ts"
 import {
+  assertFamilyGroups,
+  assertReleaseSchemaVersion,
   CATALOG_MAX_BYTES,
   MEDIA_TYPES,
-  RELEASE_SCHEMA_VERSION,
   type ProgramReleaseCatalog,
   type ReleaseArtifact,
   type ReleasePayload,
@@ -63,7 +64,7 @@ export interface ResolvedCatalogPayload {
 
 /**
  * Verify a fetched catalog buffer against an independently pinned SHA-256 digest before parsing.
- * Enforces the 16 MiB catalog read bound and schema version.
+ * Enforces the 16 MiB catalog read bound, the schema version and the family groups.
  */
 export async function verifyAndParseCatalogBytes(
   rawBytes: Uint8Array,
@@ -81,9 +82,8 @@ export async function verifyAndParseCatalogBytes(
     )
   }
   const parsed = JSON.parse(textDecoder.decode(rawBytes)) as ProgramReleaseCatalog
-  if (parsed.schema !== RELEASE_SCHEMA_VERSION) {
-    throw new Error(`Unexpected catalog schema: ${String(parsed.schema)}`)
-  }
+  assertReleaseSchemaVersion(parsed)
+  assertFamilyGroups(parsed)
   return parsed
 }
 
@@ -185,7 +185,7 @@ function resolvePayloadArtifact(
 }
 
 /**
- * Resolve every payload archive a family needs from a `waffle-program-release/6` catalog:
+ * Resolve every payload archive a family needs from a release catalog:
  * its own `payloads` followed by any cross-family `requires`, deduplicated by `<family>/<payload>`.
  */
 export function resolveCatalogPayloads(
