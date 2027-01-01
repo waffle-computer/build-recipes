@@ -19,6 +19,7 @@ import {
   readStaticLibraryLock,
   STATIC_LIBS_LOCK_PATH,
   staticLibraryClosure,
+  staticLibraryInputs,
   staticLibrarySourceInputs,
 } from "../static-libraries.ts"
 import {
@@ -99,6 +100,7 @@ export const SHARED_ROOT_SOURCE_FILES: readonly string[] = [
   "waffle-sdk.lock.json",
   "package.json",
   "bun.lock",
+  "bunfig.toml",
   "tsconfig.json",
 ]
 
@@ -112,7 +114,7 @@ export const SHARED_RUST_ROOT_FILES: readonly string[] = [
 
 export const SHARED_RUST_CRATE_DIRS: readonly string[] = ["packages/program-support"]
 
-const RUST_SOURCE_FAMILIES: ReadonlySet<CanonicalFamily> = new Set([
+const RUST_SOURCE_FAMILIES: ReadonlySet<KnownFamily> = new Set([
   "coreutils",
   "findutils",
   FAMILY.HOSTCTL,
@@ -120,6 +122,25 @@ const RUST_SOURCE_FAMILIES: ReadonlySet<CanonicalFamily> = new Set([
   "ripgrep",
   "sed",
 ])
+
+export function isRustFamily(family: KnownFamily): boolean {
+  return RUST_SOURCE_FAMILIES.has(family)
+}
+
+/** The packages in the root `Cargo.toml`. Cargo reads all their manifests to build any of them. */
+function cargoWorkspacePackages(): readonly string[] {
+  const manifest = Bun.TOML.parse(readFileSync(resolve(workspaceRoot, "Cargo.toml"), "utf8"))
+  const { workspace } = manifest as { readonly workspace: { readonly members: readonly string[] } }
+  const packages = workspace.members.map((member) => member.split("/").slice(0, 2).join("/"))
+  return Array.from(new Set(packages))
+}
+
+function rustTrees(family: KnownFamily): readonly string[] {
+  const own = `packages/${family}`
+  const workspace = cargoWorkspacePackages()
+  const others = workspace.includes(own) ? workspace : SHARED_RUST_CRATE_DIRS
+  return Array.from(new Set([own].concat(others)))
+}
 
 const BLENDER_EXTRA_SOURCE_TREES = [
   "packages/python",
@@ -136,28 +157,23 @@ export function requiredSourceInputsForFamily(family: KnownFamily): {
   if (family === FAMILY.BLENDER) {
     const lock = readStaticLibraryLock(workspaceRoot)
     const libs = staticLibraryClosure(lock, BLENDER_STATIC_LIBRARIES)
-    const libTrees = libs.map((lib) => `packages/static-libs/libraries/${lib}`)
+    const inputs = staticLibraryInputs(libs)
     return {
-      requiredFiles: SHARED_ROOT_SOURCE_FILES.concat([STATIC_LIBS_LOCK_PATH]),
-      requiredTrees: [`packages/${family}`].concat(
-        BLENDER_EXTRA_SOURCE_TREES,
-        ["packages/static-libs/scripts"],
-        libTrees,
-      ),
+      requiredFiles: SHARED_ROOT_SOURCE_FILES.concat(inputs.files),
+      requiredTrees: [`packages/${family}`].concat(BLENDER_EXTRA_SOURCE_TREES, inputs.trees),
       requiredTrackedPrefixes: SHARED_SOURCE_PREFIXES,
     }
   }
-  const isRust = RUST_SOURCE_FAMILIES.has(family)
+  const isRust = isRustFamily(family)
   const staticLibraries = staticLibrarySourceInputs(family)
   return {
     requiredFiles: (isRust
       ? SHARED_ROOT_SOURCE_FILES.concat(SHARED_RUST_ROOT_FILES)
       : SHARED_ROOT_SOURCE_FILES
     ).concat(staticLibraries.files),
-    requiredTrees: (isRust
-      ? [`packages/${family}`].concat(SHARED_RUST_CRATE_DIRS)
-      : [`packages/${family}`]
-    ).concat(staticLibraries.trees),
+    requiredTrees: (isRust ? rustTrees(family) : [`packages/${family}`]).concat(
+      staticLibraries.trees,
+    ),
     requiredTrackedPrefixes: SHARED_SOURCE_PREFIXES,
   }
 }
@@ -563,17 +579,16 @@ export function programStagedCacheKey(
       ),
     effectiveEnv: effectiveBuildEnv(env),
     staticLibraries: familyStaticLibraryPins(root, family),
-    files:
-      options.fileHashes ??
-      hashTrackedInputs(
-        root,
-        spec.trackedInputPaths.concat(staticLibraryTrackedPaths(family)),
-        family,
-      ),
+    files: options.fileHashes ?? hashTrackedInputs(root, familyKeyPaths(family), family),
   }
 
   const digest = sha256(JSON.stringify(payload))
   return `${runnerOs}-${runnerArch}-${imageOs}-${imageVersion}-${family}-staged-v1-${digest}`
+}
+
+/** All the files in the repository that a staged build of the family depends on. */
+export function familyKeyPaths(family: StagedProgramFamily): readonly string[] {
+  return familyKeySpecs[family].trackedInputPaths.concat(staticLibraryTrackedPaths(family))
 }
 
 function staticLibraryTrackedPaths(family: CanonicalFamily): readonly string[] {
