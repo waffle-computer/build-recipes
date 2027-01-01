@@ -43,8 +43,8 @@ patch gives the one function that forks, `do_fork_exec`, a second version. The t
 does not apply it, so `subprocess` still refuses in a program that embeds Python.
 
 SQLite is built without write-ahead logging. `sqlite3` cannot open a database that another SQLite
-left in WAL mode, and fails with "file is not a database" although the file is healthy. Run
-`PRAGMA journal_mode=DELETE` on it with the other SQLite first.
+left in WAL mode, and fails with "file is not a database" although the file is healthy. Convert it
+with the [SQLite shell](../../sqlite3/README.md#opening-a-database-in-wal-mode) first.
 
 `LIKE` and `GLOB` patterns can be 2,048 bytes long, against 50,000 in SQLite's default build. A longer
 one raises `sqlite3.OperationalError` ("LIKE or GLOB pattern too complex"). SQLite recurses once per
