@@ -100,7 +100,7 @@ target=wasm32-wasip1
 bash scripts/build-waffle-sysroot.sh --target $target --sysroot /path/to/sysroots/$target
 ```
 
-Git, Python, tar, btop and Blender need the files of libc++ in the same folder. They are in the release of the C library with the same tag. `cxxSysroots` in the runtime's `scripts/wasi-libc.json` has the SHA-256:
+Git, Python, tar, file, unzip, btop and Blender need the files of libc++ in the same folder. They are in the release of the C library with the same tag. `cxxSysroots` in the runtime's `scripts/wasi-libc.json` has the SHA-256:
 
 ```sh
 tar -xzf waffle-cxx-sysroot-<tag>-$target.tar.gz -C /path/to/sysroots/$target --strip-components=1
