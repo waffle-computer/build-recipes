@@ -75,7 +75,7 @@ bun run prepare:package
 sha256sum dist/*.wasm
 ```
 
-The sums are those in the manifest, except for programs that contain the path of the folder they were built in, such as `diff`. Python has no `prepare:package`. Use `prepare:source`, `build` and `notices` there.
+The sums are those in the manifest. Python has no `prepare:package`. Use `prepare:source`, `build` and `notices` there.
 
 To change a program, change its recipe.
 
@@ -106,4 +106,4 @@ Git, Python, tar, btop and Blender need the files of libc++ in the same folder. 
 tar -xzf waffle-cxx-sysroot-<tag>-$target.tar.gz -C /path/to/sysroots/$target --strip-components=1
 ```
 
-Then set `WAFFLE_DEV_SYSROOT=/path/to/sysroots` and do the steps above in a fresh copy of the archive, because a build can reuse what an earlier C library made. So far we have only built dash this way.
+Then set `WAFFLE_DEV_SYSROOT=/path/to/sysroots` and do the steps above in a fresh copy of the archive, because a build can reuse what an earlier C library made. We have built dash, tar, Python and Git this way.

@@ -19,7 +19,7 @@
     "test:threads:wasi": "bun test tests/rg-threads-wasi.test.ts",
     "record:threads": "node scripts/record-rg-threads.ts",
     "typecheck": "tsc -p .",
-    "prepare:package": "bun run build && bun run build:threads && bun run notices"
+    "prepare:package": "bun run build && bun run build:threads && cargo fetch --locked --manifest-path .sources/ripgrep/Cargo.toml && bun run notices"
   },
   "waffleHostInterface": 11
 }
