@@ -1,0 +1,23 @@
+{
+  "name": "@waffle-os/gzip",
+  "version": "0.0.0",
+  "private": true,
+  "description": "GNU gzip, gunzip and zcat for Waffle runtimes.",
+  "license": "MIT AND GPL-3.0-or-later AND LGPL-3.0-or-later AND LGPL-2.1-or-later AND LGPL-2.0-or-later",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/waffle-computer/build-recipes.git",
+    "directory": "packages/gzip"
+  },
+  "type": "module",
+  "scripts": {
+    "build": "node scripts/build-gzip.ts",
+    "prepare:source": "node scripts/build-gzip.ts --prepare-only",
+    "notices": "node scripts/notices.ts",
+    "prepare:package": "bun run build && bun run notices",
+    "test:source": "node --test tests/source.test.ts",
+    "test:wasi": "bun test tests/gzip-wasi.test.ts",
+    "typecheck": "tsc -p ."
+  },
+  "waffleHostInterface": 11
+}

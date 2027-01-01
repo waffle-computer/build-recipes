@@ -202,8 +202,9 @@ describe("staged program cache keys and snapshots", () => {
     expect(stagedProgramFamilies).toContain(FAMILY.BTOP)
     expect(stagedProgramFamilies).toContain(FAMILY.FASTFETCH)
     expect(stagedProgramFamilies).toContain(FAMILY.FILE)
+    expect(stagedProgramFamilies).toContain(FAMILY.GZIP)
     expect(stagedProgramFamilies).toContain(FAMILY.SQLITE3)
-    expect(stagedProgramFamilies.length).toBe(19)
+    expect(stagedProgramFamilies.length).toBe(20)
 
     const baseOpts = {
       root: REPO_ROOT,
