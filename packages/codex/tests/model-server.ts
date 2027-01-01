@@ -12,6 +12,8 @@ interface Tool {
   readonly defer_loading?: boolean
 }
 interface InputItem {
+  readonly call_id?: string
+  readonly output?: unknown
   readonly type: string
   readonly role?: string
   readonly tools?: readonly Tool[]
@@ -88,7 +90,10 @@ export class ModelServer {
   lists = 0
   private readonly models: readonly object[]
 
-  constructor(models: readonly object[]) {
+  private readonly respond: (request: ModelRequest) => object | undefined
+
+  constructor(models: readonly object[], respond = callFor) {
+    this.respond = respond
     this.models = models
   }
 
@@ -99,7 +104,7 @@ export class ModelServer {
     }
     const request = JSON.parse(body) as ModelRequest
     this.requests.push(request)
-    return answer(callFor(request) ?? MESSAGE)
+    return answer(this.respond(request) ?? MESSAGE)
   }
 
   /** The whole answer once `received` is a whole request. */

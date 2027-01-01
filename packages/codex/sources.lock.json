@@ -31,7 +31,7 @@
       {
         "file": "patches/direct-tools.patch",
         "sha256": "0732ed4440a52f02639788c629ef6f578a86d7cd492bef7fd743a8122dc5b67a",
-        "why": "Most models send a script that calls the tools, and the engine for these scripts does not exist on Waffle. Upstream leaves such a model without tools then. It gets ordinary tools here, and a note that the script tool is missing."
+        "why": "If the script helper is absent, models get ordinary tools and a note that the script tool is missing. Upstream leaves these models without tools."
       },
       {
         "file": "patches/stacks.patch",
@@ -39,8 +39,13 @@
         "why": "Each of about 40 threads gets a stack of 16 MiB. A program has 1 GiB at most on Waffle, and with a login Codex used all of it at the start and ended. 8 MiB hold about as many calls where pointers have 32 bits."
       },
       {
+        "file": "patches/quickjs.patch",
+        "sha256": "098b9ea3710c78dcd5db66fc9eff71f0b6d06d17f722da809f79bc496cce209a",
+        "why": "Runs each script in QuickJS on Waffle. The upstream host keeps its sessions and gRPC protocol. V8 and its UI sandbox are unavailable on this target."
+      },
+      {
         "file": "patches/lockfile.patch",
-        "sha256": "21d8baaee3d68c5342a5dd0799473ccd34f9fafea28aa96368e9c50fc3acfbb7",
+        "sha256": "656f69ecc52e16fce17acebb4f45c17118a60e994f4f1420466ad17abdf6dd32",
         "why": "Locks the crate versions that the Rust SDK ports to Waffle, and the crates patched here."
       }
     ]
@@ -328,6 +333,22 @@
       "patch": {
         "file": "patches/crates/ring-0.17.14.patch",
         "sha256": "23562843e27793f1a3193aad0ad6940a368eab52ef87d3e8fe0384b7635287b1"
+      }
+    },
+    {
+      "name": "rquickjs-sys",
+      "spdx": "MIT",
+      "version": "0.15.0",
+      "why": "Waffle uses the wasm32 WASI bindings and compiler flags. The Rust SDK supplies its C toolchain.",
+      "archive": {
+        "label": "rquickjs-sys 0.15.0",
+        "url": "https://static.crates.io/crates/rquickjs-sys/rquickjs-sys-0.15.0.crate",
+        "sha256": "a0204d8d85764c3e52c58764a91cfcd962d4f3eeb7cba6f37f570e86d4c3a940",
+        "bytes": 2170927
+      },
+      "patch": {
+        "file": "patches/crates/rquickjs-sys-0.15.0.patch",
+        "sha256": "55905245120fb0da76bf4c7d38d3c64eabda6d9ccd6d603277de96c22eaa1ce1"
       }
     },
     {

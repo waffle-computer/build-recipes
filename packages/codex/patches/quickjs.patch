@@ -1,0 +1,1695 @@
+diff --git a/codex-rs/Cargo.toml b/codex-rs/Cargo.toml
+index befcebb..ae11cb5 100644
+--- a/codex-rs/Cargo.toml
++++ b/codex-rs/Cargo.toml
+@@ -220,7 +220,7 @@ codex-collaboration-mode-templates = { path = "collaboration-mode-templates" }
+ codex-cloud-config = { path = "cloud-config" }
+ codex-code-mode = { path = "code-mode" }
+ codex-code-mode-protocol = { path = "code-mode-protocol" }
+-codex-code-mode-runtime = { path = "code-mode-runtime" }
++codex-code-mode-runtime = { path = "code-mode-runtime", default-features = false }
+ codex-plugin-host = { path = "plugin-host" }
+ codex-home = { path = "codex-home" }
+ codex-http-client = { path = "http-client" }
+diff --git a/codex-rs/code-mode-host/Cargo.toml b/codex-rs/code-mode-host/Cargo.toml
+index 60eb212..1b5e4b0 100644
+--- a/codex-rs/code-mode-host/Cargo.toml
++++ b/codex-rs/code-mode-host/Cargo.toml
+@@ -16,6 +16,11 @@ path = "src/lib.rs"
+ [lints]
+ workspace = true
+
++[features]
++default = ["v8"]
++v8 = ["codex-code-mode-runtime/v8"]
++quickjs = ["codex-code-mode-runtime/quickjs"]
++
+ [dependencies]
+ anyhow = { workspace = true }
+ axum = { workspace = true, features = ["http1", "tokio", "ws"] }
+diff --git a/codex-rs/code-mode-host/src/main.rs b/codex-rs/code-mode-host/src/main.rs
+index b28b0c7..290ab24 100644
+--- a/codex-rs/code-mode-host/src/main.rs
++++ b/codex-rs/code-mode-host/src/main.rs
+@@ -91,6 +91,9 @@ async fn run(cli: Cli) -> anyhow::Result<()> {
+ fn main() -> anyhow::Result<()> {
+     let cli = Cli::parse();
+     if cli.codex_ui_plugin_process {
++        #[cfg(any(target_os = "waffle", feature = "quickjs"))]
++        anyhow::bail!("UI plugins require V8");
++        #[cfg(not(any(target_os = "waffle", feature = "quickjs")))]
+         return codex_code_mode_runtime::run_ui_sandbox().map_err(Into::into);
+     }
+     run(cli)
+diff --git a/codex-rs/code-mode-host/tests/grpc/session_recovery_tests.rs b/codex-rs/code-mode-host/tests/grpc/session_recovery_tests.rs
+index 4be814d..b582a3a 100644
+--- a/codex-rs/code-mode-host/tests/grpc/session_recovery_tests.rs
++++ b/codex-rs/code-mode-host/tests/grpc/session_recovery_tests.rs
+@@ -302,6 +302,11 @@ async fn grpc_session_pins_output_mode_across_recovery_and_shutdown() -> Result<
+         let session = GrpcCodeModeSessionProvider::new(endpoint)
+             .create_session_with_options(CodeModeSessionOptions {
+                 output_truncation: Server,
++                // The diagnostic alone exceeds the default QuickJS heap.
++                cell_execution_limits: codex_code_mode::CodeModeSessionCellExecutionLimits {
++                    max_heap_size_bytes: Some(6 * codex_code_mode::host::MAX_FRAME_BYTES),
++                    ..Default::default()
++                },
+                 ..CodeModeSessionOptions::default()
+             })
+             .await
+diff --git a/codex-rs/code-mode-host/tests/stdio.rs b/codex-rs/code-mode-host/tests/stdio.rs
+index 1071533..d07a8e3 100644
+--- a/codex-rs/code-mode-host/tests/stdio.rs
++++ b/codex-rs/code-mode-host/tests/stdio.rs
+@@ -778,13 +778,21 @@ async fn oversized_execute_request_does_not_close_the_shared_host() {
+     session.shutdown().await.expect("shutdown remote session");
+ }
+
++// These fixtures must exceed the 64 MiB frame limit before the engine runs out of memory.
++fn oversized_frame_limits() -> CodeModeSessionCellExecutionLimits {
++    CodeModeSessionCellExecutionLimits {
++        max_heap_size_bytes: Some(6 * MAX_FRAME_BYTES),
++        ..Default::default()
++    }
++}
++
+ #[tokio::test]
+ async fn oversized_delegate_payloads_fail_only_the_tool_call() {
+     let provider = ProcessOwnedGrpcCodeModeSessionProvider::with_host_program(
+         codex_utils_cargo_bin::cargo_bin("codex-code-mode-host").expect("host binary"),
+     );
+     let session = provider
+-        .create_session()
++        .create_session_with_limits(oversized_frame_limits())
+         .await
+         .expect("create remote session");
+     let tool = |name: &str| ToolDefinition {
+@@ -885,7 +893,7 @@ async fn oversized_initial_response_does_not_close_the_shared_host() {
+         codex_utils_cargo_bin::cargo_bin("codex-code-mode-host").expect("host binary"),
+     );
+     let session = provider
+-        .create_session()
++        .create_session_with_limits(oversized_frame_limits())
+         .await
+         .expect("create remote session");
+     let started = session
+@@ -934,6 +942,7 @@ async fn oversized_initial_response_does_not_close_the_shared_host() {
+     let session = provider
+         .create_session_with_options(CodeModeSessionOptions {
+             output_truncation: CodeModeOutputTruncation::Server,
++            cell_execution_limits: oversized_frame_limits(),
+             ..Default::default()
+         })
+         .await
+diff --git a/codex-rs/code-mode-host/tests/ui_plugin_wire.rs b/codex-rs/code-mode-host/tests/ui_plugin_wire.rs
+index 2076a58..a6ce6f5 100644
+--- a/codex-rs/code-mode-host/tests/ui_plugin_wire.rs
++++ b/codex-rs/code-mode-host/tests/ui_plugin_wire.rs
+@@ -1,3 +1,4 @@
++#![cfg(not(any(target_os = "waffle", feature = "quickjs")))]
+ //! Exercises the child protocol without the parent supervisor or session APIs.
+
+ use anyhow::Context;
+diff --git a/codex-rs/code-mode-runtime/Cargo.toml b/codex-rs/code-mode-runtime/Cargo.toml
+index a282069..e8d53b6 100644
+--- a/codex-rs/code-mode-runtime/Cargo.toml
++++ b/codex-rs/code-mode-runtime/Cargo.toml
+@@ -15,13 +15,11 @@ workspace = true
+ [dependencies]
+ base64 = { workspace = true }
+ codex-code-mode-protocol = { workspace = true }
+-codex-plugin-host = { workspace = true }
+ codex-protocol = { workspace = true }
+ codex-utils-audio = { workspace = true }
+ codex-utils-json-equality = { workspace = true }
+ codex-utils-output-truncation = { workspace = true }
+ codex-utils-string = { workspace = true }
+-deno_core_icudata = { workspace = true }
+ futures = { workspace = true, features = ["executor", "std"] }
+ opentelemetry = { workspace = true }
+ serde = { workspace = true, features = ["derive"] }
+@@ -30,7 +28,20 @@ serde_with = { workspace = true, features = ["macros"] }
+ tokio = { workspace = true, features = ["macros", "rt", "sync", "time"] }
+ tokio-util = { workspace = true, features = ["codec", "compat", "rt"] }
+ tracing = { workspace = true }
+-v8 = { workspace = true, features = ["v8_enable_sandbox"] }
++
++[features]
++default = ["v8"]
++v8 = ["dep:v8", "dep:deno_core_icudata", "dep:codex-plugin-host"]
++quickjs = ["dep:rquickjs"]
++
++[target.'cfg(not(target_os = "waffle"))'.dependencies]
++codex-plugin-host = { workspace = true, optional = true }
++v8 = { workspace = true, features = ["v8_enable_sandbox"], optional = true }
++deno_core_icudata = { workspace = true, optional = true }
++rquickjs = { version = "=0.15.0", features = ["loader"], optional = true }
++
++[target.'cfg(target_os = "waffle")'.dependencies]
++rquickjs = { version = "=0.15.0", features = ["loader"] }
+
+ [dev-dependencies]
+ futures = { workspace = true, features = ["async-await"] }
+diff --git a/codex-rs/code-mode-runtime/src/cell_actor/mod.rs b/codex-rs/code-mode-runtime/src/cell_actor/mod.rs
+index 85b9ce2..7f8674e 100644
+--- a/codex-rs/code-mode-runtime/src/cell_actor/mod.rs
++++ b/codex-rs/code-mode-runtime/src/cell_actor/mod.rs
+@@ -99,7 +99,7 @@ impl CellActor {
+ struct CellContext {
+     runtime_tx: std::sync::mpsc::Sender<RuntimeCommand>,
+     runtime_control_tx: std::sync::mpsc::Sender<RuntimeControlCommand>,
+-    runtime_terminate_handle: v8::IsolateHandle,
++    runtime_terminate_handle: crate::runtime::InterruptHandle,
+     cell_state: Arc<CellState>,
+     output: OutputCollector,
+ }
+@@ -575,7 +575,7 @@ fn resume_for_observation(
+ fn begin_termination(
+     runtime_tx: &std::sync::mpsc::Sender<RuntimeCommand>,
+     runtime_control_tx: &std::sync::mpsc::Sender<RuntimeControlCommand>,
+-    runtime_terminate_handle: &v8::IsolateHandle,
++    runtime_terminate_handle: &crate::runtime::InterruptHandle,
+     cancellation_token: &CancellationToken,
+ ) {
+     cancellation_token.cancel();
+diff --git a/codex-rs/code-mode-runtime/src/cell_actor/tests.rs b/codex-rs/code-mode-runtime/src/cell_actor/tests.rs
+index 2639709..7a0d743 100644
+--- a/codex-rs/code-mode-runtime/src/cell_actor/tests.rs
++++ b/codex-rs/code-mode-runtime/src/cell_actor/tests.rs
+@@ -136,6 +136,8 @@ fn spawn_cell_actor_harness_with_host_and_failure_handler<H: CellHost>(
+         CellRequest {
+             tool_call_id: "call-1".to_string(),
+             enabled_tools: Default::default(),
++            #[cfg(any(target_os = "waffle", feature = "quickjs"))]
++            max_heap_size_bytes: None,
+             tool_preloads: &[],
+             source: "await new Promise(() => {});".to_string(),
+             output_truncation: CodeModeOutputTruncation::Client,
+diff --git a/codex-rs/code-mode-runtime/src/lib.rs b/codex-rs/code-mode-runtime/src/lib.rs
+index b97819b..ad83c3c 100644
+--- a/codex-rs/code-mode-runtime/src/lib.rs
++++ b/codex-rs/code-mode-runtime/src/lib.rs
+@@ -3,7 +3,9 @@ mod output;
+ mod runtime;
+ mod service;
+ mod session_runtime;
++#[cfg(not(any(target_os = "waffle", feature = "quickjs")))]
+ mod ui;
++#[cfg(not(any(target_os = "waffle", feature = "quickjs")))]
+ mod v8_init;
+
+ pub(crate) type TaskFailureHandler = std::sync::Arc<dyn Fn(String) + Send + Sync>;
+@@ -11,6 +13,9 @@ pub(crate) type TaskFailureHandler = std::sync::Arc<dyn Fn(String) + Send + Sync
+ pub use codex_code_mode_protocol::*;
+ pub use service::InProcessCodeModeSession;
+ pub use service::ToolPreload;
++#[cfg(not(any(target_os = "waffle", feature = "quickjs")))]
+ pub use ui::run as run_ui_sandbox;
++#[cfg(not(any(target_os = "waffle", feature = "quickjs")))]
+ pub use v8_init::V8JitMode;
++#[cfg(not(any(target_os = "waffle", feature = "quickjs")))]
+ pub use v8_init::initialize_v8;
+diff --git a/codex-rs/code-mode-runtime/src/quickjs_tests.rs b/codex-rs/code-mode-runtime/src/quickjs_tests.rs
+new file mode 100644
+index 0000000..9e09050
+--- /dev/null
++++ b/codex-rs/code-mode-runtime/src/quickjs_tests.rs
+@@ -0,0 +1,146 @@
++use super::*;
++use pretty_assertions::assert_eq;
++
++async fn run_script(service: &InProcessCodeModeSession, source: &str) -> RuntimeResponse {
++    let request = ExecuteRequest {
++        yield_time_ms: None,
++        ..execute_request(source)
++    };
++    tokio::time::timeout(Duration::from_secs(20), execute(service, request))
++        .await
++        .expect("cell hung")
++}
++
++async fn check_output(service: &InProcessCodeModeSession, source: &str, expected: &str) {
++    let response = run_script(service, source).await;
++    let RuntimeResponse::Result {
++        content_items,
++        error_text: None,
++        ..
++    } = response
++    else {
++        panic!("unexpected response: {response:?}");
++    };
++    assert_eq!(
++        content_items,
++        vec![FunctionCallOutputContentItem::InputText {
++            text: expected.into()
++        }]
++    );
++}
++
++#[tokio::test]
++async fn termination_stops_running_queued_and_idle_javascript() {
++    let session = InProcessCodeModeSession::new();
++    for source in [
++        "for (;;) {}",
++        "for (;;) await Promise.resolve()",
++        "await new Promise(() => {})",
++    ] {
++        let source = format!("text('running'); yield_control(); {source}");
++        let RuntimeResponse::Yielded {
++            cell_id,
++            content_items,
++            ..
++        } = run_script(&session, &source).await
++        else {
++            panic!("script failed before yielding");
++        };
++        assert_eq!(content_items.len(), 1);
++        let outcome =
++            tokio::time::timeout(Duration::from_secs(10), session.terminate(cell_id.into()))
++                .await
++                .unwrap()
++                .unwrap();
++        assert!(matches!(
++            outcome,
++            WaitOutcome::LiveCell(RuntimeResponse::Terminated { .. })
++        ));
++        check_output(&session, "text('ok')", "ok").await;
++    }
++}
++
++#[tokio::test]
++async fn cell_limits_preserve_the_session_and_its_peer() {
++    let limited = InProcessCodeModeSession::with_limits(CodeModeSessionCellExecutionLimits {
++        max_heap_size_bytes: Some(2 * 1024 * 1024),
++        ..Default::default()
++    });
++    let other = InProcessCodeModeSession::new();
++    let ordinary = run_script(&other, "throw null").await;
++    assert!(
++        matches!(ordinary, RuntimeResponse::Result {error_text:Some(message),..} if message == "null")
++    );
++    let allocation = "text(new ArrayBuffer(4 * 1024 * 1024).byteLength)";
++    let (failure, ()) = tokio::join!(
++        run_script(&limited, allocation),
++        check_output(&other, allocation, "4194304")
++    );
++    for (response, reason) in [
++        (failure, "memory"),
++        (
++            run_script(&limited, "for (let i=0;;i++) store(i, 'x'.repeat(8192))").await,
++            "memory",
++        ),
++        (
++            run_script(
++                &limited,
++                "const held = []; for (;;) held.push({x: held.length});",
++            )
++            .await,
++            "memory",
++        ),
++        (
++            run_script(
++                &limited,
++                "const held = []; for (;;) held.push(new ArrayBuffer(8192));",
++            )
++            .await,
++            "memory",
++        ),
++        (
++            run_script(&other, "new ArrayBuffer(64 * 1024 * 1024)").await,
++            "memory",
++        ),
++        (
++            run_script(&limited, "function deep() { return deep() + 1 } deep()").await,
++            "stack",
++        ),
++    ] {
++        let RuntimeResponse::Result {
++            error_text: Some(message),
++            ..
++        } = response
++        else {
++            panic!("expected failure: {response:?}");
++        };
++        assert!(message.contains(reason), "{message}");
++        check_output(&limited, "text('ok')", "ok").await;
++        check_output(&other, "text('ok')", "ok").await;
++    }
++}
++
++#[tokio::test]
++async fn no_direct_host_access_or_imports() {
++    let session = InProcessCodeModeSession::new();
++    check_output(&session, r#"
++        for (const key of ["process", "fetch", "std", "os", "require", "console", "SharedArrayBuffer", "Atomics", "WebAssembly"]) {
++            if (key in globalThis) throw key;
++        }
++        text(eval("1 + 2") + Function("return 4")());
++    "#,"7").await;
++    for source in [
++        "import 'std'",
++        "await import('std')",
++        "await Function(\"return import('std')\")()",
++    ] {
++        let response = run_script(&session, source).await;
++        let RuntimeResponse::Result { error_text, .. } = response else {
++            panic!("unexpected response: {response:?}");
++        };
++        assert_eq!(
++            error_text.as_deref(),
++            Some("Unsupported import in exec: std")
++        );
++    }
++}
+diff --git a/codex-rs/code-mode-runtime/src/runtime/mcp_result.rs b/codex-rs/code-mode-runtime/src/runtime/mcp_result.rs
+index 702e573..3c6fac6 100644
+--- a/codex-rs/code-mode-runtime/src/runtime/mcp_result.rs
++++ b/codex-rs/code-mode-runtime/src/runtime/mcp_result.rs
+@@ -8,11 +8,13 @@ use serde_json::value::RawValue;
+ use serde_with::Map;
+ use serde_with::serde_as;
+
++#[cfg(not(any(target_os = "waffle", feature = "quickjs")))]
+ fn marker<'s>(scope: &mut v8::PinScope<'s, '_>) -> v8::Local<'s, v8::Private> {
+     let name = v8::String::new(scope, "codex.mcp_result");
+     v8::Private::for_api(scope, name)
+ }
+
++#[cfg(not(any(target_os = "waffle", feature = "quickjs")))]
+ pub(super) fn mark(scope: &mut v8::PinScope<'_, '_>, value: v8::Local<'_, v8::Value>) {
+     if let Ok(object) = v8::Local::<v8::Object>::try_from(value) {
+         let key = marker(scope);
+@@ -23,6 +25,7 @@ pub(super) fn mark(scope: &mut v8::PinScope<'_, '_>, value: v8::Local<'_, v8::Va
+
+ /// Check before serialization, since a `toJSON` hook can delete itself and return a replacement.
+ /// Look for the property without invoking getters or proxy traps.
++#[cfg(not(any(target_os = "waffle", feature = "quickjs")))]
+ pub(super) fn can_omit_fallback(
+     scope: &mut v8::PinScope<'_, '_>,
+     value: v8::Local<'_, v8::Value>,
+diff --git a/codex-rs/code-mode-runtime/src/runtime/media.rs b/codex-rs/code-mode-runtime/src/runtime/media.rs
+new file mode 100644
+index 0000000..8fa785d
+--- /dev/null
++++ b/codex-rs/code-mode-runtime/src/runtime/media.rs
+@@ -0,0 +1,150 @@
++use serde_json::Value as JsonValue;
++
++use crate::session_runtime::OutputItem;
++use codex_code_mode_protocol::DEFAULT_IMAGE_DETAIL;
++use codex_code_mode_protocol::ImageDetail;
++use codex_protocol::models::McpToolOutput;
++
++use super::audio::wav_duration_seconds;
++
++pub(super) const CONTENT_HELPER_EXPECTS_MESSAGE: &str = "content expects one MCP ContentBlock";
++pub(super) const IMAGE_HELPER_EXPECTS_MESSAGE: &str = "image expects a non-empty image URL string, an object with image_url and optional detail, or a raw MCP image block";
++pub(super) const AUDIO_HELPER_EXPECTS_MESSAGE: &str = "audio expects a non-empty audio URL string, an object with audio_url, or a raw MCP audio block";
++pub(super) const REMOTE_IMAGE_URL_ERROR: &str = "Tool call failed: remote image URLs are not supported in tool outputs. Pass a base64 data URI instead";
++pub(super) const INVALID_IMAGE_URL_ERROR: &str =
++    "Tool call failed: invalid image output. Pass a base64 data URI instead";
++pub(super) const INVALID_AUDIO_URL_ERROR: &str =
++    "Tool call failed: invalid audio output. Pass a base64 data URI instead";
++
++pub(super) fn mcp_output_item(block: &JsonValue) -> Result<OutputItem, String> {
++    let item = McpToolOutput::from_content_block(block)
++        .map_err(|_| CONTENT_HELPER_EXPECTS_MESSAGE.to_string())?;
++    match item {
++        McpToolOutput::Text(text) => Ok(OutputItem::InputText { text }),
++        McpToolOutput::Image { image_url, detail } => Ok(OutputItem::InputImage {
++            image_url,
++            detail: Some(detail),
++        }),
++        McpToolOutput::Audio(audio_url) => Ok(output_audio_item(audio_url)),
++        McpToolOutput::EncryptedText(_) => {
++            Err("content cannot emit encrypted MCP text".to_string())
++        }
++    }
++}
++
++pub(super) fn image_item(
++    image_url: String,
++    explicit_detail: Option<String>,
++    mcp_detail: Option<ImageDetail>,
++) -> Result<OutputItem, String> {
++    if image_url.is_empty() {
++        return Err(IMAGE_HELPER_EXPECTS_MESSAGE.to_string());
++    }
++    let Some((scheme, _)) = image_url.split_once(':') else {
++        return Err(INVALID_IMAGE_URL_ERROR.to_string());
++    };
++    if scheme.eq_ignore_ascii_case("http") || scheme.eq_ignore_ascii_case("https") {
++        return Err(REMOTE_IMAGE_URL_ERROR.to_string());
++    }
++    if !scheme.eq_ignore_ascii_case("data") {
++        return Err(INVALID_IMAGE_URL_ERROR.to_string());
++    }
++
++    let detail = if let Some(mut detail) = explicit_detail {
++        detail.make_ascii_lowercase();
++        serde_json::from_value::<ImageDetail>(JsonValue::String(detail))
++            .map_err(|_| "image detail must be one of: auto, low, high, original".to_string())?
++    } else {
++        mcp_detail.unwrap_or(DEFAULT_IMAGE_DETAIL)
++    };
++
++    Ok(OutputItem::InputImage {
++        image_url,
++        detail: Some(detail),
++    })
++}
++pub(super) fn media_block(
++    value: Option<JsonValue>,
++    expected_type: &str,
++    expects_message: &str,
++) -> Result<OutputItem, String> {
++    let Some(JsonValue::Object(mut block)) = value else {
++        return Err(expects_message.to_string());
++    };
++    let Some(item_type) = block.get("type").and_then(JsonValue::as_str) else {
++        return Err(expects_message.to_string());
++    };
++    if item_type != expected_type {
++        return Err(format!(
++            "{expected_type} only accepts MCP {expected_type} blocks, got \"{item_type}\""
++        ));
++    }
++    if block
++        .get("data")
++        .and_then(JsonValue::as_str)
++        .is_none_or(str::is_empty)
++    {
++        return Err(format!("{expected_type} expected MCP {expected_type} data"));
++    }
++    // image() and audio() historically prefer mimeType over its alias and treat
++    // an empty or non-string MIME type as absent.
++    if let Some(alias) = block.remove("mime_type") {
++        block.entry("mimeType").or_insert(alias);
++    }
++    if block
++        .get("mimeType")
++        .is_some_and(|mime| mime.as_str().is_none_or(str::is_empty))
++    {
++        block.remove("mimeType");
++    }
++    mcp_output_item(&JsonValue::Object(block))
++}
++
++pub(super) fn audio_item(audio_url: String) -> Result<OutputItem, String> {
++    if audio_url.is_empty() {
++        return Err(AUDIO_HELPER_EXPECTS_MESSAGE.to_string());
++    }
++    let Some((scheme, _)) = audio_url.split_once(':') else {
++        return Err(INVALID_AUDIO_URL_ERROR.to_string());
++    };
++    if !scheme.eq_ignore_ascii_case("data") {
++        return Err(INVALID_AUDIO_URL_ERROR.to_string());
++    }
++
++    Ok(output_audio_item(audio_url))
++}
++fn output_audio_item(audio_url: String) -> OutputItem {
++    // Tiny tool-generated clips cannot be encoded reliably by audio models.
++    if wav_duration_seconds(&audio_url).is_some_and(|duration| duration < 0.025) {
++        OutputItem::InputText {
++            text: "Audio output omitted because the clip is shorter than 25 ms; use a longer clip."
++                .to_string(),
++        }
++    } else {
++        OutputItem::InputAudio { audio_url }
++    }
++}
++
++pub(super) fn parse_json(json: &str) -> Result<Option<JsonValue>, String> {
++    // JSON.stringify emits compact JSON with these ASCII key names unescaped. The object/comma
++    // prefix and colon distinguish keys from string contents. Reject these before
++    // Serde can reinterpret them as values and bypass its normal recursion limit.
++    // TODO(cconger): Remove this guard once our resolved serde_json dependency
++    // includes the upstream private-key provenance fix. Retain regression coverage
++    // for literal keys, depth limits, and session recovery.
++    // https://github.com/cconger/json/commit/63f6f14053ef3a173013d7e5ee5ac74140736929
++    if [
++        r#"{"$serde_json::private::RawValue":"#,
++        r#","$serde_json::private::RawValue":"#,
++        r#"{"$serde_json::private::Number":"#,
++        r#","$serde_json::private::Number":"#,
++    ]
++    .into_iter()
++    .any(|key| json.contains(key))
++    {
++        return Err("failed to serialize JavaScript value: reserved JSON object key".to_string());
++    }
++    serde_json::from_str(json)
++        .map(Some)
++        .map_err(|err| format!("failed to serialize JavaScript value: {err}"))
++}
+diff --git a/codex-rs/code-mode-runtime/src/runtime/mod.rs b/codex-rs/code-mode-runtime/src/runtime/mod.rs
+index 375fbf0..407cd25 100644
+--- a/codex-rs/code-mode-runtime/src/runtime/mod.rs
++++ b/codex-rs/code-mode-runtime/src/runtime/mod.rs
+@@ -1,10 +1,23 @@
++#[cfg(any(target_os = "waffle", feature = "quickjs"))]
++mod quickjs;
++#[cfg(any(target_os = "waffle", feature = "quickjs"))]
++pub(crate) use quickjs::{InterruptHandle, spawn_runtime};
++#[cfg(not(any(target_os = "waffle", feature = "quickjs")))]
++pub(crate) use v8::IsolateHandle as InterruptHandle;
++
+ mod audio;
++#[cfg(not(any(target_os = "waffle", feature = "quickjs")))]
+ mod callbacks;
+ mod event_channel;
++#[cfg(not(any(target_os = "waffle", feature = "quickjs")))]
+ mod globals;
+ mod mcp_result;
++mod media;
++#[cfg(not(any(target_os = "waffle", feature = "quickjs")))]
+ mod module_loader;
++#[cfg(not(any(target_os = "waffle", feature = "quickjs")))]
+ mod timers;
++#[cfg(not(any(target_os = "waffle", feature = "quickjs")))]
+ mod value;
+
+ use std::collections::HashMap;
+@@ -12,6 +25,7 @@ use std::panic::AssertUnwindSafe;
+ use std::panic::catch_unwind;
+ use std::sync::Arc;
+ use std::sync::mpsc as std_mpsc;
++#[cfg(not(any(target_os = "waffle", feature = "quickjs")))]
+ use std::thread;
+
+ use crate::TaskFailureHandler;
+@@ -19,6 +33,7 @@ use crate::ToolPreload;
+ use crate::session_runtime::CreateCellRequest;
+ use crate::session_runtime::OutputItem;
+ use crate::session_runtime::ToolCatalog;
++#[cfg(not(any(target_os = "waffle", feature = "quickjs")))]
+ use crate::v8_init::ensure_v8_initialized;
+ use codex_code_mode_protocol::CodeModeToolKind;
+ use codex_code_mode_protocol::CodeModeToolResult;
+@@ -82,6 +97,7 @@ pub(crate) enum RuntimeEvent {
+     ThreadPanicked,
+ }
+
++#[cfg(not(any(target_os = "waffle", feature = "quickjs")))]
+ pub(crate) fn spawn_runtime(
+     stored_values: HashMap<String, Arc<JsonValue>>,
+     request: CreateCellRequest,
+@@ -131,6 +147,7 @@ pub(crate) fn spawn_runtime(
+     Ok((command_tx, control_tx, isolate_handle))
+ }
+
++#[cfg(not(any(target_os = "waffle", feature = "quickjs")))]
+ fn spawn_supervised_runtime_thread(
+     event_tx: impl Into<RuntimeEventSender>,
+     task_failure_handler: Option<TaskFailureHandler>,
+@@ -147,6 +164,7 @@ fn spawn_supervised_runtime_thread(
+     });
+ }
+
++#[cfg(not(any(target_os = "waffle", feature = "quickjs")))]
+ #[derive(Clone)]
+ struct RuntimeConfig {
+     tool_call_id: String,
+@@ -156,6 +174,7 @@ struct RuntimeConfig {
+     stored_values: HashMap<String, Arc<JsonValue>>,
+ }
+
++#[cfg(not(any(target_os = "waffle", feature = "quickjs")))]
+ pub(super) struct RuntimeState {
+     event_tx: RuntimeEventSender,
+     pending_tool_calls: HashMap<String, v8::Global<v8::PromiseResolver>>,
+@@ -170,11 +189,13 @@ pub(super) struct RuntimeState {
+     exit_requested: bool,
+ }
+
++#[cfg(not(any(target_os = "waffle", feature = "quickjs")))]
+ pub(super) enum CompletionState {
+     Pending,
+     Completed { error_text: Option<String> },
+ }
+
++#[cfg(not(any(target_os = "waffle", feature = "quickjs")))]
+ fn run_runtime(
+     config: RuntimeConfig,
+     event_tx: RuntimeEventSender,
+@@ -307,6 +328,7 @@ fn next_runtime_command(
+     }
+ }
+
++#[cfg(not(any(target_os = "waffle", feature = "quickjs")))]
+ fn send_scope_result(
+     scope: &mut v8::PinScope<'_, '_>,
+     event_tx: &RuntimeEventSender,
+@@ -347,6 +369,7 @@ mod tests {
+     use super::RuntimeControlCommand;
+     use super::RuntimeEvent;
+     use super::spawn_runtime;
++    #[cfg(not(any(target_os = "waffle", feature = "quickjs")))]
+     use super::spawn_supervised_runtime_thread;
+     use crate::session_runtime::OutputItem;
+
+@@ -354,12 +377,15 @@ mod tests {
+         CreateCellRequest {
+             tool_call_id: "call_1".to_string(),
+             enabled_tools: Default::default(),
++            #[cfg(any(target_os = "waffle", feature = "quickjs"))]
++            max_heap_size_bytes: None,
+             tool_preloads: &[],
+             source: source.to_string(),
+             output_truncation: codex_code_mode_protocol::CodeModeOutputTruncation::Client,
+         }
+     }
+
++    #[cfg(not(any(target_os = "waffle", feature = "quickjs")))]
+     #[test]
+     fn linked_v8_has_sandbox_enabled() {
+         unsafe extern "C" {
+@@ -373,6 +399,7 @@ mod tests {
+         );
+     }
+
++    #[cfg(not(any(target_os = "waffle", feature = "quickjs")))]
+     #[tokio::test]
+     async fn runtime_thread_panic_before_initialization_is_reported_directly() {
+         let (event_tx, event_rx) = mpsc::unbounded_channel();
+@@ -392,6 +419,7 @@ mod tests {
+         );
+     }
+
++    #[cfg(not(any(target_os = "waffle", feature = "quickjs")))]
+     #[tokio::test]
+     async fn runtime_thread_panic_is_forwarded_without_owner_supervision() {
+         let (event_tx, mut event_rx) = mpsc::unbounded_channel();
+diff --git a/codex-rs/code-mode-runtime/src/runtime/quickjs/bindings.rs b/codex-rs/code-mode-runtime/src/runtime/quickjs/bindings.rs
+new file mode 100644
+index 0000000..4b409c2
+--- /dev/null
++++ b/codex-rs/code-mode-runtime/src/runtime/quickjs/bindings.rs
+@@ -0,0 +1,304 @@
++use super::super::media::*;
++use super::*;
++use rquickjs::Object;
++use rquickjs::function::Func;
++use std::time::Duration;
++
++const MAX_PRELOAD_BINDING_CHARS: usize = 96;
++
++pub(super) fn preload(
++    ctx: &Ctx<'_>,
++    tools: &ToolCatalog,
++    preloads: &[ToolPreload],
++) -> Result<(), String> {
++    for (index, preload) in preloads.iter().enumerate() {
++        let binding: String = preload
++            .tool
++            .chars()
++            .take(MAX_PRELOAD_BINDING_CHARS)
++            .collect();
++        let label = format!("tool preload #{} for `{binding}`", index + 1);
++        let mut matches = tools.iter().filter(|tool| tool.global_name == preload.tool);
++        let Some(tool) = matches.next() else { continue };
++        if matches.next().is_some() {
++            return Err(format!("ambiguous binding: {label}"));
++        }
++        if tool.tool_name.name != preload.tool_name
++            || tool.tool_name.namespace.as_deref() != preload.tool_namespace
++        {
++            continue;
++        }
++        run_preload(ctx, preload.source, &label)?;
++    }
++    Ok(())
++}
++
++// Separate parsing from execution without inspecting a thrown object's properties.
++fn run_preload(ctx: &Ctx<'_>, source: &str, label: &str) -> Result<(), String> {
++    let compile_error = || format!("failed to compile {label}");
++    let source = std::ffi::CString::new(source).map_err(|_| compile_error())?;
++    let raw = ctx.as_raw().as_ptr();
++    // SAFETY: The source is terminated and lives through compilation. EvalFunction
++    // consumes the compiled script. The result belongs to this context.
++    unsafe {
++        let script = qjs::JS_Eval(
++            raw,
++            source.as_ptr(),
++            source.as_bytes().len() as _,
++            c"preload.js".as_ptr(),
++            qjs::JS_EVAL_FLAG_COMPILE_ONLY as _,
++        );
++        if qjs::JS_IsException(script) {
++            return Err(compile_error());
++        }
++        let result = qjs::JS_EvalFunction(raw, script);
++        if qjs::JS_IsException(result) {
++            return Err(format!("failed to execute {label}"));
++        }
++        qjs::JS_FreeValue(raw, result);
++    }
++    Ok(())
++}
++
++fn catalog<'js>(ctx: &Ctx<'js>, tools: &ToolCatalog) -> rquickjs::Result<rquickjs::Array<'js>> {
++    let entries = rquickjs::Array::new(ctx.clone())?;
++    for (index, tool) in tools.iter().enumerate() {
++        let item = Object::new(ctx.clone())?;
++        item.set("name", tool.global_name.as_str())?;
++        item.set("description", tool.description.as_str())?;
++        if let Some(signature) = &tool.signature {
++            item.set("signature", signature.as_str())?;
++        }
++        entries.set(index, item)?;
++    }
++    Ok(entries)
++}
++
++pub(super) fn install<'js>(
++    ctx: &Ctx<'js>,
++    cell: &Rc<Cell>,
++    request: &CreateCellRequest,
++) -> rquickjs::Result<Function<'js>> {
++    let host = Object::new(ctx.clone())?;
++    let output = cell.clone();
++    host.set(
++        "text",
++        Func::from(move |text: String, marked: bool| {
++            let text = if marked {
++                mcp_result::without_fallback(&text).unwrap_or(text)
++            } else {
++                text
++            };
++            output.emit(RuntimeEvent::ContentItem(OutputItem::InputText { text }));
++        }),
++    )?;
++    let notifier = cell.clone();
++    let call_id = request.tool_call_id.clone();
++    host.set(
++        "notify",
++        Func::from(move |text: String| {
++            notifier.emit(RuntimeEvent::Notify {
++                call_id: call_id.clone(),
++                text,
++            });
++        }),
++    )?;
++    let sender = cell.clone();
++    host.set(
++        "yield",
++        Func::from(move || sender.emit(RuntimeEvent::YieldRequested)),
++    )?;
++    let exit = cell.clone();
++    host.set("exit", Func::from(move |ctx: Ctx<'js>| exit.stop(&ctx)))?;
++    install_tools(&host, cell, request)?;
++    install_timers(&host, cell)?;
++    install_output(&host, cell)?;
++    let init: Function = ctx.eval(include_str!("globals.js"))?;
++    let delivery = init.call((host, catalog(ctx, &request.enabled_tools)?))?;
++    ctx.eval::<(), _>(include_str!("../settled.js"))?;
++    ctx.eval::<(), _>(include_str!("../content.js"))?;
++    Ok(delivery)
++}
++
++impl Cell {
++    fn emit(&self, event: RuntimeEvent) {
++        if !self.interrupt.stopped() {
++            let _ = self.events.blocking_send(event);
++        }
++    }
++
++    fn stop(&self, ctx: &Ctx<'_>) -> rquickjs::Result<()> {
++        self.exited.set(true);
++        self.interrupt.terminate_execution();
++        let error = rquickjs::Exception::from_message(ctx.clone(), TERMINATED)?;
++        // SAFETY: The new Error belongs to this context. exit must bypass catch and finally.
++        unsafe { qjs::JS_SetUncatchableError(ctx.as_raw().as_ptr(), error.as_object().as_raw()) };
++        Err(error.throw())
++    }
++}
++
++fn thrown(ctx: &Ctx<'_>, message: String) -> Error {
++    match message.into_js(ctx) {
++        Ok(value) => ctx.throw(value),
++        Err(error) => error,
++    }
++}
++
++fn install_tools<'js>(
++    host: &Object<'js>,
++    cell: &Rc<Cell>,
++    request: &CreateCellRequest,
++) -> rquickjs::Result<()> {
++    let tools = request.enabled_tools.clone();
++    let sender = cell.clone();
++    host.set(
++        "call",
++        Func::from(
++            move |ctx: Ctx<'js>, index: usize, id: String, json: Option<String>| {
++                let input = json
++                    .as_deref()
++                    .map(parse_json)
++                    .transpose()
++                    .map_err(|e| thrown(&ctx, e))?
++                    .flatten();
++                let tool = &tools[index];
++                sender.emit(RuntimeEvent::ToolCall {
++                    id,
++                    name: tool.tool_name.clone(),
++                    kind: tool.kind,
++                    input,
++                });
++                Ok::<_, Error>(())
++            },
++        ),
++    )?;
++    let writer = cell.clone();
++    host.set(
++        "store",
++        Func::from(move |ctx: Ctx<'js>, key: String, json: String| {
++            let value = parse_json(&json).map_err(|e| thrown(&ctx, e))?;
++            if let Some(value) = value
++                && !writer.interrupt.stopped()
++            {
++                writer.writes.borrow_mut().insert(key, Arc::new(value));
++            }
++            Ok::<_, Error>(())
++        }),
++    )?;
++    let reader = cell.clone();
++    host.set(
++        "load",
++        Func::from(move |ctx: Ctx<'js>, key: String| {
++            let writes = reader.writes.borrow();
++            let value = writes.get(&key).or_else(|| reader.original.get(&key));
++            match value {
++                Some(value) => ctx.json_parse(value.to_string()),
++                None => Ok(Value::new_undefined(ctx)),
++            }
++        }),
++    )?;
++    Ok(())
++}
++
++fn install_timers(host: &Object<'_>, cell: &Rc<Cell>) -> rquickjs::Result<()> {
++    let scheduler = cell.clone();
++    host.set(
++        "schedule",
++        Func::from(move |id: u64, delay: f64| {
++            let commands = scheduler.commands.clone();
++            let sleep = tokio::time::sleep(Duration::from_millis(delay as u64));
++            let task = tokio::spawn(async move {
++                sleep.await;
++                let _ = commands.send(RuntimeCommand::TimeoutFired { id });
++            });
++            scheduler
++                .timers
++                .borrow_mut()
++                .insert(id, AbortOnDropHandle::new(task));
++        }),
++    )?;
++    let canceller = cell.clone();
++    host.set(
++        "clear",
++        Func::from(move |id: u64| {
++            canceller.timers.borrow_mut().remove(&id);
++        }),
++    )?;
++    Ok(())
++}
++
++fn install_output<'js>(host: &Object<'js>, cell: &Rc<Cell>) -> rquickjs::Result<()> {
++    let output = cell.clone();
++    host.set(
++        "content",
++        Func::from(move |ctx: Ctx<'js>, json: Option<String>| {
++            let item = content(json).map_err(|e| thrown(&ctx, e))?;
++            output.emit(RuntimeEvent::ContentItem(item));
++            Ok::<_, Error>(())
++        }),
++    )?;
++    let output = cell.clone();
++    host.set(
++        "image",
++        Func::from(
++            move |ctx: Ctx<'js>,
++                  url: Option<String>,
++                  detail: Option<String>,
++                  json: Option<String>| {
++                let item = image(url, detail, json).map_err(|e| thrown(&ctx, e))?;
++                output.emit(RuntimeEvent::ContentItem(item));
++                Ok::<_, Error>(())
++            },
++        ),
++    )?;
++    let output = cell.clone();
++    host.set(
++        "audio",
++        Func::from(
++            move |ctx: Ctx<'js>, url: Option<String>, json: Option<String>| {
++                let item = audio(url, json).map_err(|e| thrown(&ctx, e))?;
++                output.emit(RuntimeEvent::ContentItem(item));
++                Ok::<_, Error>(())
++            },
++        ),
++    )?;
++    Ok(())
++}
++
++fn content(json: Option<String>) -> Result<OutputItem, String> {
++    let block = json
++        .as_deref()
++        .map(parse_json)
++        .transpose()?
++        .flatten()
++        .filter(JsonValue::is_object)
++        .ok_or_else(|| CONTENT_HELPER_EXPECTS_MESSAGE.to_string())?;
++    mcp_output_item(&block)
++}
++
++fn image(
++    url: Option<String>,
++    detail: Option<String>,
++    json: Option<String>,
++) -> Result<OutputItem, String> {
++    if let Some(url) = url {
++        return image_item(url, detail, None);
++    }
++    let value = json.as_deref().map(parse_json).transpose()?.flatten();
++    let OutputItem::InputImage {
++        image_url,
++        detail: mcp_detail,
++    } = media_block(value, "image", IMAGE_HELPER_EXPECTS_MESSAGE)?
++    else {
++        return Err(IMAGE_HELPER_EXPECTS_MESSAGE.into());
++    };
++    image_item(image_url, detail, mcp_detail)
++}
++
++fn audio(url: Option<String>, json: Option<String>) -> Result<OutputItem, String> {
++    if let Some(url) = url {
++        return audio_item(url);
++    }
++    let value = json.as_deref().map(parse_json).transpose()?.flatten();
++    media_block(value, "audio", AUDIO_HELPER_EXPECTS_MESSAGE)
++}
+diff --git a/codex-rs/code-mode-runtime/src/runtime/quickjs/globals.js b/codex-rs/code-mode-runtime/src/runtime/quickjs/globals.js
+new file mode 100644
+index 0000000..9c1dcb6
+--- /dev/null
++++ b/codex-rs/code-mode-runtime/src/runtime/quickjs/globals.js
+@@ -0,0 +1,137 @@
++// QuickJS evaluates this function before the cell module. Only Rust holds its return value.
++((host, catalog) => {
++  "use strict";
++  for (const key of ["console", "Atomics", "SharedArrayBuffer", "WebAssembly",
++    "DOMException", "InternalError", "atob", "btoa", "performance", "queueMicrotask"]) {
++    delete globalThis[key];
++  }
++  const stringify = JSON.stringify;
++  const string = String;
++  const number = Number;
++  const finite = Number.isFinite;
++  const trunc = Math.trunc;
++  const isArray = Array.isArray;
++  const pending = Object.create(null);
++  // Keep pending writes charged to the cell until the actor can commit them.
++  const writes = Object.create(null);
++  const marked = new WeakSet();
++  const mark = marked.add.bind(marked);
++  const isMarked = marked.has.bind(marked);
++  const PromiseCtor = Promise;
++  let nextCall = 1;
++  let nextTimer = 1;
++
++  function json(value) {
++    try {
++      return stringify(value);
++    } catch (error) {
++      if (error?.message === "circular reference") throw "Converting circular structure to JSON";
++      throw error;
++    }
++  }
++
++  function serialize(value) {
++    if (typeof value === "object" && value !== null) return json(value) ?? string(value);
++    return string(value);
++  }
++
++  function text(value) {
++    const omit = isMarked(value) && !("toJSON" in value);
++    host.text(serialize(value), omit);
++  }
++
++  function notify(value) {
++    const message = serialize(value);
++    if (!message.trim()) throw "notify expects non-empty text";
++    host.notify(message);
++  }
++
++  function store(key, value) {
++    key = string(key);
++    const encoded = json(value);
++    if (encoded === undefined) throw "Unable to store " + json(key) + ". Only plain serializable objects can be stored.";
++    const previous = writes[key];
++    writes[key] = encoded;
++    try {
++      host.store(key, encoded);
++    } catch (error) {
++      writes[key] = previous;
++      throw error;
++    }
++  }
++
++  function mediaUrl(value, key) {
++    if (typeof value === "string") return value;
++    if (!value || typeof value !== "object" || isArray(value)) return null;
++    try {
++      return value[key];
++    } catch {
++      return undefined;
++    }
++  }
++
++  function image(value, detail) {
++    const url = mediaUrl(value, "image_url");
++    if (typeof url === "string" && typeof value === "object") detail ??= value.detail;
++    if (detail != null && typeof detail !== "string") throw "image detail must be a string when provided";
++    host.image(typeof url === "string" ? url : null, detail, url === undefined ? json(value) : null);
++  }
++
++  function generatedImage(value) {
++    if (!value || typeof value !== "object") throw "generatedImage expects an image generation result object";
++    const hint = value.output_hint;
++    if (hint !== undefined && typeof hint !== "string") throw "generatedImage output_hint must be a string when provided";
++    image(value);
++    if (hint !== undefined) text(hint);
++  }
++
++  function audio(value) {
++    const url = mediaUrl(value, "audio_url");
++    host.audio(typeof url === "string" ? url : null, url === undefined ? json(value) : null);
++  }
++
++  function setTimeout(callback, delay) {
++    if (typeof callback !== "function") throw "setTimeout expects a function callback";
++    delay = number(delay);
++    const id = nextTimer++;
++    pending[id] = callback;
++    host.schedule(id, finite(delay) && delay > 0 ? delay : 0);
++    return id;
++  }
++
++  function clearTimeout(id) {
++    id = trunc(number(id));
++    if (!finite(id) || id <= 0) return;
++    delete pending[id];
++    host.clear(id);
++  }
++
++  function invoke(index, value) {
++    const id = "tool-" + nextCall++;
++    const input = json(value);
++    const result = new PromiseCtor((resolve, reject) => {
++      pending[id] = { resolve, reject };
++    });
++    host.call(index, id, input);
++    return result;
++  }
++
++  const tools = Object.fromEntries(catalog.map(({name}, index) => [name, value => invoke(index, value)]));
++  Object.assign(globalThis, {
++    tools, ALL_TOOLS: catalog, text, notify, store, load: key => host.load(string(key)),
++    content: value => host.content(json(value)), image, audio, generatedImage,
++    yield_control: host.yield, exit: host.exit, setTimeout, clearTimeout,
++  });
++
++  return (id, result, mcp, error) => {
++    const callback = pending[id];
++    delete pending[id];
++    if (typeof id === "number") {
++      callback();
++      return;
++    }
++    if (error !== undefined) return callback.reject(error);
++    if (mcp && result && typeof result === "object") mark(result);
++    callback.resolve(result);
++  };
++})
+diff --git a/codex-rs/code-mode-runtime/src/runtime/quickjs/mod.rs b/codex-rs/code-mode-runtime/src/runtime/quickjs/mod.rs
+new file mode 100644
+index 0000000..7a1bf99
+--- /dev/null
++++ b/codex-rs/code-mode-runtime/src/runtime/quickjs/mod.rs
+@@ -0,0 +1,244 @@
++//! One runtime per cell. Only the interrupt flag crosses the engine thread boundary.
++mod bindings;
++
++use super::*;
++use rquickjs::loader::{BuiltinLoader, ImportAttributes, Resolver};
++use rquickjs::{
++    Coerced, Context, Ctx, Error, FromJs, Function, IntoJs, Module, Runtime, Value, qjs,
++};
++use std::cell::RefCell;
++use std::rc::Rc;
++use std::sync::atomic::{AtomicBool, Ordering};
++use tokio_util::task::AbortOnDropHandle;
++
++const DEFAULT_HEAP: usize = 64 * 1024 * 1024;
++const ERROR_HEADROOM: i64 = 4096;
++const JS_STACK: usize = 256 * 1024;
++const THREAD_STACK: usize = 2 * 1024 * 1024;
++const TERMINATED: &str = "JavaScript execution terminated";
++const OUT_OF_MEMORY: &str = "JavaScript out of memory";
++
++#[derive(Clone, Default)]
++pub(crate) struct InterruptHandle(Arc<AtomicBool>);
++
++impl InterruptHandle {
++    pub(crate) fn terminate_execution(&self) -> bool {
++        self.0.store(true, Ordering::Relaxed);
++        true
++    }
++
++    fn stopped(&self) -> bool {
++        self.0.load(Ordering::Relaxed)
++    }
++}
++
++struct NoImports;
++impl Resolver for NoImports {
++    fn resolve<'js>(
++        &mut self,
++        ctx: &Ctx<'js>,
++        _: &str,
++        name: &str,
++        _: Option<ImportAttributes<'js>>,
++    ) -> rquickjs::Result<String> {
++        Err(ctx.throw(format!("Unsupported import in exec: {name}").into_js(ctx)?))
++    }
++}
++
++type Values = HashMap<String, Arc<JsonValue>>;
++
++struct Cell {
++    events: RuntimeEventSender,
++    commands: std_mpsc::Sender<RuntimeCommand>,
++    timers: RefCell<HashMap<u64, AbortOnDropHandle<()>>>,
++    original: Values,
++    writes: RefCell<Values>,
++    interrupt: InterruptHandle,
++    exited: std::cell::Cell<bool>,
++}
++
++struct Inbox {
++    commands: std_mpsc::Receiver<RuntimeCommand>,
++    control: std_mpsc::Receiver<RuntimeControlCommand>,
++    mode: PendingRuntimeMode,
++}
++
++pub(crate) fn spawn_runtime(
++    stored_values: Values,
++    request: CreateCellRequest,
++    event_tx: impl Into<RuntimeEventSender>,
++    mode: PendingRuntimeMode,
++    task_failure_handler: Option<TaskFailureHandler>,
++) -> Result<
++    (
++        std_mpsc::Sender<RuntimeCommand>,
++        std_mpsc::Sender<RuntimeControlCommand>,
++        InterruptHandle,
++    ),
++    String,
++> {
++    let events = event_tx.into();
++    let (tx, commands) = std_mpsc::channel();
++    let (control_tx, control) = std_mpsc::channel();
++    let interrupt = InterruptHandle::default();
++    let cell = Cell {
++        events: events.clone(),
++        commands: tx.clone(),
++        timers: RefCell::default(),
++        original: stored_values,
++        writes: RefCell::default(),
++        interrupt: interrupt.clone(),
++        exited: false.into(),
++    };
++    let inbox = Inbox {
++        commands,
++        control,
++        mode,
++    };
++    let handle = tokio::runtime::Handle::current();
++    std::thread::Builder::new()
++        .stack_size(THREAD_STACK)
++        .spawn(move || {
++            let _guard = handle.enter();
++            if catch_unwind(AssertUnwindSafe(|| run(cell, request, inbox))).is_err() {
++                report_panic(&events, task_failure_handler);
++            }
++        })
++        .map_err(|e| e.to_string())?;
++    Ok((tx, control_tx, interrupt))
++}
++
++fn report_panic(events: &RuntimeEventSender, handler: Option<TaskFailureHandler>) {
++    if let Some(handler) = handler {
++        handler("code-mode QuickJS runtime thread panicked".into());
++    }
++    let _ = events.blocking_send(RuntimeEvent::ThreadPanicked);
++}
++
++fn run(cell: Cell, request: CreateCellRequest, inbox: Inbox) {
++    let cell = Rc::new(cell);
++    let error = evaluate(&cell, request, inbox)
++        .err()
++        .filter(|_| !cell.exited.get());
++    send_result(&cell.events, cell.writes.take(), error);
++}
++
++fn evaluate(cell: &Rc<Cell>, request: CreateCellRequest, inbox: Inbox) -> Result<(), String> {
++    let runtime = Runtime::new().map_err(|e| e.to_string())?;
++    let limit = request.max_heap_size_bytes.unwrap_or(DEFAULT_HEAP);
++    // QuickJS treats a zero limit as unlimited. Reject budgets smaller than the runtime.
++    if limit <= runtime.memory_usage().malloc_size as usize {
++        return Err(OUT_OF_MEMORY.into());
++    }
++    runtime.set_memory_limit(limit);
++    runtime.set_max_stack_size(JS_STACK);
++    runtime.set_loader(NoImports, BuiltinLoader::default());
++    let interrupt = cell.interrupt.clone();
++    runtime.set_interrupt_handler(Some(Box::new(move || interrupt.stopped())));
++    let context = Context::full(&runtime).map_err(|_| OUT_OF_MEMORY.to_string())?;
++    let result = context.with(|ctx| {
++        let delivery =
++            bindings::install(&ctx, cell, &request).map_err(|e| describe(&ctx, cell, e))?;
++        bindings::preload(&ctx, &request.enabled_tools, request.tool_preloads)?;
++        let _ = cell.events.blocking_send(RuntimeEvent::Started);
++        execute(&ctx, cell, request.source, delivery, inbox).map_err(|e| describe(&ctx, cell, e))
++    });
++    // QuickJS throws null when there is no room to construct the Error itself.
++    if matches!(&result, Err(message) if message == "null") {
++        let usage = runtime.memory_usage();
++        if usage.malloc_limit - usage.malloc_size < ERROR_HEADROOM {
++            return Err(OUT_OF_MEMORY.into());
++        }
++    }
++    result
++}
++
++fn describe<'js>(ctx: &Ctx<'js>, cell: &Cell, error: Error) -> String {
++    if cell.interrupt.stopped() {
++        return TERMINATED.into();
++    }
++    if !error.is_exception() {
++        return error.to_string();
++    }
++    let value = ctx.catch();
++    let stack = value
++        .as_object()
++        .and_then(|o| o.get::<_, String>("stack").ok());
++    if cell.interrupt.stopped() {
++        return TERMINATED.into();
++    }
++    let Ok(Coerced(message)) = Coerced::<String>::from_js(ctx, value) else {
++        return OUT_OF_MEMORY.into();
++    };
++    match stack {
++        Some(stack) if !stack.is_empty() => format!("{message}\n{stack}"),
++        _ => message,
++    }
++}
++
++fn execute<'js>(
++    ctx: &Ctx<'js>,
++    cell: &Cell,
++    source: String,
++    deliver: Function<'js>,
++    inbox: Inbox,
++) -> rquickjs::Result<()> {
++    let promise = Module::evaluate(ctx.clone(), "exec_main.mjs", source)?;
++    loop {
++        checkpoint(ctx, &cell.interrupt)?;
++        if let Some(result) = promise.result::<()>() {
++            return result;
++        }
++        let command =
++            next_runtime_command(&cell.events, &inbox.commands, &inbox.control, inbox.mode);
++        let Some(command) = command else {
++            return Ok(());
++        };
++        if matches!(command, RuntimeCommand::Terminate) {
++            return Ok(());
++        }
++        dispatch(ctx, cell, &deliver, command)?;
++    }
++}
++
++// A self-replenishing promise queue may never empty. Check between jobs too.
++fn checkpoint(ctx: &Ctx<'_>, interrupt: &InterruptHandle) -> rquickjs::Result<()> {
++    let mut job_ctx = std::ptr::null_mut();
++    while !interrupt.stopped() {
++        // SAFETY: Context::with holds the runtime lock. This runtime owns just this context.
++        let result = unsafe {
++            qjs::JS_ExecutePendingJob(qjs::JS_GetRuntime(ctx.as_raw().as_ptr()), &mut job_ctx)
++        };
++        match result {
++            0 => return Ok(()),
++            1 => continue,
++            _ => return Err(Error::Exception),
++        }
++    }
++    Err(Error::Exception)
++}
++
++fn dispatch<'js>(
++    ctx: &Ctx<'js>,
++    cell: &Cell,
++    deliver: &Function<'js>,
++    command: RuntimeCommand,
++) -> rquickjs::Result<()> {
++    match command {
++        RuntimeCommand::ToolResponse { id, result } => {
++            let mcp = matches!(result, CodeModeToolResult::McpCallToolResult(_));
++            let value = ctx.json_parse(result.into_json().to_string())?;
++            deliver.call((id, value, mcp))
++        }
++        RuntimeCommand::ToolError { id, error_text } => {
++            deliver.call((id, Value::new_undefined(ctx.clone()), false, error_text))
++        }
++        RuntimeCommand::TimeoutFired { id } => {
++            if cell.timers.borrow_mut().remove(&id).is_none() {
++                return Ok(());
++            }
++            deliver.call((id,))
++        }
++        RuntimeCommand::ObservePendingFrontier | RuntimeCommand::Terminate => Ok(()),
++    }
++}
+diff --git a/codex-rs/code-mode-runtime/src/runtime/value.rs b/codex-rs/code-mode-runtime/src/runtime/value.rs
+index 195c349..cc6cc43 100644
+--- a/codex-rs/code-mode-runtime/src/runtime/value.rs
++++ b/codex-rs/code-mode-runtime/src/runtime/value.rs
+@@ -1,21 +1,7 @@
+-use serde_json::Value as JsonValue;
+-
+-use crate::session_runtime::OutputItem;
+-use codex_code_mode_protocol::DEFAULT_IMAGE_DETAIL;
+-use codex_code_mode_protocol::ImageDetail;
+-use codex_protocol::models::McpToolOutput;
+-
+ use super::RuntimeState;
+-use super::audio::wav_duration_seconds;
+-
+-const CONTENT_HELPER_EXPECTS_MESSAGE: &str = "content expects one MCP ContentBlock";
+-const IMAGE_HELPER_EXPECTS_MESSAGE: &str = "image expects a non-empty image URL string, an object with image_url and optional detail, or a raw MCP image block";
+-const AUDIO_HELPER_EXPECTS_MESSAGE: &str = "audio expects a non-empty audio URL string, an object with audio_url, or a raw MCP audio block";
+-const REMOTE_IMAGE_URL_ERROR: &str = "Tool call failed: remote image URLs are not supported in tool outputs. Pass a base64 data URI instead";
+-const INVALID_IMAGE_URL_ERROR: &str =
+-    "Tool call failed: invalid image output. Pass a base64 data URI instead";
+-const INVALID_AUDIO_URL_ERROR: &str =
+-    "Tool call failed: invalid audio output. Pass a base64 data URI instead";
++use super::media::*;
++use crate::session_runtime::OutputItem;
++use serde_json::Value as JsonValue;
+
+ pub(super) fn serialize_output_text(
+     scope: &mut v8::PinScope<'_, '_>,
+@@ -48,22 +34,6 @@ pub(super) fn normalize_output_content(
+     mcp_output_item(&block)
+ }
+
+-fn mcp_output_item(block: &JsonValue) -> Result<OutputItem, String> {
+-    let item = McpToolOutput::from_content_block(block)
+-        .map_err(|_| CONTENT_HELPER_EXPECTS_MESSAGE.to_string())?;
+-    match item {
+-        McpToolOutput::Text(text) => Ok(OutputItem::InputText { text }),
+-        McpToolOutput::Image { image_url, detail } => Ok(OutputItem::InputImage {
+-            image_url,
+-            detail: Some(detail),
+-        }),
+-        McpToolOutput::Audio(audio_url) => Ok(output_audio_item(audio_url)),
+-        McpToolOutput::EncryptedText(_) => {
+-            Err("content cannot emit encrypted MCP text".to_string())
+-        }
+-    }
+-}
+-
+ pub(super) fn normalize_output_image(
+     scope: &mut v8::PinScope<'_, '_>,
+     value: v8::Local<'_, v8::Value>,
+@@ -91,31 +61,7 @@ pub(super) fn normalize_output_image(
+             return Err(IMAGE_HELPER_EXPECTS_MESSAGE.to_string());
+         };
+
+-        if image_url.is_empty() {
+-            return Err(IMAGE_HELPER_EXPECTS_MESSAGE.to_string());
+-        }
+-        let Some((scheme, _)) = image_url.split_once(':') else {
+-            return Err(INVALID_IMAGE_URL_ERROR.to_string());
+-        };
+-        if scheme.eq_ignore_ascii_case("http") || scheme.eq_ignore_ascii_case("https") {
+-            return Err(REMOTE_IMAGE_URL_ERROR.to_string());
+-        }
+-        if !scheme.eq_ignore_ascii_case("data") {
+-            return Err(INVALID_IMAGE_URL_ERROR.to_string());
+-        }
+-
+-        let detail = if let Some(mut detail) = explicit_detail {
+-            detail.make_ascii_lowercase();
+-            serde_json::from_value::<ImageDetail>(JsonValue::String(detail))
+-                .map_err(|_| "image detail must be one of: auto, low, high, original".to_string())?
+-        } else {
+-            mcp_detail.unwrap_or(DEFAULT_IMAGE_DETAIL)
+-        };
+-
+-        Ok(OutputItem::InputImage {
+-            image_url,
+-            detail: Some(detail),
+-        })
++        image_item(image_url, explicit_detail, mcp_detail)
+     })();
+
+     match result {
+@@ -154,36 +100,11 @@ fn parse_mcp_media_block(
+     expected_type: &str,
+     expects_message: &str,
+ ) -> Result<OutputItem, String> {
+-    let Some(JsonValue::Object(mut block)) = v8_value_to_json(scope, value)? else {
+-        return Err(expects_message.to_string());
+-    };
+-    let Some(item_type) = block.get("type").and_then(JsonValue::as_str) else {
+-        return Err(expects_message.to_string());
+-    };
+-    if item_type != expected_type {
+-        return Err(format!(
+-            "{expected_type} only accepts MCP {expected_type} blocks, got \"{item_type}\""
+-        ));
+-    }
+-    if block
+-        .get("data")
+-        .and_then(JsonValue::as_str)
+-        .is_none_or(str::is_empty)
+-    {
+-        return Err(format!("{expected_type} expected MCP {expected_type} data"));
+-    }
+-    // image() and audio() historically prefer mimeType over its alias and treat
+-    // an empty or non-string MIME type as absent.
+-    if let Some(alias) = block.remove("mime_type") {
+-        block.entry("mimeType").or_insert(alias);
+-    }
+-    if block
+-        .get("mimeType")
+-        .is_some_and(|mime| mime.as_str().is_none_or(str::is_empty))
+-    {
+-        block.remove("mimeType");
+-    }
+-    mcp_output_item(&JsonValue::Object(block))
++    media_block(
++        v8_value_to_json(scope, value)?,
++        expected_type,
++        expects_message,
++    )
+ }
+
+ fn parse_image_detail_value(
+@@ -217,17 +138,7 @@ pub(super) fn normalize_output_audio(
+             return Err(AUDIO_HELPER_EXPECTS_MESSAGE.to_string());
+         };
+
+-        if audio_url.is_empty() {
+-            return Err(AUDIO_HELPER_EXPECTS_MESSAGE.to_string());
+-        }
+-        let Some((scheme, _)) = audio_url.split_once(':') else {
+-            return Err(INVALID_AUDIO_URL_ERROR.to_string());
+-        };
+-        if !scheme.eq_ignore_ascii_case("data") {
+-            return Err(INVALID_AUDIO_URL_ERROR.to_string());
+-        }
+-
+-        Ok(output_audio_item(audio_url))
++        audio_item(audio_url)
+     })();
+
+     match result {
+@@ -239,18 +150,6 @@ pub(super) fn normalize_output_audio(
+     }
+ }
+
+-fn output_audio_item(audio_url: String) -> OutputItem {
+-    // Tiny tool-generated clips cannot be encoded reliably by audio models.
+-    if wav_duration_seconds(&audio_url).is_some_and(|duration| duration < 0.025) {
+-        OutputItem::InputText {
+-            text: "Audio output omitted because the clip is shorter than 25 ms; use a longer clip."
+-                .to_string(),
+-        }
+-    } else {
+-        OutputItem::InputAudio { audio_url }
+-    }
+-}
+-
+ fn parse_non_mcp_output_audio(
+     scope: &mut v8::PinScope<'_, '_>,
+     object: v8::Local<'_, v8::Object>,
+@@ -303,27 +202,7 @@ pub(super) fn v8_value_to_json(
+     let Some(json) = stringify_json_value(scope, value)? else {
+         return Ok(None);
+     };
+-    // V8 emits compact JSON with these ASCII key names unescaped. The object/comma
+-    // prefix and colon distinguish keys from string contents. Reject these before
+-    // Serde can reinterpret them as values and bypass its normal recursion limit.
+-    // TODO(cconger): Remove this guard once our resolved serde_json dependency
+-    // includes the upstream private-key provenance fix. Retain regression coverage
+-    // for literal keys, depth limits, and session recovery.
+-    // https://github.com/cconger/json/commit/63f6f14053ef3a173013d7e5ee5ac74140736929
+-    if [
+-        r#"{"$serde_json::private::RawValue":"#,
+-        r#","$serde_json::private::RawValue":"#,
+-        r#"{"$serde_json::private::Number":"#,
+-        r#","$serde_json::private::Number":"#,
+-    ]
+-    .into_iter()
+-    .any(|key| json.contains(key))
+-    {
+-        return Err("failed to serialize JavaScript value: reserved JSON object key".to_string());
+-    }
+-    serde_json::from_str(&json)
+-        .map(Some)
+-        .map_err(|err| format!("failed to serialize JavaScript value: {err}"))
++    parse_json(&json)
+ }
+
+ pub(super) fn json_to_v8<'s>(
+diff --git a/codex-rs/code-mode-runtime/src/service.rs b/codex-rs/code-mode-runtime/src/service.rs
+index bea1934..a695706 100644
+--- a/codex-rs/code-mode-runtime/src/service.rs
++++ b/codex-rs/code-mode-runtime/src/service.rs
+@@ -92,13 +92,7 @@ impl InProcessCodeModeSession {
+             runtime: SessionRuntime::new_with_task_failure_handler(task_failure_handler),
+             catalog: Default::default(),
+             tool_preloads,
+-            options: CodeModeSessionOptions {
+-                cell_execution_limits: CodeModeSessionCellExecutionLimits {
+-                    max_heap_size_bytes: None,
+-                    ..options.cell_execution_limits
+-                },
+-                ..options
+-            },
++            options,
+         }
+     }
+
+@@ -141,6 +135,8 @@ impl InProcessCodeModeSession {
+             // A late full request runs with its own tools after cancellation.
+         }
+         Ok(runtime::CreateCellRequest {
++            #[cfg(any(target_os = "waffle", feature = "quickjs"))]
++            max_heap_size_bytes: self.options.cell_execution_limits.max_heap_size_bytes,
+             output_truncation: self.options.output_truncation,
+             tool_call_id: request.tool_call_id,
+             enabled_tools: tools,
+diff --git a/codex-rs/code-mode-runtime/src/service_tests.rs b/codex-rs/code-mode-runtime/src/service_tests.rs
+index a537990..db00f6e 100644
+--- a/codex-rs/code-mode-runtime/src/service_tests.rs
++++ b/codex-rs/code-mode-runtime/src/service_tests.rs
+@@ -1662,6 +1662,10 @@ async fn v8_console_is_not_exposed_on_global_this() {
+ }
+
+ #[tokio::test]
++#[cfg_attr(
++    any(target_os = "waffle", feature = "quickjs"),
++    ignore = "QuickJS has no ICU"
++)]
+ async fn date_locale_string_formats_with_icu_data() {
+     let service = InProcessCodeModeSession::new();
+
+@@ -1704,6 +1708,10 @@ text(value);
+ }
+
+ #[tokio::test]
++#[cfg_attr(
++    any(target_os = "waffle", feature = "quickjs"),
++    ignore = "QuickJS has no ICU"
++)]
+ async fn intl_date_time_format_formats_with_icu_data() {
+     let service = InProcessCodeModeSession::new();
+
+@@ -2533,3 +2541,7 @@ async fn wait_reports_missing_cell_separately_from_runtime_results() {
+         })
+     );
+ }
++
++#[cfg(any(target_os = "waffle", feature = "quickjs"))]
++#[path = "quickjs_tests.rs"]
++mod quickjs;
+diff --git a/codex-rs/code-mode-runtime/src/session_runtime/tests.rs b/codex-rs/code-mode-runtime/src/session_runtime/tests.rs
+index 1a66f96..dfec425 100644
+--- a/codex-rs/code-mode-runtime/src/session_runtime/tests.rs
++++ b/codex-rs/code-mode-runtime/src/session_runtime/tests.rs
+@@ -146,6 +146,8 @@ async fn termination_rejects_a_waiting_store_commit_before_the_next_cell_can_loa
+                 output_truncation: CodeModeOutputTruncation::Client,
+                 tool_call_id: "reader".to_string(),
+                 enabled_tools: Default::default(),
++                #[cfg(any(target_os = "waffle", feature = "quickjs"))]
++                max_heap_size_bytes: None,
+                 tool_preloads: &[],
+                 source: r#"text(String(load("candidate")));"#.to_string(),
+             },
+@@ -172,6 +174,8 @@ fn execute_request(source: &str) -> CreateCellRequest {
+         output_truncation: CodeModeOutputTruncation::Client,
+         tool_call_id: "call-1".to_string(),
+         enabled_tools: Default::default(),
++        #[cfg(any(target_os = "waffle", feature = "quickjs"))]
++        max_heap_size_bytes: None,
+         tool_preloads: &[],
+         source: source.to_string(),
+     }
+diff --git a/codex-rs/code-mode-runtime/src/session_runtime/types.rs b/codex-rs/code-mode-runtime/src/session_runtime/types.rs
+index e8cda4d..d34442f 100644
+--- a/codex-rs/code-mode-runtime/src/session_runtime/types.rs
++++ b/codex-rs/code-mode-runtime/src/session_runtime/types.rs
+@@ -88,6 +88,8 @@ pub(crate) type ToolCatalog = Arc<[Arc<codex_code_mode_protocol::EnabledToolMeta
+ ///
+ /// The owning session assigns the cell ID when it admits the request.
+ pub(crate) struct CreateCellRequest {
++    #[cfg(any(target_os = "waffle", feature = "quickjs"))]
++    pub(crate) max_heap_size_bytes: Option<usize>,
+     pub(crate) output_truncation: codex_code_mode_protocol::CodeModeOutputTruncation,
+     pub(crate) tool_call_id: String,
+     pub(crate) enabled_tools: ToolCatalog,
+diff --git a/codex-rs/code-mode-runtime/tests/array_sort.rs b/codex-rs/code-mode-runtime/tests/array_sort.rs
+index 4a9782c..25dfae0 100644
+--- a/codex-rs/code-mode-runtime/tests/array_sort.rs
++++ b/codex-rs/code-mode-runtime/tests/array_sort.rs
+@@ -1,3 +1,4 @@
++#![cfg(not(any(target_os = "waffle", feature = "quickjs")))]
+ //! Checks array element kinds when a sort comparator mutates its receiver.
+
+ use codex_code_mode_runtime::ExecuteRequest;
+diff --git a/codex-rs/code-mode-runtime/tests/jit.rs b/codex-rs/code-mode-runtime/tests/jit.rs
+index 2c235e8..665d9f4 100644
+--- a/codex-rs/code-mode-runtime/tests/jit.rs
++++ b/codex-rs/code-mode-runtime/tests/jit.rs
+@@ -1,3 +1,4 @@
++#![cfg(not(any(target_os = "waffle", feature = "quickjs")))]
+ use codex_code_mode_protocol::NoopCodeModeSessionDelegate;
+ use codex_code_mode_runtime::ExecuteRequest;
+ use codex_code_mode_runtime::InProcessCodeModeSession;

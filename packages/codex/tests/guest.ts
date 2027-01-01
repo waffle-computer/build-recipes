@@ -7,6 +7,7 @@ import { prepareSources, root } from "../scripts/source.ts"
 import { SERVER } from "./model-server.ts"
 
 export const CODEX = "/usr/bin/codex"
+export const HOST = "/usr/bin/codex-code-mode-host"
 export const HOME = "/home/user"
 export const WORK = "/work"
 
@@ -45,12 +46,18 @@ export const builtInModels = (
 ).models
 
 /** A Waffle with the built program, the settings that the recipe ships and a model service of the test. */
-export async function guestWithCodex(): Promise<Runtime> {
-  const runtime = createRuntime()
-  const wasm = pathToFileURL(join(root, ".build/codex.wasm"))
-  await runtime.programs.onDemand(
-    defineProgramPackage({ name: "codex", programs: [{ path: CODEX, wasm }] }),
-  )
+export async function guestWithCodex({ helper = true } = {}): Promise<Runtime> {
+  const ready = process.env.CODEX_PREPARED_WASM
+  const preparedReceipts = ready ? [JSON.parse(readFileSync(ready + ".json", "utf8"))] : []
+  const runtime = createRuntime({ preparedReceipts })
+  const wasm = pathToFileURL(ready ?? join(root, ".build/codex.wasm"))
+  const programs = [{ path: CODEX, wasm }]
+  if (helper)
+    programs.push({
+      path: HOST,
+      wasm: pathToFileURL(join(root, ".build/codex-code-mode-host.wasm")),
+    })
+  await runtime.programs.onDemand(defineProgramPackage({ name: "codex", programs }))
   for (const folder of ["/tmp", WORK, `${HOME}/.codex`, "/etc/codex/rules"])
     await runtime.filesystem.mkdirp(folder)
   for (const name of ["config.toml", "rules/harmless.rules"])

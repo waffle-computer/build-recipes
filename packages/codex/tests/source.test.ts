@@ -2,7 +2,8 @@ import assert from "node:assert/strict"
 import { readdirSync, readFileSync } from "node:fs"
 import { join } from "node:path"
 import { test } from "node:test"
-import { crates, mxc, prepareSources, root, upstream } from "../scripts/source.ts"
+import { pinnedSourceIdentity } from "../../../tools/pinned-source.ts"
+import { crates, mxc, prepareSources, root, SOURCES, sources, upstream } from "../scripts/source.ts"
 
 test("the lock names every patch, and gives a reason for each", () => {
   const all = crates.map(({ patch }) => patch).concat(upstream.patches, mxc.patch)
@@ -21,4 +22,14 @@ test("the pinned sources have the licenses that the lock names, and every patch 
   assert.match(readFileSync(join(workspace, "Cargo.toml"), "utf8"), /license = "Apache-2\.0"/)
   const table = readFileSync(config, "utf8")
   for (const { name, version } of crates) assert.ok(table.includes(`"${name}-${version}"`))
+})
+
+test("the patched QuickJS bindings include the engine license", async () => {
+  await prepareSources()
+  const index = crates.findIndex(({ name }) => name === "rquickjs-sys")
+  assert.ok(index >= 0)
+  const path = join(SOURCES, pinnedSourceIdentity(sources.crates[index]))
+  assert.equal(crates[index].spdx, "MIT")
+  assert.match(readFileSync(join(path, "Cargo.toml"), "utf8"), /license = "MIT"/)
+  assert.match(readFileSync(join(path, "quickjs/LICENSE"), "utf8"), /The MIT License/)
 })
