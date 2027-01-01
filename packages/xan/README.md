@@ -17,7 +17,7 @@ xan plot day price sales.csv
 
 `view -p` shows the table in `less`, which has to be installed.
 
-With 16 threads, `count -p` takes about a third of the time on a file of 106 MB. `groupby`, `stats` and `search` take longer with threads, so leave `-p` and `-t` out there. As on Linux, threads can change the order of groups and the last digits of a sum.
+On a computer that was busy with other work, `count -p` with 16 threads took about a third of the time on a file of 106 MB. `groupby`, `stats` and `search` took longer with threads, so leave `-p` and `-t` out there. As on Linux, threads can change the order of groups and the last digits of a sum.
 
 ## License
 
