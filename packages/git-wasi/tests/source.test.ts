@@ -95,9 +95,10 @@ test("WASI Git build wires fork profile, command-cwd, exnref SjLj flags, and zer
     gitSourceDir: gitSrc,
     zlib: async () => zlib,
     prepare: async () => {},
-    execute(command, args, cwd) {
+    execute(command, args, cwd, options) {
       calls.push({ command, args, cwd })
       if (command === "make") {
+        assert.equal(options?.env?.LC_ALL, "C", "Git must sort config-list.h in byte order")
         const dirIdx = args.indexOf("-C")
         const gitWork = args[dirIdx + 1]!
         capturedConfigMak = readFileSync(resolve(gitWork, "config.mak"), "utf8")

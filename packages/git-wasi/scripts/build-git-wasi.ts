@@ -100,6 +100,14 @@ function scratchBase(): string {
   )
 }
 
+// Git's generate-configlist.sh pipes names through sort before compiling them into builtin/help.c.
+function makeGit(execute: CommandRunner, gitWork: string, options: readonly string[] = []) {
+  const args = ["-C", gitWork, `-j${BUILD_PARALLELISM}`, "git"].concat(options)
+  execute("make", args, dirname(gitWork), {
+    env: { ...process.env, TMPDIR: scratchBase(), LC_ALL: "C" },
+  })
+}
+
 function executeBounded(
   command: string,
   args: readonly string[],
@@ -329,7 +337,7 @@ export async function buildNativeOracle(): Promise<string> {
       .join("\n")
       .concat("\n")
     writeFileSync(resolve(gitWork, "config.mak"), configMak)
-    executeBounded("make", ["-C", gitWork, `-j${BUILD_PARALLELISM}`, "git"], work)
+    makeGit(executeBounded, gitWork)
     const built = resolve(gitWork, "git")
     assert.ok(existsSync(built), `Native Git binary missing: ${built}`)
     mkdirSync(dirname(nativeGitBinary), { recursive: true })
@@ -403,11 +411,7 @@ export async function buildWasiGit(options: GitWasiBuildOptions = {}): Promise<{
         gitBuildDir: gitWork,
       }),
     )
-    execute(
-      "make",
-      ["-C", gitWork, `-j${BUILD_PARALLELISM}`, "git"].concat(WASI_UNAME_OVERRIDES),
-      work,
-    )
+    makeGit(execute, gitWork, WASI_UNAME_OVERRIDES)
 
     const built = resolve(gitWork, "git")
     assert.ok(existsSync(built), `WASI Git binary missing: ${built}`)

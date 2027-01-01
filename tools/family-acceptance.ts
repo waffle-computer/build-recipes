@@ -161,6 +161,14 @@ async function runGitWasiAcceptance(session: FamilyAcceptanceSession): Promise<v
     GIT_MERGE_AUTOEDIT: "no",
   }
 
+  const help = commandRequest(["git", "help", "--config"], "/accept-git", gitEnv)
+  const names = await session.exec(help)
+  expectCommandExit(names, help.argv, 0)
+  assert(
+    decoder.decode(names.stdout).includes("branch.<name>.remote\nbranch.autoSetupMerge\n"),
+    "missing generated branch configuration names",
+  )
+
   const init = commandRequest(["git", "init", "-b", "main"], "/accept-git", gitEnv)
   expectCommandExit(await session.exec(init), init.argv, 0)
 
