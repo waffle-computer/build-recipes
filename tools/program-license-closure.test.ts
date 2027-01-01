@@ -1,15 +1,15 @@
-import { describe, expect, test } from "bun:test";
-import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { describe, expect, test } from "bun:test"
+import { createHash } from "node:crypto"
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
+import { tmpdir } from "node:os"
+import { join, resolve } from "node:path"
 import {
   WASI_THREADS_TARGET,
   readWasiLibcPin,
   runtimeBuildInputs,
   wasiTarget,
   type WasiTarget,
-} from "@waffle-os/runtime/tooling";
+} from "@waffle-os/runtime/tooling"
 import {
   FAMILY_LICENSE_METADATA,
   FIRST_PARTY_FAMILIES,
@@ -17,20 +17,20 @@ import {
   admittedLicenseFilenamesForFamily,
   deriveUpstreamsFromSourceLock,
   licenseFileSourcePath,
-} from "./family-spec.ts";
-import { FAMILY } from "./release-schema.ts";
+} from "./family-spec.ts"
+import { FAMILY } from "./release-schema.ts"
 import {
   collectFamilySpdxClosure,
   familyLicensePolicy,
   SPDX_CLOSURE_SCHEMA,
   SPDX_COMPONENT_ROLE,
-} from "./program-license-closure.ts";
-import { blenderComponents, readBlenderLock } from "./notices/blender.ts";
-import { rustStdNotices, rustStdVersion, wasiLibcNotices } from "./notices/library-notices.ts";
-import { LICENSE_CATEGORY, LICENSE_POLICY } from "./program-spdx.ts";
+} from "./program-license-closure.ts"
+import { blenderComponents, readBlenderLock } from "./notices/blender.ts"
+import { rustStdNotices, rustStdVersion, wasiLibcNotices } from "./notices/library-notices.ts"
+import { LICENSE_CATEGORY, LICENSE_POLICY } from "./program-spdx.ts"
 
 function sha256(content: string | Buffer): string {
-  return createHash("sha256").update(content).digest("hex");
+  return createHash("sha256").update(content).digest("hex")
 }
 
 function buildMockCargoMetadata(crateDir: string, extraCrateDir?: string) {
@@ -43,9 +43,9 @@ function buildMockCargoMetadata(crateDir: string, extraCrateDir?: string) {
       source: null,
       manifest_path: join(crateDir, "Cargo.toml"),
     },
-  ];
-  const deps: Record<string, unknown>[] = [];
-  const nodes: Record<string, unknown>[] = [{ id: "demo-root 0.1.0", deps }];
+  ]
+  const deps: Record<string, unknown>[] = []
+  const nodes: Record<string, unknown>[] = [{ id: "demo-root 0.1.0", deps }]
   if (extraCrateDir) {
     packages.push({
       id: "thread-only-dep 1.2.3",
@@ -54,19 +54,19 @@ function buildMockCargoMetadata(crateDir: string, extraCrateDir?: string) {
       license: "Apache-2.0",
       source: "registry+https://github.com/rust-lang/crates.io-index",
       manifest_path: join(extraCrateDir, "Cargo.toml"),
-    });
-    deps.push({ pkg: "thread-only-dep 1.2.3", dep_kinds: [{ kind: null }] });
-    nodes.push({ id: "thread-only-dep 1.2.3", deps: [] });
+    })
+    deps.push({ pkg: "thread-only-dep 1.2.3", dep_kinds: [{ kind: null }] })
+    nodes.push({ id: "thread-only-dep 1.2.3", deps: [] })
   }
-  return { packages, resolve: { nodes } };
+  return { packages, resolve: { nodes } }
 }
 
 function assertInvalidCargoNoticesRejected(
   scratch: string,
   baseArtifacts: readonly {
-    readonly path: string;
-    readonly bytes: number;
-    readonly sha256: string;
+    readonly path: string
+    readonly bytes: number
+    readonly sha256: string
   }[],
   metadataByTarget: ReadonlyMap<WasiTarget, unknown>,
   invalidNotices: readonly (readonly [string, string])[],
@@ -91,7 +91,7 @@ function assertInvalidCargoNoticesRejected(
       }),
     ).toThrow(
       /admitted notices missing exact section or license text for Cargo crate thread-only-dep@1\.2\.3/,
-    );
+    )
   }
 }
 
@@ -100,37 +100,37 @@ describe("family SPDX license closure", () => {
     expect(familyLicensePolicy("coreutils")).toEqual({
       inBaseClosure: true,
       policy: LICENSE_POLICY.PERMISSIVE,
-    });
+    })
     expect(familyLicensePolicy("grep")).toEqual({
       inBaseClosure: true,
       policy: LICENSE_POLICY.PERMISSIVE,
-    });
+    })
     expect(familyLicensePolicy("awk")).toEqual({
       inBaseClosure: false,
       policy: LICENSE_POLICY.PERMISSIVE,
-    });
+    })
     expect(familyLicensePolicy("diffutils")).toEqual({
       inBaseClosure: false,
       policy: LICENSE_POLICY.COPYLEFT_OPT_IN,
-    });
+    })
     expect(familyLicensePolicy("git-wasi")).toEqual({
       inBaseClosure: false,
       policy: LICENSE_POLICY.COPYLEFT_OPT_IN,
-    });
-  });
+    })
+  })
 
   test("resolves texts strictly through admitted artifacts, derives wasi-libc from SDK pin, merges multi-target Cargo graphs, and rejects drift", () => {
-    const scratch = mkdtempSync(join(tmpdir(), "waffle-spdx-closure-"));
+    const scratch = mkdtempSync(join(tmpdir(), "waffle-spdx-closure-"))
     try {
-      const licPath = join(scratch, "LICENSE");
-      const noticesPath = join(scratch, "awk-NOTICES.txt");
-      const wasmPath = join(scratch, "awk.wasm");
-      const licText = "MIT License\n";
-      const noticesText = wasiLibcNotices();
-      const wasmBytes = Buffer.from("fake-wasm");
-      writeFileSync(licPath, licText);
-      writeFileSync(noticesPath, noticesText);
-      writeFileSync(wasmPath, wasmBytes);
+      const licPath = join(scratch, "LICENSE")
+      const noticesPath = join(scratch, "awk-NOTICES.txt")
+      const wasmPath = join(scratch, "awk.wasm")
+      const licText = "MIT License\n"
+      const noticesText = wasiLibcNotices()
+      const wasmBytes = Buffer.from("fake-wasm")
+      writeFileSync(licPath, licText)
+      writeFileSync(noticesPath, noticesText)
+      writeFileSync(wasmPath, wasmBytes)
 
       const artifacts = [
         { path: "LICENSE", bytes: Buffer.byteLength(licText), sha256: sha256(licText) },
@@ -140,7 +140,7 @@ describe("family SPDX license closure", () => {
           bytes: Buffer.byteLength(noticesText),
           sha256: sha256(noticesText),
         },
-      ];
+      ]
 
       const closure = collectFamilySpdxClosure({
         family: "awk",
@@ -158,17 +158,17 @@ describe("family SPDX license closure", () => {
             licenseTextPaths: ["LICENSE"],
           },
         ],
-      });
-      const libcPin = readWasiLibcPin(runtimeBuildInputs().root);
-      const libcComp = closure.components.find((entry) => entry.role === "wasi-libc");
-      expect(closure.schema).toBe(SPDX_CLOSURE_SCHEMA);
-      expect(closure.category).toBe(LICENSE_CATEGORY.PERMISSIVE);
-      expect(closure.selectedBranches).toContain("LicenseRef-Lucent-One-True-Awk");
-      expect(libcComp?.version).toBe(`${libcPin.tag}+${libcPin.commit.slice(0, 12)}`);
-      expect(libcComp?.source).toBe(libcPin.sourceUrl);
+      })
+      const libcPin = readWasiLibcPin(runtimeBuildInputs().root)
+      const libcComp = closure.components.find((entry) => entry.role === "wasi-libc")
+      expect(closure.schema).toBe(SPDX_CLOSURE_SCHEMA)
+      expect(closure.category).toBe(LICENSE_CATEGORY.PERMISSIVE)
+      expect(closure.selectedBranches).toContain("LicenseRef-Lucent-One-True-Awk")
+      expect(libcComp?.version).toBe(`${libcPin.tag}+${libcPin.commit.slice(0, 12)}`)
+      expect(libcComp?.source).toBe(libcPin.sourceUrl)
 
       // Rejects package license text that is NOT part of the admitted artifact inventory.
-      writeFileSync(join(scratch, "OUTSIDE_LICENSE.txt"), "MIT\n");
+      writeFileSync(join(scratch, "OUTSIDE_LICENSE.txt"), "MIT\n")
       expect(() =>
         collectFamilySpdxClosure({
           family: "awk",
@@ -179,7 +179,7 @@ describe("family SPDX license closure", () => {
           admittedRoot: scratch,
           artifacts,
         }),
-      ).toThrow(/must be part of the admitted artifact inventory/);
+      ).toThrow(/must be part of the admitted artifact inventory/)
 
       // Rejects admitted artifact whose on-disk hash drifted.
       expect(() =>
@@ -196,44 +196,44 @@ describe("family SPDX license closure", () => {
             artifacts[2]!,
           ],
         }),
-      ).toThrow(/sha256 drift/);
+      ).toThrow(/sha256 drift/)
 
       // Multi-target Cargo graph requires canonical ripgrep inventory, both targets, and admitted notice text.
-      const crateDir = join(scratch, "crate-root");
-      const threadCrateDir = join(scratch, "crate-thread");
-      mkdirSync(crateDir, { recursive: true });
-      mkdirSync(threadCrateDir, { recursive: true });
-      const demoLicenseText = "MIT Demo Root License Text";
-      const threadLicenseText = "Apache 2.0 Thread-Only Dependency License Text";
-      writeFileSync(join(crateDir, "LICENSE"), `${demoLicenseText}\n`);
-      writeFileSync(join(threadCrateDir, "LICENSE-APACHE"), `${threadLicenseText}\n`);
+      const crateDir = join(scratch, "crate-root")
+      const threadCrateDir = join(scratch, "crate-thread")
+      mkdirSync(crateDir, { recursive: true })
+      mkdirSync(threadCrateDir, { recursive: true })
+      const demoLicenseText = "MIT Demo Root License Text"
+      const threadLicenseText = "Apache 2.0 Thread-Only Dependency License Text"
+      writeFileSync(join(crateDir, "LICENSE"), `${demoLicenseText}\n`)
+      writeFileSync(join(threadCrateDir, "LICENSE-APACHE"), `${threadLicenseText}\n`)
       const metadataByTarget = new Map<WasiTarget, unknown>([
         [wasiTarget, buildMockCargoMetadata(crateDir)],
         [WASI_THREADS_TARGET, buildMockCargoMetadata(crateDir, threadCrateDir)],
-      ]);
+      ])
 
-      const rgWasm = Buffer.from("fake-rg");
-      const rgThreadsWasm = Buffer.from("fake-rg-threads");
+      const rgWasm = Buffer.from("fake-rg")
+      const rgThreadsWasm = Buffer.from("fake-rg-threads")
       const rgCompleteNotice = [
         "# Third-party notices",
         `## demo-root 0.1.0 / LICENSE\n\n${demoLicenseText}`,
         `## thread-only-dep 1.2.3 / LICENSE-APACHE\n\n${threadLicenseText}`,
         rustStdNotices(),
         wasiLibcNotices(),
-      ].join("\n\n");
+      ].join("\n\n")
       const rgMissingThreadNotice = [
         "# Third-party notices",
         `## demo-root 0.1.0 / LICENSE\n\n${demoLicenseText}`,
         rustStdNotices(),
         wasiLibcNotices(),
-      ].join("\n\n");
+      ].join("\n\n")
       const rgWrongVersionPrefixNotice = [
         "# Third-party notices",
         `## demo-root 0.1.0 / LICENSE\n\n${demoLicenseText}`,
         `## thread-only-dep 1.2.30 / LICENSE-APACHE\n\n${threadLicenseText}`,
         rustStdNotices(),
         wasiLibcNotices(),
-      ].join("\n\n");
+      ].join("\n\n")
       const rgMisplacedTextNotice = [
         "# Third-party notices",
         `## demo-root 0.1.0 / LICENSE\n\n${demoLicenseText}`,
@@ -241,13 +241,13 @@ describe("family SPDX license closure", () => {
         `## unrelated-crate 9.9.9 / LICENSE-APACHE\n\n${threadLicenseText}`,
         rustStdNotices(),
         wasiLibcNotices(),
-      ].join("\n\n");
-      writeFileSync(join(scratch, "rg.wasm"), rgWasm);
-      writeFileSync(join(scratch, "rg-threads.wasm"), rgThreadsWasm);
-      writeFileSync(join(scratch, "ripgrep-NOTICES.txt"), rgCompleteNotice);
-      writeFileSync(join(scratch, "ripgrep-partial-NOTICES.txt"), rgMissingThreadNotice);
-      writeFileSync(join(scratch, "ripgrep-version-NOTICES.txt"), rgWrongVersionPrefixNotice);
-      writeFileSync(join(scratch, "ripgrep-misplaced-NOTICES.txt"), rgMisplacedTextNotice);
+      ].join("\n\n")
+      writeFileSync(join(scratch, "rg.wasm"), rgWasm)
+      writeFileSync(join(scratch, "rg-threads.wasm"), rgThreadsWasm)
+      writeFileSync(join(scratch, "ripgrep-NOTICES.txt"), rgCompleteNotice)
+      writeFileSync(join(scratch, "ripgrep-partial-NOTICES.txt"), rgMissingThreadNotice)
+      writeFileSync(join(scratch, "ripgrep-version-NOTICES.txt"), rgWrongVersionPrefixNotice)
+      writeFileSync(join(scratch, "ripgrep-misplaced-NOTICES.txt"), rgMisplacedTextNotice)
 
       const rgArtifacts = [
         { path: "LICENSE", bytes: Buffer.byteLength(licText), sha256: sha256(licText) },
@@ -258,7 +258,7 @@ describe("family SPDX license closure", () => {
           bytes: Buffer.byteLength(rgCompleteNotice),
           sha256: sha256(rgCompleteNotice),
         },
-      ];
+      ]
 
       // Rejects ripgrep closure when given awk's inventory instead of rg + rg-threads.
       expect(() =>
@@ -272,7 +272,7 @@ describe("family SPDX license closure", () => {
           artifacts,
           cargoGraphs: [{ manifestRoot: scratch, roots: ["demo-root"], metadataByTarget }],
         }),
-      ).toThrow(/Wasm inventory disagrees with canonical programs/);
+      ).toThrow(/Wasm inventory disagrees with canonical programs/)
 
       // Rejects ripgrep Cargo graph that omits the required threads target or passes empty targets.
       expect(() =>
@@ -293,7 +293,7 @@ describe("family SPDX license closure", () => {
             },
           ],
         }),
-      ).toThrow(/must cover all required family targets/);
+      ).toThrow(/must cover all required family targets/)
       expect(() =>
         collectFamilySpdxClosure({
           family: "ripgrep",
@@ -307,7 +307,7 @@ describe("family SPDX license closure", () => {
             { manifestRoot: scratch, roots: ["demo-root"], targets: [], metadataByTarget },
           ],
         }),
-      ).toThrow(/targets must be non-empty/);
+      ).toThrow(/targets must be non-empty/)
 
       // Rejects missing section, version-prefix mismatch (1.2.30 vs 1.2.3), and empty section borrowing another crate's text.
       assertInvalidCargoNoticesRejected(
@@ -319,7 +319,7 @@ describe("family SPDX license closure", () => {
           ["ripgrep-version-NOTICES.txt", rgWrongVersionPrefixNotice],
           ["ripgrep-misplaced-NOTICES.txt", rgMisplacedTextNotice],
         ],
-      );
+      )
 
       // Defaulting targets derives both targets for ripgrep and binds Cargo texts to the admitted notice.
       const multiTargetClosure = collectFamilySpdxClosure({
@@ -331,16 +331,16 @@ describe("family SPDX license closure", () => {
         admittedRoot: scratch,
         artifacts: rgArtifacts,
         cargoGraphs: [{ manifestRoot: scratch, roots: ["demo-root"], metadataByTarget }],
-      });
+      })
       const rustStd = multiTargetClosure.components.find(
         (component) => component.role === SPDX_COMPONENT_ROLE.RUST_STD,
-      );
-      expect(rustStd?.version).toBe(rustStdVersion());
-      expect(rustStd?.licenseTexts.map((entry) => entry.path)).toEqual(["ripgrep-NOTICES.txt"]);
+      )
+      expect(rustStd?.version).toBe(rustStdVersion())
+      expect(rustStd?.licenseTexts.map((entry) => entry.path)).toEqual(["ripgrep-NOTICES.txt"])
 
       // Rejects a Rust family whose notices cover its crates and wasi-libc but not the Rust library.
-      const withoutRustStd = rgCompleteNotice.replace(rustStdNotices(), "");
-      writeFileSync(join(scratch, "ripgrep-no-std-NOTICES.txt"), withoutRustStd);
+      const withoutRustStd = rgCompleteNotice.replace(rustStdNotices(), "")
+      writeFileSync(join(scratch, "ripgrep-no-std-NOTICES.txt"), withoutRustStd)
       expect(() =>
         collectFamilySpdxClosure({
           family: "ripgrep",
@@ -358,18 +358,18 @@ describe("family SPDX license closure", () => {
           ]),
           cargoGraphs: [{ manifestRoot: scratch, roots: ["demo-root"], metadataByTarget }],
         }),
-      ).toThrow(/lacks the rust-std notice for/);
-      const threadDep = multiTargetClosure.components.find((c) => c.name === "thread-only-dep");
-      expect(threadDep).toBeDefined();
+      ).toThrow(/lacks the rust-std notice for/)
+      const threadDep = multiTargetClosure.components.find((c) => c.name === "thread-only-dep")
+      expect(threadDep).toBeDefined()
       expect(threadDep?.licenseTexts).toEqual([
         { path: "ripgrep-NOTICES.txt", sha256: sha256(rgCompleteNotice) },
-      ]);
+      ])
 
       // Base family rejects copyleft; opt-in family accepts GPL-3.0-or-later; GPL-2.0-only + Apache-2.0 rejected.
-      writeFileSync(join(scratch, "grep.wasm"), wasmBytes);
-      writeFileSync(join(scratch, "cmp.wasm"), wasmBytes);
-      writeFileSync(join(scratch, "diff.wasm"), wasmBytes);
-      writeFileSync(join(scratch, "git.wasm"), wasmBytes);
+      writeFileSync(join(scratch, "grep.wasm"), wasmBytes)
+      writeFileSync(join(scratch, "cmp.wasm"), wasmBytes)
+      writeFileSync(join(scratch, "diff.wasm"), wasmBytes)
+      writeFileSync(join(scratch, "git.wasm"), wasmBytes)
       const familyArtifacts = (wasmNames: readonly string[]) =>
         [artifacts[0]!, artifacts[2]!].concat(
           wasmNames.map((name) => ({
@@ -377,7 +377,7 @@ describe("family SPDX license closure", () => {
             bytes: wasmBytes.byteLength,
             sha256: sha256(wasmBytes),
           })),
-        );
+        )
 
       expect(() =>
         collectFamilySpdxClosure({
@@ -389,7 +389,7 @@ describe("family SPDX license closure", () => {
           admittedRoot: scratch,
           artifacts: familyArtifacts(["grep.wasm"]),
         }),
-      ).toThrow(/no permitted SPDX branch/);
+      ).toThrow(/no permitted SPDX branch/)
 
       const gplClosure = collectFamilySpdxClosure({
         family: "diffutils",
@@ -407,8 +407,8 @@ describe("family SPDX license closure", () => {
             licenseTextPaths: ["LICENSE"],
           },
         ],
-      });
-      expect(gplClosure.category).toBe(LICENSE_CATEGORY.COPYLEFT);
+      })
+      expect(gplClosure.category).toBe(LICENSE_CATEGORY.COPYLEFT)
 
       expect(() =>
         collectFamilySpdxClosure({
@@ -434,60 +434,60 @@ describe("family SPDX license closure", () => {
             },
           ],
         }),
-      ).toThrow(/GPL-2\.0-only cannot be combined with/);
+      ).toThrow(/GPL-2\.0-only cannot be combined with/)
     } finally {
-      rmSync(scratch, { recursive: true, force: true });
+      rmSync(scratch, { recursive: true, force: true })
     }
-  });
+  })
 
   test("derives valid upstream license declarations and existing license files for all onboarded families and blender", () => {
-    const repoRoot = resolve(import.meta.dirname, "..");
+    const repoRoot = resolve(import.meta.dirname, "..")
     for (const family of ONBOARDED_FAMILIES_LIST) {
-      assertFamilyLicenseMetadataValid(repoRoot, family);
+      assertFamilyLicenseMetadataValid(repoRoot, family)
     }
-    assertFamilyLicenseMetadataValid(repoRoot, FAMILY.BLENDER);
-  });
+    assertFamilyLicenseMetadataValid(repoRoot, FAMILY.BLENDER)
+  })
 
   test("dash admitted license bundle and notices include full canonical GPL-2.0 text beyond the Debian pointer", () => {
-    const repoRoot = resolve(import.meta.dirname, "..");
-    const dashMeta = FAMILY_LICENSE_METADATA[FAMILY.DASH];
-    const admittedNames = admittedLicenseFilenamesForFamily(FAMILY.DASH);
-    expect(admittedNames.has("dash-license-LICENSE.GPL-2.0-or-later.txt")).toBe(true);
+    const repoRoot = resolve(import.meta.dirname, "..")
+    const dashMeta = FAMILY_LICENSE_METADATA[FAMILY.DASH]
+    const admittedNames = admittedLicenseFilenamesForFamily(FAMILY.DASH)
+    expect(admittedNames.has("dash-license-LICENSE.GPL-2.0-or-later.txt")).toBe(true)
 
     const gplEntry = dashMeta.packageLicenseFiles.find(
       (entry) => entry.publicFilename === "dash-license-LICENSE.GPL-2.0-or-later.txt",
-    );
-    expect(gplEntry).toBeDefined();
+    )
+    expect(gplEntry).toBeDefined()
     const gplText = readFileSync(
       join(repoRoot, "packages", FAMILY.DASH, gplEntry!.sourceRelative),
       "utf8",
-    );
-    expect(gplText).toContain("GNU GENERAL PUBLIC LICENSE");
-    expect(gplText).toContain("Version 2, June 1991");
-    expect(gplText).toContain("TERMS AND CONDITIONS FOR COPYING, DISTRIBUTION AND MODIFICATION");
-    expect(gplText).toContain("END OF TERMS AND CONDITIONS");
-    expect(gplText).not.toContain("/usr/share/common-licenses/GPL");
+    )
+    expect(gplText).toContain("GNU GENERAL PUBLIC LICENSE")
+    expect(gplText).toContain("Version 2, June 1991")
+    expect(gplText).toContain("TERMS AND CONDITIONS FOR COPYING, DISTRIBUTION AND MODIFICATION")
+    expect(gplText).toContain("END OF TERMS AND CONDITIONS")
+    expect(gplText).not.toContain("/usr/share/common-licenses/GPL")
 
-    const dashUpstreams = deriveUpstreamsFromSourceLock(repoRoot, FAMILY.DASH);
+    const dashUpstreams = deriveUpstreamsFromSourceLock(repoRoot, FAMILY.DASH)
     expect(dashUpstreams[0]?.licenseTextPaths).toContain(
       "dash-license-LICENSE.GPL-2.0-or-later.txt",
-    );
+    )
 
-    const scratch = mkdtempSync(join(tmpdir(), "waffle-dash-spdx-"));
+    const scratch = mkdtempSync(join(tmpdir(), "waffle-dash-spdx-"))
     try {
-      const wasmBytes = Buffer.from("fake-dash-wasm");
+      const wasmBytes = Buffer.from("fake-dash-wasm")
       const noticesText = [
         "# Third-party notices",
         "## GNU General Public License Version 2 (GPL-2.0-or-later)",
         gplText,
         wasiLibcNotices(),
-      ].join("\n\n");
-      writeFileSync(join(scratch, "dash.wasm"), wasmBytes);
-      writeFileSync(join(scratch, "dash-NOTICES.txt"), noticesText);
+      ].join("\n\n")
+      writeFileSync(join(scratch, "dash.wasm"), wasmBytes)
+      writeFileSync(join(scratch, "dash-NOTICES.txt"), noticesText)
       const artifacts: {
-        readonly path: string;
-        readonly bytes: number;
-        readonly sha256: string;
+        readonly path: string
+        readonly bytes: number
+        readonly sha256: string
       }[] = [
         { path: "dash.wasm", bytes: wasmBytes.byteLength, sha256: sha256(wasmBytes) },
         {
@@ -495,15 +495,15 @@ describe("family SPDX license closure", () => {
           bytes: Buffer.byteLength(noticesText),
           sha256: sha256(noticesText),
         },
-      ];
+      ]
       for (const file of dashMeta.packageLicenseFiles.concat(dashMeta.extraLicenseFiles)) {
-        const bytes = readFileSync(join(repoRoot, "packages", FAMILY.DASH, file.sourceRelative));
-        writeFileSync(join(scratch, file.publicFilename), bytes);
+        const bytes = readFileSync(join(repoRoot, "packages", FAMILY.DASH, file.sourceRelative))
+        writeFileSync(join(scratch, file.publicFilename), bytes)
         artifacts.push({
           path: file.publicFilename,
           bytes: bytes.byteLength,
           sha256: sha256(bytes),
-        });
+        })
       }
       const closure = collectFamilySpdxClosure({
         family: FAMILY.DASH,
@@ -514,60 +514,60 @@ describe("family SPDX license closure", () => {
         admittedRoot: scratch,
         artifacts,
         upstreams: dashUpstreams,
-      });
-      expect(closure.category).toBe(LICENSE_CATEGORY.COPYLEFT);
+      })
+      expect(closure.category).toBe(LICENSE_CATEGORY.COPYLEFT)
       expect(
         closure.licenseTexts.some((t) => t.path === "dash-license-LICENSE.GPL-2.0-or-later.txt"),
-      ).toBe(true);
+      ).toBe(true)
     } finally {
-      rmSync(scratch, { recursive: true, force: true });
+      rmSync(scratch, { recursive: true, force: true })
     }
-  });
-});
+  })
+})
 
 function assertFamilyLicenseMetadataValid(
   repoRoot: string,
   family: (typeof ONBOARDED_FAMILIES_LIST)[number] | typeof FAMILY.BLENDER,
 ): void {
-  const metadata = FAMILY_LICENSE_METADATA[family];
-  expect(metadata.declaredSpdx.length).toBeGreaterThan(0);
+  const metadata = FAMILY_LICENSE_METADATA[family]
+  expect(metadata.declaredSpdx.length).toBeGreaterThan(0)
   for (const file of metadata.packageLicenseFiles.concat(metadata.extraLicenseFiles)) {
-    expect(existsSync(licenseFileSourcePath(repoRoot, family, file))).toBe(true);
+    expect(existsSync(licenseFileSourcePath(repoRoot, family, file))).toBe(true)
   }
-  const upstreams = deriveUpstreamsFromSourceLock(repoRoot, family);
+  const upstreams = deriveUpstreamsFromSourceLock(repoRoot, family)
   if (family !== FAMILY.BLENDER && FIRST_PARTY_FAMILIES.has(family)) {
-    expect(upstreams.length).toBe(0);
-    return;
+    expect(upstreams.length).toBe(0)
+    return
   }
-  expect(upstreams.length).toBeGreaterThan(0);
+  expect(upstreams.length).toBeGreaterThan(0)
   for (const upstream of upstreams) {
-    expect(upstream.name.length).toBeGreaterThan(0);
-    expect(upstream.version.length).toBeGreaterThan(0);
-    expect(upstream.declaredSpdx.length).toBeGreaterThan(0);
-    expect(upstream.licenseTextPaths.length).toBeGreaterThan(0);
+    expect(upstream.name.length).toBeGreaterThan(0)
+    expect(upstream.version.length).toBeGreaterThan(0)
+    expect(upstream.declaredSpdx.length).toBeGreaterThan(0)
+    expect(upstream.licenseTextPaths.length).toBeGreaterThan(0)
   }
 }
 
 test("grep declares fts from the wasi-libc release that the pinned runtime ships", () => {
-  const pin = readWasiLibcPin(runtimeBuildInputs().root);
+  const pin = readWasiLibcPin(runtimeBuildInputs().root)
   const fts = deriveUpstreamsFromSourceLock(resolve(import.meta.dirname, ".."), FAMILY.GREP).find(
     ({ name }) => name === "wasi-libc musl-fts",
-  );
-  expect(fts?.version).toBe(`${pin.tag}+${pin.commit.slice(0, 12)}`);
-});
+  )
+  expect(fts?.version).toBe(`${pin.tag}+${pin.commit.slice(0, 12)}`)
+})
 
 test("blender SPDX closure derives all 50 locked components from blenderComponents() and matches sources.lock.json", () => {
-  const repoRoot = resolve(import.meta.dirname, "..");
-  const allComponents = blenderComponents(repoRoot);
-  const upstreams = deriveUpstreamsFromSourceLock(repoRoot, FAMILY.BLENDER);
-  expect(allComponents.length).toBe(50);
-  expect(upstreams.length).toBe(49);
+  const repoRoot = resolve(import.meta.dirname, "..")
+  const allComponents = blenderComponents(repoRoot)
+  const upstreams = deriveUpstreamsFromSourceLock(repoRoot, FAMILY.BLENDER)
+  expect(allComponents.length).toBe(50)
+  expect(upstreams.length).toBe(49)
   expect(
     upstreams
       .map(({ name }) => name)
       .concat("wasi-libc")
       .toSorted(),
-  ).toEqual(allComponents.map(({ name }) => name).toSorted());
+  ).toEqual(allComponents.map(({ name }) => name).toSorted())
   for (const required of [
     "blender",
     "cpython",
@@ -583,20 +583,20 @@ test("blender SPDX closure derives all 50 locked components from blenderComponen
     "manifold",
     "openimageio",
   ]) {
-    expect(upstreams.some((entry) => entry.name === required)).toBe(true);
+    expect(upstreams.some((entry) => entry.name === required)).toBe(true)
   }
 
-  const scratch = mkdtempSync(join(tmpdir(), "waffle-blender-spdx-"));
+  const scratch = mkdtempSync(join(tmpdir(), "waffle-blender-spdx-"))
   try {
-    const wasmBytes = Buffer.from([0x00, 0x61, 0x73, 0x6d, 0x01, 0x00, 0x00, 0x00]);
-    const noticesText = `${wasiLibcNotices()}\n`;
-    writeFileSync(join(scratch, "blender.wasm"), wasmBytes);
-    writeFileSync(join(scratch, "blender-NOTICES.txt"), noticesText);
-    const meta = FAMILY_LICENSE_METADATA[FAMILY.BLENDER];
+    const wasmBytes = Buffer.from([0x00, 0x61, 0x73, 0x6d, 0x01, 0x00, 0x00, 0x00])
+    const noticesText = `${wasiLibcNotices()}\n`
+    writeFileSync(join(scratch, "blender.wasm"), wasmBytes)
+    writeFileSync(join(scratch, "blender-NOTICES.txt"), noticesText)
+    const meta = FAMILY_LICENSE_METADATA[FAMILY.BLENDER]
     const artifacts: {
-      readonly path: string;
-      readonly bytes: number;
-      readonly sha256: string;
+      readonly path: string
+      readonly bytes: number
+      readonly sha256: string
     }[] = [
       { path: "blender.wasm", bytes: wasmBytes.byteLength, sha256: sha256(wasmBytes) },
       {
@@ -604,15 +604,15 @@ test("blender SPDX closure derives all 50 locked components from blenderComponen
         bytes: Buffer.byteLength(noticesText),
         sha256: sha256(noticesText),
       },
-    ];
+    ]
     for (const file of meta.packageLicenseFiles.concat(meta.extraLicenseFiles)) {
-      const bytes = readFileSync(licenseFileSourcePath(repoRoot, FAMILY.BLENDER, file));
-      writeFileSync(join(scratch, file.publicFilename), bytes);
+      const bytes = readFileSync(licenseFileSourcePath(repoRoot, FAMILY.BLENDER, file))
+      writeFileSync(join(scratch, file.publicFilename), bytes)
       artifacts.push({
         path: file.publicFilename,
         bytes: bytes.byteLength,
         sha256: sha256(bytes),
-      });
+      })
     }
     const closure = collectFamilySpdxClosure({
       family: FAMILY.BLENDER,
@@ -623,11 +623,11 @@ test("blender SPDX closure derives all 50 locked components from blenderComponen
       admittedRoot: scratch,
       artifacts,
       upstreams,
-    });
-    expect(closure.category).toBe(LICENSE_CATEGORY.COPYLEFT);
-    expect(closure.components.length).toBe(51);
-    expect(closure.effectiveSpdx).toBe(readBlenderLock(repoRoot).spdxClosure);
+    })
+    expect(closure.category).toBe(LICENSE_CATEGORY.COPYLEFT)
+    expect(closure.components.length).toBe(51)
+    expect(closure.effectiveSpdx).toBe(readBlenderLock(repoRoot).spdxClosure)
   } finally {
-    rmSync(scratch, { recursive: true, force: true });
+    rmSync(scratch, { recursive: true, force: true })
   }
-});
+})

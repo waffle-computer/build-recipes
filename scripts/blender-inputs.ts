@@ -1,7 +1,7 @@
-import { STATIC_LIBS_PACKAGE_DIR } from "../tools/static-libraries.ts";
+import { STATIC_LIBS_PACKAGE_DIR } from "../tools/static-libraries.ts"
 
-const BLENDER_PREFIX = "packages/blender/";
-const README = "/README.md";
+const BLENDER_PREFIX = "packages/blender/"
+const README = "/README.md"
 
 /**
  * What the Blender job builds, runs or tests with, by path prefix.
@@ -64,7 +64,7 @@ const JOB_INPUTS: readonly string[] = [
   "package.json",
   "waffle-sdk.lock.json",
   "tsconfig.json",
-];
+]
 
 /**
  * Tables for every program, which the Blender job also reads. Most changes to them are about
@@ -75,7 +75,7 @@ const JOB_INPUTS: readonly string[] = [
 export const SHARED_TABLES: readonly string[] = [
   "tools/linked-imports/programs.ts",
   "tools/release-schema.ts",
-];
+]
 
 /** Parts of the Blender package the job does not run: scene, desktop and unit tests. */
 const NOT_IN_JOB: readonly RegExp[] = [
@@ -84,8 +84,8 @@ const NOT_IN_JOB: readonly RegExp[] = [
   /^packages\/blender\/tests\/[^/]+\.test\.ts$/,
   /^packages\/blender\/tests\/background\/outcome\.test\.ts$/,
   /^packages\/blender\/tests\/corpus\/(?:collide-pointers|mislabel-light-linking)\.test\.ts$/,
-];
-const OTHER_PACKAGES_TESTS = /(?:\/tests?\/|\/docs\/|\/test\.ts$|\.test\.ts$)/;
+]
+const OTHER_PACKAGES_TESTS = /(?:\/tests?\/|\/docs\/|\/test\.ts$|\.test\.ts$)/
 
 /** What the typecheck and unit tests of the Blender package read besides the job's inputs. */
 const CHECK_INPUTS: readonly string[] = [
@@ -93,21 +93,21 @@ const CHECK_INPUTS: readonly string[] = [
   ".github/workflows/ci.yml",
   "packages/webgpu-sdk/tests/chromium-webgpu-adapter.ts",
   "tools/offline/build-paths-fixture.ts",
-].concat(SHARED_TABLES);
+].concat(SHARED_TABLES)
 
 function startsWithAny(path: string, prefixes: readonly string[]): boolean {
-  return prefixes.some((prefix) => path.startsWith(prefix));
+  return prefixes.some((prefix) => path.startsWith(prefix))
 }
 
 /** Whether a change needs Blender built and tested again. */
 export function affectsBlenderJob(path: string): boolean {
-  if (!startsWithAny(path, JOB_INPUTS) || path.endsWith(README)) return false;
-  if (path.startsWith(BLENDER_PREFIX)) return !NOT_IN_JOB.some((pattern) => pattern.test(path));
-  return !OTHER_PACKAGES_TESTS.test(path);
+  if (!startsWithAny(path, JOB_INPUTS) || path.endsWith(README)) return false
+  if (path.startsWith(BLENDER_PREFIX)) return !NOT_IN_JOB.some((pattern) => pattern.test(path))
+  return !OTHER_PACKAGES_TESTS.test(path)
 }
 
 /** Whether a change needs the Blender package's typecheck and unit tests, which build nothing. */
 export function affectsBlenderChecks(path: string): boolean {
-  if (affectsBlenderJob(path)) return true;
-  return startsWithAny(path, CHECK_INPUTS) && !path.endsWith(README);
+  if (affectsBlenderJob(path)) return true
+  return startsWithAny(path, CHECK_INPUTS) && !path.endsWith(README)
 }

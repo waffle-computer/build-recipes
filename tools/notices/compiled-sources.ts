@@ -1,8 +1,8 @@
-import assert from "node:assert/strict";
-import { cpSync, existsSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { join, relative, resolve } from "node:path";
-import type { CompileTrace } from "./compile-trace.ts";
-import { noticeSections } from "./compiled-notices.ts";
+import assert from "node:assert/strict"
+import { cpSync, existsSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs"
+import { join, relative, resolve } from "node:path"
+import type { CompileTrace } from "./compile-trace.ts"
+import { noticeSections } from "./compiled-notices.ts"
 import {
   generatorInputs,
   isGeneratedFile,
@@ -10,8 +10,8 @@ import {
   parseGeneratedFiles,
   updateGeneratedFiles,
   type GeneratedFiles,
-} from "./generated-files.ts";
-import { assertNonEmptyString, assertPlainObject, parseStrictJson } from "../json-strict.ts";
+} from "./generated-files.ts"
+import { assertNonEmptyString, assertPlainObject, parseStrictJson } from "../json-strict.ts"
 import {
   licenseFilesCovering,
   licenseFileSections,
@@ -20,14 +20,10 @@ import {
   updateLicenseFiles,
   verifyLicenseFiles,
   type LicenseFiles,
-} from "./license-files.ts";
-import { FAMILY } from "../release-schema.ts";
-import {
-  parseUnshippedNotices,
-  sourceFileNotices,
-  type UnshippedNotices,
-} from "./input-notices.ts";
-import { formatNoticeSections } from "./source-notices.ts";
+} from "./license-files.ts"
+import { FAMILY } from "../release-schema.ts"
+import { parseUnshippedNotices, sourceFileNotices, type UnshippedNotices } from "./input-notices.ts"
+import { formatNoticeSections } from "./source-notices.ts"
 
 /**
  * Which files of a C upstream a package compiles, and the notices those files carry. Two tracked
@@ -40,45 +36,45 @@ import { formatNoticeSections } from "./source-notices.ts";
  */
 export interface CompiledSources {
   /** Archive digest, or source revision, the list was recorded from. */
-  readonly pin: string;
+  readonly pin: string
   /** Paths inside the upstream source. */
-  readonly files: readonly string[];
+  readonly files: readonly string[]
   /** Paths of other files a static library is generated from. A C family has `generated`. */
-  readonly inputs?: readonly string[];
-  readonly unshippedNotices?: UnshippedNotices;
+  readonly inputs?: readonly string[]
+  readonly unshippedNotices?: UnshippedNotices
   /**
    * Where the files the build writes before compiling them come from, with `#` for each number in
    * a name. Each name starts with `<source>` for a root, `<working directory>` for a header logged
    * relative to where the compiler ran, or the base of its trace location. A static library has
    * none: its build traces the notices of generated files instead.
    */
-  readonly generated?: GeneratedFiles;
-  readonly licenses: LicenseFiles;
+  readonly generated?: GeneratedFiles
+  readonly licenses: LicenseFiles
 }
 
 /** The list of a C family, whose build is checked with a compile trace. */
 export interface TracedSources extends CompiledSources {
   /** Where builds keep the copies of the source they compile, as trace locations. */
-  readonly roots: readonly string[];
-  readonly generated: GeneratedFiles;
+  readonly roots: readonly string[]
+  readonly generated: GeneratedFiles
 }
 
 export interface CompiledUpstream {
-  readonly name: string;
+  readonly name: string
   /** Where the two tracked files live. */
-  readonly directory: string;
+  readonly directory: string
   /** The command that rewrites them. */
-  readonly recordCommand: string;
+  readonly recordCommand: string
   /** When set, preparing the source copies it here for the recorder instead of checking it. */
-  readonly recordDirectory?: string;
+  readonly recordDirectory?: string
 }
 
 export interface PreparedSource {
-  readonly pin: string;
-  readonly root: string;
+  readonly pin: string
+  readonly root: string
 }
 
-const PACKAGES_ROOT = resolve(import.meta.dirname, "../../packages");
+const PACKAGES_ROOT = resolve(import.meta.dirname, "../../packages")
 const FAMILY_UPSTREAM_NAMES = {
   [FAMILY.AWK]: "onetrue-awk",
   [FAMILY.BASH]: "bash",
@@ -92,30 +88,30 @@ const FAMILY_UPSTREAM_NAMES = {
   [FAMILY.JQ]: "jq",
   [FAMILY.PYTHON]: "cpython",
   [FAMILY.TAR]: "libarchive",
-} as const;
-export type CompiledFamily = keyof typeof FAMILY_UPSTREAM_NAMES;
+} as const
+export type CompiledFamily = keyof typeof FAMILY_UPSTREAM_NAMES
 
-const TRACKED_FILE = { SOURCES: "compiled-sources.json", NOTICES: "compiled-notices.txt" } as const;
+const TRACKED_FILE = { SOURCES: "compiled-sources.json", NOTICES: "compiled-notices.txt" } as const
 /**
  * Carries a family's `recordDirectory` into its build steps. Only `familyUpstream` reads it: the
  * libraries a family links are built in the same process, and are always checked.
  */
-export const RECORD_DIRECTORY_ENV = "WAFFLE_RECORD_COMPILED_SOURCES";
-const SNAPSHOT = { SOURCE: "source", PIN: "pin" } as const;
-const GENERATED_BASE = { SOURCE: "<source>", WORKING_DIRECTORY: "<working directory>" } as const;
+export const RECORD_DIRECTORY_ENV = "WAFFLE_RECORD_COMPILED_SOURCES"
+const SNAPSHOT = { SOURCE: "source", PIN: "pin" } as const
+const GENERATED_BASE = { SOURCE: "<source>", WORKING_DIRECTORY: "<working directory>" } as const
 
 export function isCompiledFamily(family: string): family is CompiledFamily {
-  return Object.hasOwn(FAMILY_UPSTREAM_NAMES, family);
+  return Object.hasOwn(FAMILY_UPSTREAM_NAMES, family)
 }
 
 /** The tracked list, for the recorders to format. The notices are plain text. */
 export function compiledSourcesPath({ directory }: CompiledUpstream): string {
-  return join(directory, TRACKED_FILE.SOURCES);
+  return join(directory, TRACKED_FILE.SOURCES)
 }
 
 /** The gate that a family's traced build read only listed files. */
 export function compiledSourcesGate(family: CompiledFamily): string {
-  return `${family}:compiled-sources`;
+  return `${family}:compiled-sources`
 }
 
 /** The C upstream a program family compiles. */
@@ -125,16 +121,16 @@ export function familyUpstream(family: CompiledFamily): CompiledUpstream {
     directory: join(PACKAGES_ROOT, family),
     recordCommand: `bun scripts/record-compiled-sources.ts ${family}`,
     recordDirectory: process.env[RECORD_DIRECTORY_ENV],
-  };
+  }
 }
 
 function assertPaths(value: unknown, label: string): string[] {
-  assert.ok(Array.isArray(value), `${label} must be an array`);
-  return value.map((path, index) => assertNonEmptyString(path, `${label}[${index}]`));
+  assert.ok(Array.isArray(value), `${label} must be an array`)
+  return value.map((path, index) => assertNonEmptyString(path, `${label}[${index}]`))
 }
 
 function readSourcesRecord(upstream: CompiledUpstream) {
-  const path = compiledSourcesPath(upstream);
+  const path = compiledSourcesPath(upstream)
   const record = assertPlainObject(parseStrictJson(readFileSync(path, "utf8")), path, [
     "pin",
     "roots",
@@ -143,9 +139,9 @@ function readSourcesRecord(upstream: CompiledUpstream) {
     "unshippedNotices",
     "generated",
     "licenses",
-  ]);
-  const files = assertPaths(record.files, `${path} files`);
-  assert.ok(files.length > 0, `${path} lists no files`);
+  ])
+  const files = assertPaths(record.files, `${path} files`)
+  assert.ok(files.length > 0, `${path} lists no files`)
   const sources: CompiledSources = {
     pin: assertNonEmptyString(record.pin, `${path} pin`),
     files,
@@ -158,55 +154,55 @@ function readSourcesRecord(upstream: CompiledUpstream) {
       ? {}
       : { generated: parseGeneratedFiles(record.generated, `${path} generated`) }),
     licenses: parseLicenseFiles(record.licenses, `${path} licenses`),
-  };
-  return { path, record, sources };
+  }
+  return { path, record, sources }
 }
 
 export function readCompiledSources(upstream: CompiledUpstream): CompiledSources {
-  return readSourcesRecord(upstream).sources;
+  return readSourcesRecord(upstream).sources
 }
 
 /** The list of a C family, with where its traced build may read from. */
 export function readTracedSources(upstream: CompiledUpstream): TracedSources {
-  const { path, record, sources } = readSourcesRecord(upstream);
+  const { path, record, sources } = readSourcesRecord(upstream)
   return {
     ...sources,
     roots: assertPaths(record.roots, `${path} roots`),
     generated: parseGeneratedFiles(record.generated, `${path} generated`),
-  };
+  }
 }
 
 /** The tracked notices of an upstream's compiled files, ready to append to a notices file. */
 export function compiledSourceNotices({ directory, recordDirectory }: CompiledUpstream): string {
-  if (recordDirectory !== undefined) return "";
-  return readFileSync(join(directory, TRACKED_FILE.NOTICES), "utf8");
+  if (recordDirectory !== undefined) return ""
+  return readFileSync(join(directory, TRACKED_FILE.NOTICES), "utf8")
 }
 
 function noticesInSource(name: string, root: string, sources: CompiledSources): string {
-  const read = { files: sources.files, inputs: buildInputs(sources) };
-  const notices = sourceFileNotices(root, read, sources.unshippedNotices);
-  const sections = licenseFileSections(name, root, sources.licenses);
-  return formatNoticeSections(sections.concat(noticeSections(name, notices)));
+  const read = { files: sources.files, inputs: buildInputs(sources) }
+  const notices = sourceFileNotices(root, read, sources.unshippedNotices)
+  const sections = licenseFileSections(name, root, sources.licenses)
+  return formatNoticeSections(sections.concat(noticeSections(name, notices)))
 }
 
-type BuildFiles = Pick<CompiledSources, "files" | "inputs" | "generated">;
+type BuildFiles = Pick<CompiledSources, "files" | "inputs" | "generated">
 
 /** The upstream files that only reach the program through a generator. */
 function buildInputs({ files, inputs = [], generated = NO_GENERATED_FILES }: BuildFiles): string[] {
-  const compiled = new Set(files);
-  return Array.from(new Set(inputs.concat(generatorInputs(generated))).difference(compiled));
+  const compiled = new Set(files)
+  return Array.from(new Set(inputs.concat(generatorInputs(generated))).difference(compiled))
 }
 
 /** Every upstream file whose text ends up in the program, directly or through a generator. */
 function shippedFiles(sources: BuildFiles): string[] {
-  return sources.files.concat(buildInputs(sources)).toSorted();
+  return sources.files.concat(buildInputs(sources)).toSorted()
 }
 
 function snapshotSource(recordDirectory: string, source: PreparedSource): void {
-  const snapshot = join(recordDirectory, SNAPSHOT.SOURCE);
-  rmSync(snapshot, { recursive: true, force: true });
-  cpSync(source.root, snapshot, { recursive: true, verbatimSymlinks: true });
-  writeFileSync(join(recordDirectory, SNAPSHOT.PIN), source.pin);
+  const snapshot = join(recordDirectory, SNAPSHOT.SOURCE)
+  rmSync(snapshot, { recursive: true, force: true })
+  cpSync(source.root, snapshot, { recursive: true, verbatimSymlinks: true })
+  writeFileSync(join(recordDirectory, SNAPSHOT.PIN), source.pin)
 }
 
 /**
@@ -215,42 +211,42 @@ function snapshotSource(recordDirectory: string, source: PreparedSource): void {
  */
 export function verifyCompiledNotices(upstream: CompiledUpstream, source: PreparedSource): void {
   if (upstream.recordDirectory !== undefined) {
-    snapshotSource(upstream.recordDirectory, source);
-    return;
+    snapshotSource(upstream.recordDirectory, source)
+    return
   }
-  const sources = readCompiledSources(upstream);
+  const sources = readCompiledSources(upstream)
   assert.equal(
     sources.pin,
     source.pin,
     `The compiled file list of ${upstream.name} is from another source; run ${upstream.recordCommand}`,
-  );
+  )
   verifyLicenseFiles(
     upstream.name,
     { root: source.root, files: shippedFiles(sources) },
     sources.licenses,
     upstream.directory,
-  );
+  )
   assert.ok(
     noticesInSource(upstream.name, source.root, sources) === compiledSourceNotices(upstream),
     `The notices in the compiled files of ${upstream.name} changed; run ${upstream.recordCommand}`,
-  );
+  )
 }
 
 /** Some generators put their process number in a file's name. */
 function withoutNumbers(path: string): string {
-  return path.replace(/[^/]*$/, (name) => name.replace(/\d+/g, "#"));
+  return path.replace(/[^/]*$/, (name) => name.replace(/\d+/g, "#"))
 }
 
 /** The path of a location inside the source copy that holds it. */
 function pathInRoots(roots: readonly string[], location: string): string | undefined {
-  const root = roots.find((directory) => location.startsWith(`${directory}/`));
-  return root === undefined ? undefined : location.slice(root.length + 1);
+  const root = roots.find((directory) => location.startsWith(`${directory}/`))
+  return root === undefined ? undefined : location.slice(root.length + 1)
 }
 
 /** How the list names a file that is not in the upstream source. */
 function generatedEntry(roots: readonly string[], location: string): string {
-  const path = pathInRoots(roots, location);
-  return withoutNumbers(path === undefined ? location : join(GENERATED_BASE.SOURCE, path));
+  const path = pathInRoots(roots, location)
+  return withoutNumbers(path === undefined ? location : join(GENERATED_BASE.SOURCE, path))
 }
 
 /** Sort what a build read into files of the upstream source, `members`, and all others. */
@@ -259,74 +255,74 @@ function sortTrace(
   roots: readonly string[],
   members: ReadonlySet<string>,
 ): { readonly files: readonly string[]; readonly generated: readonly string[] } {
-  const read = new Set<string>();
-  const others = new Set<string>();
+  const read = new Set<string>()
+  const others = new Set<string>()
   const sort = (locations: readonly string[], otherwise: string) => {
     const found = locations
       .map((location) => pathInRoots(roots, location) ?? "")
-      .filter((path) => members.has(path));
-    for (const path of found) read.add(path);
-    if (found.length === 0) others.add(otherwise);
-  };
-  for (const location of files) sort([location], generatedEntry(roots, location));
+      .filter((path) => members.has(path))
+    for (const path of found) read.add(path)
+    if (found.length === 0) others.add(otherwise)
+  }
+  for (const location of files) sort([location], generatedEntry(roots, location))
   for (const header of headers) {
-    const logged = `${GENERATED_BASE.WORKING_DIRECTORY}/${header}`;
+    const logged = `${GENERATED_BASE.WORKING_DIRECTORY}/${header}`
     sort(
       directories.map((directory) => join(directory, header)),
       withoutNumbers(logged),
-    );
+    )
   }
-  const sourceFiles = Array.from(read);
-  sourceFiles.sort();
-  const generated = Array.from(others);
-  generated.sort();
-  return { files: sourceFiles, generated };
+  const sourceFiles = Array.from(read)
+  sourceFiles.sort()
+  const generated = Array.from(others)
+  generated.sort()
+  return { files: sourceFiles, generated }
 }
 
 /** Fail when a build compiled a file that neither the upstream's list nor its build accounts for. */
 export function assertCompiledSourcesListed(upstream: CompiledUpstream, trace: CompileTrace): void {
-  const { roots, files, generated } = readTracedSources(upstream);
-  const read = sortTrace(trace, roots, new Set(files));
+  const { roots, files, generated } = readTracedSources(upstream)
+  const read = sortTrace(trace, roots, new Set(files))
   assert.deepEqual(
     read.generated.filter((entry) => !isGeneratedFile(generated, entry)),
     [],
     `${upstream.name} compiles files its list lacks; run ${upstream.recordCommand}`,
-  );
+  )
 }
 
 function sourceMembers(sourceRoot: string): Set<string> {
-  const entries = readdirSync(sourceRoot, { recursive: true, withFileTypes: true });
+  const entries = readdirSync(sourceRoot, { recursive: true, withFileTypes: true })
   return new Set(
     entries
       .filter((entry) => entry.isFile())
       .map((entry) => relative(sourceRoot, join(entry.parentPath, entry.name))),
-  );
+  )
 }
 
 /** The directory a location is in when the longest possible end of it is a source path. */
 function sourceRootOf(members: ReadonlySet<string>, location: string): string | undefined {
-  const names = location.split("/");
+  const names = location.split("/")
   const start = names.findIndex(
     (_, index) => index > 0 && members.has(names.slice(index).join("/")),
-  );
-  return start < 0 ? undefined : names.slice(0, start).join("/");
+  )
+  return start < 0 ? undefined : names.slice(0, start).join("/")
 }
 
 /** Directories that hold a copy of the source, leaving out any inside another one. */
 function sourceRoots(members: ReadonlySet<string>, locations: readonly string[]): string[] {
-  const roots = new Set(locations.map((location) => sourceRootOf(members, location)));
-  roots.delete(undefined);
-  const found = Array.from(roots as ReadonlySet<string>);
-  return found.filter((root) => pathInRoots(found, root) === undefined).toSorted();
+  const roots = new Set(locations.map((location) => sourceRootOf(members, location)))
+  roots.delete(undefined)
+  const found = Array.from(roots as ReadonlySet<string>)
+  return found.filter((root) => pathInRoots(found, root) === undefined).toSorted()
 }
 
 /** What the tracked list says about files nobody can classify from a build alone. */
 function readPrevious(
   upstream: CompiledUpstream,
 ): Pick<TracedSources, "generated" | "licenses" | "unshippedNotices"> {
-  const nothing = { generated: NO_GENERATED_FILES, licenses: NO_LICENSE_FILES };
-  if (!existsSync(compiledSourcesPath(upstream))) return nothing;
-  return { ...nothing, ...readCompiledSources(upstream) };
+  const nothing = { generated: NO_GENERATED_FILES, licenses: NO_LICENSE_FILES }
+  if (!existsSync(compiledSourcesPath(upstream))) return nothing
+  return { ...nothing, ...readCompiledSources(upstream) }
 }
 
 /** Rewrite an upstream's list and notices from a traced build and the source it prepared. */
@@ -335,29 +331,29 @@ export function recordCompiledSources(
   recordDirectory: string,
   trace: CompileTrace,
 ): TracedSources {
-  const snapshot = join(recordDirectory, SNAPSHOT.SOURCE);
-  const members = sourceMembers(snapshot);
-  const roots = sourceRoots(members, trace.files);
-  const previous = readPrevious(upstream);
-  const { files, generated: written } = sortTrace(trace, roots, members);
-  const generated = updateGeneratedFiles(previous.generated, written, Array.from(members));
+  const snapshot = join(recordDirectory, SNAPSHOT.SOURCE)
+  const members = sourceMembers(snapshot)
+  const roots = sourceRoots(members, trace.files)
+  const previous = readPrevious(upstream)
+  const { files, generated: written } = sortTrace(trace, roots, members)
+  const generated = updateGeneratedFiles(previous.generated, written, Array.from(members))
   const licenses = updateLicenseFiles(
     previous.licenses,
     licenseFilesCovering(snapshot, shippedFiles({ files, generated })),
-  );
-  const pin = readFileSync(join(recordDirectory, SNAPSHOT.PIN), "utf8");
-  const { unshippedNotices } = previous;
-  const sources: TracedSources = { pin, roots, files, unshippedNotices, generated, licenses };
-  writeSources(upstream, snapshot, sources);
-  return sources;
+  )
+  const pin = readFileSync(join(recordDirectory, SNAPSHOT.PIN), "utf8")
+  const { unshippedNotices } = previous
+  const sources: TracedSources = { pin, roots, files, unshippedNotices, generated, licenses }
+  writeSources(upstream, snapshot, sources)
+  return sources
 }
 
 function writeSources(upstream: CompiledUpstream, root: string, sources: CompiledSources): void {
-  writeFileSync(compiledSourcesPath(upstream), `${JSON.stringify(sources, null, 2)}\n`);
+  writeFileSync(compiledSourcesPath(upstream), `${JSON.stringify(sources, null, 2)}\n`)
   writeFileSync(
     join(upstream.directory, TRACKED_FILE.NOTICES),
     noticesInSource(upstream.name, root, sources),
-  );
+  )
 }
 
 /**
@@ -369,10 +365,10 @@ export function writeCompiledSources(
   root: string,
   { pin, files, inputs }: Pick<CompiledSources, "pin" | "files" | "inputs">,
 ): void {
-  const { licenses: previous, unshippedNotices } = readPrevious(upstream);
+  const { licenses: previous, unshippedNotices } = readPrevious(upstream)
   const licenses = updateLicenseFiles(
     previous,
     licenseFilesCovering(root, shippedFiles({ files, inputs })),
-  );
-  writeSources(upstream, root, { pin, files, inputs, unshippedNotices, licenses });
+  )
+  writeSources(upstream, root, { pin, files, inputs, unshippedNotices, licenses })
 }

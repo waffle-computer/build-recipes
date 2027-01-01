@@ -1,25 +1,25 @@
-import assert from "node:assert/strict";
-import { readdirSync, readFileSync, statSync } from "node:fs";
-import { extname, join, relative } from "node:path";
-import type { NoticeSection } from "./source-notices.ts";
+import assert from "node:assert/strict"
+import { readdirSync, readFileSync, statSync } from "node:fs"
+import { extname, join, relative } from "node:path"
+import type { NoticeSection } from "./source-notices.ts"
 
 // Each matches a comment in its first group. Quoted strings come first so a comment marker inside
 // one does not open a comment. A character constant is short, which keeps a Rust lifetime from
 // pairing with a later apostrophe.
 const C_COMMENT =
-  /"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n]){1,4}'|(\/\*[\s\S]*?\*\/|\/\/[^\n]*(?:\n[ \t]*\/\/[^\n]*)*)/g;
+  /"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n]){1,4}'|(\/\*[\s\S]*?\*\/|\/\/[^\n]*(?:\n[ \t]*\/\/[^\n]*)*)/g
 const HASH_COMMENT =
-  /"""[\s\S]*?"""|'''[\s\S]*?'''|"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'|(#[^\n]*(?:\n[ \t]*#[^\n]*)*)/g;
+  /"""[\s\S]*?"""|'''[\s\S]*?'''|"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'|(#[^\n]*(?:\n[ \t]*#[^\n]*)*)/g
 // Wayland protocols keep their license in a `<copyright>` element, Khronos registries in `<comment>`.
-const XML_COMMENT = /(<!--[\s\S]*?-->|<(copyright|comment)>[\s\S]*?<\/\2>)/g;
+const XML_COMMENT = /(<!--[\s\S]*?-->|<(copyright|comment)>[\s\S]*?<\/\2>)/g
 // JSON has no comments, so a notice is the value of a key: one string or a list of lines.
 const JSON_NOTICE =
-  /("(?:copyright|license|_comment)"\s*:\s*(?:\[(?:"(?:\\.|[^"\\])*"|[^"\]])*\]|"(?:\\.|[^"\\])*"))/g;
+  /("(?:copyright|license|_comment)"\s*:\s*(?:\[(?:"(?:\\.|[^"\\])*"|[^"\]])*\]|"(?:\\.|[^"\\])*"))/g
 // libpng's option tables have `#` comments, and `com` lines that are copied into the header.
-const OPTION_TABLE_COMMENT = /((?:^com\b[^\n]*(?:\n|$))+|#[^\n]*(?:\n[ \t]*#[^\n]*)*)/gm;
+const OPTION_TABLE_COMMENT = /((?:^com\b[^\n]*(?:\n|$))+|#[^\n]*(?:\n[ \t]*#[^\n]*)*)/gm
 
-export const COMMENT_STYLE = { C: C_COMMENT, HASH: HASH_COMMENT } as const;
-export type CommentStyle = RegExp;
+export const COMMENT_STYLE = { C: C_COMMENT, HASH: HASH_COMMENT } as const
+export type CommentStyle = RegExp
 
 const COMMENT_SYNTAX: ReadonlyMap<string, CommentStyle> = new Map(
   [
@@ -48,7 +48,7 @@ const COMMENT_SYNTAX: ReadonlyMap<string, CommentStyle> = new Map(
       [".py", ".yaml"].map((extension): [string, CommentStyle] => [extension, HASH_COMMENT]),
       [[".xml", XML_COMMENT]],
     ),
-);
+)
 
 /** Tables, grammars and scripts that builds generate code from, which no compiler opens. */
 const GENERATOR_SYNTAX: ReadonlyMap<string, CommentStyle> = new Map(
@@ -59,7 +59,7 @@ const GENERATOR_SYNTAX: ReadonlyMap<string, CommentStyle> = new Map(
       [".dtd", XML_COMMENT],
       [".json", JSON_NOTICE],
     ]),
-);
+)
 
 // Matched against a comment without its decoration, so a phrase may span lines. `(c)` alone also
 // marks list items and function arguments, so it needs a year. File permissions are granted too, so
@@ -80,62 +80,62 @@ const NOTICE_TEXT = new RegExp(
     String.raw`creativecommons\.org`,
   ].join("|"),
   "i",
-);
+)
 // uutils heads every file with this pointer to its LICENSE file. It is not a notice itself.
 const LICENSE_POINTER =
-  /For the full copyright and license information, please view the LICENSE( file that was distributed with this source code\.?)?/gi;
+  /For the full copyright and license information, please view the LICENSE( file that was distributed with this source code\.?)?/gi
 
 export function readSourceText(path: string): string {
-  const bytes = readFileSync(path);
-  const text = bytes.toString("utf8");
+  const bytes = readFileSync(path)
+  const text = bytes.toString("utf8")
   // A few old sources are latin1, which is not valid UTF-8.
-  return text.includes("\uFFFD") ? bytes.toString("latin1") : text;
+  return text.includes("\uFFFD") ? bytes.toString("latin1") : text
 }
 
 /** Forms of `name.h` a build starts from, such as `name.h.in`, `name.h.cmake` or a prebuilt copy. */
-const TEMPLATE_SUFFIX = /(\.cmake)?\.in$|\.(cmake(in)?|prebuilt)$/;
+const TEMPLATE_SUFFIX = /(\.cmake)?\.in$|\.(cmake(in)?|prebuilt)$/
 
 /** The extension of a file, or of the one a template makes. */
 export function sourceExtension(path: string): string {
-  return extname(path.replace(TEMPLATE_SUFFIX, ""));
+  return extname(path.replace(TEMPLATE_SUFFIX, ""))
 }
 
 /** How a kind of file writes comments, when it is a known one. */
 export function commentStyle(path: string): CommentStyle | undefined {
-  const extension = sourceExtension(path);
-  return COMMENT_SYNTAX.get(extension) ?? GENERATOR_SYNTAX.get(extension);
+  const extension = sourceExtension(path)
+  return COMMENT_SYNTAX.get(extension) ?? GENERATOR_SYNTAX.get(extension)
 }
 
 /** Whether notices can be read from a file. Build scripts, objects and data files have none. */
 export function hasCommentSyntax(path: string): boolean {
-  return commentStyle(path) !== undefined;
+  return commentStyle(path) !== undefined
 }
 
 function styledComments(style: CommentStyle, text: string): string[] {
-  return Array.from(text.matchAll(style), (match) => (match[1] ?? "").trim());
+  return Array.from(text.matchAll(style), (match) => (match[1] ?? "").trim())
 }
 
 /** Every comment in a source file. */
 export function sourceComments(path: string, text: string): string[] {
-  const style = commentStyle(path);
-  assert.ok(style, `No comment syntax is known for ${path}`);
-  return styledComments(style, text);
+  const style = commentStyle(path)
+  assert.ok(style, `No comment syntax is known for ${path}`)
+  return styledComments(style, text)
 }
 
 /** Whether a text has a copyright line or license terms in it. */
 export function isNotice(text: string): boolean {
-  return NOTICE_TEXT.test(withoutDecoration(text).replace(LICENSE_POINTER, ""));
+  return NOTICE_TEXT.test(withoutDecoration(text).replace(LICENSE_POINTER, ""))
 }
 
 function withoutComments(style: CommentStyle, text: string): string {
   return text.replace(style, (match: string, comment?: string) =>
     comment === undefined ? match : "",
-  );
+  )
 }
 
 /** Comments of one style in `text` that carry a copyright line or license terms. */
 export function commentNotices(style: CommentStyle, text: string): string[] {
-  return styledComments(style, text).filter(isNotice);
+  return styledComments(style, text).filter(isNotice)
 }
 
 /**
@@ -144,10 +144,10 @@ export function commentNotices(style: CommentStyle, text: string): string[] {
  * notice text outside C++ comments.
  */
 export function noticeComments(path: string, text: string): string[] {
-  if (extname(path) !== "") return sourceComments(path, text).filter(isNotice);
-  const unread = isNotice(withoutComments(COMMENT_STYLE.C, text));
-  assert.ok(!unread, `No comment syntax is known for ${path}`);
-  return commentNotices(COMMENT_STYLE.C, text);
+  if (extname(path) !== "") return sourceComments(path, text).filter(isNotice)
+  const unread = isNotice(withoutComments(COMMENT_STYLE.C, text))
+  assert.ok(!unread, `No comment syntax is known for ${path}`)
+  return commentNotices(COMMENT_STYLE.C, text)
 }
 
 /** Paragraphs of plain text that carry a copyright line or license terms. */
@@ -155,65 +155,65 @@ export function noticeParagraphs(text: string): string[] {
   return text
     .split(/\n\s*\n/)
     .map((paragraph) => paragraph.trim())
-    .filter(isNotice);
+    .filter(isNotice)
 }
 
-const COPYRIGHT_LINE = /(copyright|\(c\)|©).*\d{4}/i;
+const COPYRIGHT_LINE = /(copyright|\(c\)|©).*\d{4}/i
 
 function withoutDecoration(text: string): string {
-  return text.replace(/[\s/*#]+/g, " ").trim();
+  return text.replace(/[\s/*#]+/g, " ").trim()
 }
 
 /** Whether every line of `notice` is in the recorded notices, whatever its comment style. */
 export function recordsNotice(recorded: string, notice: string): boolean {
-  const text = withoutDecoration(recorded);
-  return notice.split("\n").every((line) => text.includes(withoutDecoration(line)));
+  const text = withoutDecoration(recorded)
+  return notice.split("\n").every((line) => text.includes(withoutDecoration(line)))
 }
 
 interface NoticeGroup {
-  readonly body: string;
+  readonly body: string
   /** Copyright lines of every notice in the group, without comment marks. */
-  readonly copyrights: Set<string>;
-  readonly paths: Set<string>;
+  readonly copyrights: Set<string>
+  readonly paths: Set<string>
 }
 
 function copyrightLines(notice: string): string[] {
   return notice
     .split("\n")
     .filter((line) => COPYRIGHT_LINE.test(line))
-    .map(withoutDecoration);
+    .map(withoutDecoration)
 }
 
 /** What a notice says apart from its copyright lines, whatever its comment style. */
 function noticeTerms(notice: string): string {
-  const terms = notice.split("\n").filter((line) => !COPYRIGHT_LINE.test(line));
-  return withoutDecoration(terms.join("\n"));
+  const terms = notice.split("\n").filter((line) => !COPYRIGHT_LINE.test(line))
+  return withoutDecoration(terms.join("\n"))
 }
 
 function groupSection(name: string, { body, copyrights, paths }: NoticeGroup): NoticeSection {
-  const [first] = paths;
-  const heading = `${name} / ${first}${paths.size > 1 ? ` and ${paths.size - 1} more` : ""}`;
-  const shown = new Set(copyrightLines(body));
-  const others = Array.from(copyrights).filter((line) => !shown.has(line));
-  if (others.length === 0) return { heading, body };
-  return { heading, body: `${body}\n\nThe same notice also appears with:\n\n${others.join("\n")}` };
+  const [first] = paths
+  const heading = `${name} / ${first}${paths.size > 1 ? ` and ${paths.size - 1} more` : ""}`
+  const shown = new Set(copyrightLines(body))
+  const others = Array.from(copyrights).filter((line) => !shown.has(line))
+  if (others.length === 0) return { heading, body }
+  return { heading, body: `${body}\n\nThe same notice also appears with:\n\n${others.join("\n")}` }
 }
 
 /** One section per heading: the license closure looks sections up by it. */
 function joinSameHeading(sections: readonly NoticeSection[]): NoticeSection[] {
-  const bodies = new Map<string, string[]>();
+  const bodies = new Map<string, string[]>()
   for (const { heading, body } of sections) {
-    const known = bodies.get(heading);
-    if (known) known.push(body);
-    else bodies.set(heading, [body]);
+    const known = bodies.get(heading)
+    if (known) known.push(body)
+    else bodies.set(heading, [body])
   }
-  return Array.from(bodies, ([heading, parts]) => ({ heading, body: parts.join("\n\n") }));
+  return Array.from(bodies, ([heading, parts]) => ({ heading, body: parts.join("\n\n") }))
 }
 
 /** A notice comment and the file it is in. */
 export interface FileNotice {
-  readonly path: string;
-  readonly text: string;
+  readonly path: string
+  readonly text: string
 }
 
 /** Every notice comment in `files`, which are paths inside `root`. */
@@ -226,7 +226,7 @@ export function fileNotices(
     .toSorted()
     .flatMap((path) =>
       readNotices(path, readSourceText(join(root, path))).map((text) => ({ path, text })),
-    );
+    )
 }
 
 /**
@@ -234,15 +234,15 @@ export function fileNotices(
  * section, which lists all of those lines.
  */
 export function noticeSections(name: string, notices: readonly FileNotice[]): NoticeSection[] {
-  const groups = new Map<string, NoticeGroup>();
+  const groups = new Map<string, NoticeGroup>()
   for (const { path, text } of notices) {
-    const terms = noticeTerms(text);
-    const group = groups.get(terms) ?? { body: text, copyrights: new Set(), paths: new Set() };
-    for (const line of copyrightLines(text)) group.copyrights.add(line);
-    group.paths.add(path);
-    groups.set(terms, group);
+    const terms = noticeTerms(text)
+    const group = groups.get(terms) ?? { body: text, copyrights: new Set(), paths: new Set() }
+    for (const line of copyrightLines(text)) group.copyrights.add(line)
+    group.paths.add(path)
+    groups.set(terms, group)
   }
-  return joinSameHeading(Array.from(groups.values(), (group) => groupSection(name, group)));
+  return joinSameHeading(Array.from(groups.values(), (group) => groupSection(name, group)))
 }
 
 /** Every distinct notice comment in `files`, which are paths inside `root`. */
@@ -251,7 +251,7 @@ export function distinctNoticeSections(
   root: string,
   files: readonly string[],
 ): NoticeSection[] {
-  return noticeSections(name, fileNotices(root, files));
+  return noticeSections(name, fileNotices(root, files))
 }
 
 const LICENSE_FILE = new RegExp(
@@ -263,10 +263,10 @@ const LICENSE_FILE = new RegExp(
     String.raw`^(apache-[12]\.[01]|bsd(-[0-4]-clause)?|isc|mit|mpl-[12]\.[01])(\.(txt|md))?$`,
   ].join("|"),
   "i",
-);
+)
 
 function isFileOrLinkToOne(path: string): boolean {
-  return statSync(path, { throwIfNoEntry: false })?.isFile() ?? false;
+  return statSync(path, { throwIfNoEntry: false })?.isFile() ?? false
 }
 
 function filesUnder(root: string, excluded: RegExp, included: (name: string) => boolean): string[] {
@@ -274,19 +274,19 @@ function filesUnder(root: string, excluded: RegExp, included: (name: string) => 
     .filter((entry) => included(entry.name))
     .map((entry) => relative(root, join(entry.parentPath, entry.name)))
     .filter((path) => !excluded.test(path) && isFileOrLinkToOne(join(root, path)))
-    .toSorted();
+    .toSorted()
 }
 
 export function isLicenseFile(name: string): boolean {
-  return LICENSE_FILE.test(name);
+  return LICENSE_FILE.test(name)
 }
 
 /** License files under `root`, as sorted paths inside it. */
 export function licenseFilesUnder(root: string, excluded: RegExp): string[] {
-  return filesUnder(root, excluded, isLicenseFile);
+  return filesUnder(root, excluded, isLicenseFile)
 }
 
 /** Files under `root` whose comments can be read, as sorted paths inside it. */
 export function sourceFilesUnder(root: string, excluded: RegExp): string[] {
-  return filesUnder(root, excluded, (name) => COMMENT_SYNTAX.has(extname(name)));
+  return filesUnder(root, excluded, (name) => COMMENT_SYNTAX.has(extname(name)))
 }

@@ -1,8 +1,8 @@
-import { readdirSync } from "node:fs";
-import { dirname, join, relative } from "node:path";
-import { waffle } from "@waffle-os/runtime/vite";
-import { build } from "vite";
-import { FamilyBrowserRoute } from "./family-browser-routes.ts";
+import { readdirSync } from "node:fs"
+import { dirname, join, relative } from "node:path"
+import { waffle } from "@waffle-os/runtime/vite"
+import { build } from "vite"
+import { FamilyBrowserRoute } from "./family-browser-routes.ts"
 
 /**
  * Builds the page's script `entry` into `outDir` with the runtime's Vite plugin, as an app does. So the
@@ -29,9 +29,9 @@ export async function buildTestPage(
         output: { entryFileNames: FamilyBrowserRoute.APP.slice(1) },
       },
     },
-  });
+  })
   const files = readdirSync(outDir, { recursive: true, withFileTypes: true })
     .filter((file) => file.isFile())
-    .map((file) => join(file.parentPath, file.name));
-  return new Map(files.map((file) => [`/${relative(outDir, file)}`, file]));
+    .map((file) => join(file.parentPath, file.name))
+  return new Map(files.map((file) => [`/${relative(outDir, file)}`, file]))
 }

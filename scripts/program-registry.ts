@@ -5,7 +5,7 @@
  * a Cloudflare custom domain. This module is the single versioned source for the bucket,
  * hostname, object metadata, bucket CORS, and zone Cache / Response Header Transform rules.
  */
-import assert from "node:assert/strict";
+import assert from "node:assert/strict"
 import {
   CATALOG_MAX_BYTES,
   expectedMediaTypeForFilename,
@@ -13,7 +13,7 @@ import {
   REGISTRY_ORIGIN,
   type ProgramReleaseCatalog,
   type ReleaseMediaType,
-} from "../tools/release-schema.ts";
+} from "../tools/release-schema.ts"
 
 export const registry = {
   host: "packages.waffleos.dev",
@@ -23,54 +23,54 @@ export const registry = {
   /** Immutable, write-once program releases: `<releasePrefix><release-id>/<file>`. */
   releasePrefix: "/v1/program-releases/",
   minTls: "1.2",
-} as const;
+} as const
 
-export const registryOrigin = REGISTRY_ORIGIN;
-export const programReleaseOrigin = `${registryOrigin}${registry.releasePrefix.replace(/\/$/, "")}`;
+export const registryOrigin = REGISTRY_ORIGIN
+export const programReleaseOrigin = `${registryOrigin}${registry.releasePrefix.replace(/\/$/, "")}`
 
 /** Consumers read the catalog with this bound before parsing; publication refuses larger ones. */
-export const catalogByteLimit = CATALOG_MAX_BYTES;
+export const catalogByteLimit = CATALOG_MAX_BYTES
 
-export const immutableCacheControl = "public, max-age=31536000, immutable";
-export const errorCacheControl = "no-store";
+export const immutableCacheControl = "public, max-age=31536000, immutable"
+export const errorCacheControl = "no-store"
 
 /** Canonical media types by object role for `waffle-program-release/6`. */
-export const mediaType = MEDIA_TYPES;
+export const mediaType = MEDIA_TYPES
 
 export const releaseFiles = {
   manifest: "program-release.json",
   catalog: "catalog.json",
   sums: "SHA256SUMS",
   sourceSums: "SOURCE-SHA256SUMS",
-} as const;
+} as const
 
 export const precompressedMediaTypes: ReadonlySet<string> = new Set([
   mediaType.gzip,
   mediaType.brotli,
-]);
+])
 
 export function mediaTypeFor(filename: string): ReleaseMediaType {
-  const resolved = expectedMediaTypeForFilename(filename);
-  assert.ok(resolved, `No registry media type for ${filename}`);
-  return resolved;
+  const resolved = expectedMediaTypeForFilename(filename)
+  assert.ok(resolved, `No registry media type for ${filename}`)
+  return resolved
 }
 
 export function assertReleaseId(releaseId: string): void {
   if (!/^[A-Za-z0-9][\w.-]*$/.test(releaseId) || releaseId.includes("..")) {
-    throw new Error(`Not a registry release id: ${releaseId}`);
+    throw new Error(`Not a registry release id: ${releaseId}`)
   }
 }
 
 export function assertFilename(filename: string): void {
   if (!/^[A-Za-z0-9][\w.@+-]*$/.test(filename) || filename.includes("..")) {
-    throw new Error(`Not a registry object name: ${filename}`);
+    throw new Error(`Not a registry object name: ${filename}`)
   }
 }
 
 export function releaseKey(releaseId: string, filename: string): string {
-  assertReleaseId(releaseId);
-  assertFilename(filename);
-  return `${registry.releasePrefix.slice(1)}${releaseId}/${filename}`;
+  assertReleaseId(releaseId)
+  assertFilename(filename)
+  return `${registry.releasePrefix.slice(1)}${releaseId}/${filename}`
 }
 
 /**
@@ -79,29 +79,29 @@ export function releaseKey(releaseId: string, filename: string): string {
  * (all corresponding-source archives) for a `waffle-program-release/6` catalog.
  */
 export function computeReleaseSums(catalog: ProgramReleaseCatalog): {
-  readonly sums: string;
-  readonly sourceSums: string;
+  readonly sums: string
+  readonly sourceSums: string
 } {
-  const payloadRows: { readonly filename: string; readonly sha256: string }[] = [];
-  const sourceRows: { readonly filename: string; readonly sha256: string }[] = [];
+  const payloadRows: { readonly filename: string; readonly sha256: string }[] = []
+  const sourceRows: { readonly filename: string; readonly sha256: string }[] = []
   for (const family of catalog.families) {
     for (const artifact of family.artifacts) {
-      payloadRows.push({ filename: artifact.filename, sha256: artifact.sha256 });
+      payloadRows.push({ filename: artifact.filename, sha256: artifact.sha256 })
     }
     sourceRows.push({
       filename: family.correspondingSource.filename,
       sha256: family.correspondingSource.sha256,
-    });
+    })
   }
   const format = (rows: readonly { readonly filename: string; readonly sha256: string }[]) =>
     rows
       .toSorted((left, right) => left.filename.localeCompare(right.filename))
       .map((row) => `${row.sha256}  ${row.filename}\n`)
-      .join("");
+      .join("")
   return {
     sums: format(payloadRows),
     sourceSums: format(sourceRows),
-  };
+  }
 }
 
 /** Bucket CORS: anonymous public reads only. Response transforms still set the final headers. */
@@ -112,30 +112,30 @@ export const bucketCors = [
     exposeHeaders: ["ETag", "CF-Cache-Status", "Retry-After", "Content-Length"],
     maxAgeSeconds: 86_400,
   },
-] as const;
+] as const
 
 export const rulePhase = {
   cache: "http_request_cache_settings",
   responseHeaders: "http_response_headers_transform",
-} as const;
+} as const
 
-export type RulePhase = (typeof rulePhase)[keyof typeof rulePhase];
+export type RulePhase = (typeof rulePhase)[keyof typeof rulePhase]
 
 /** Rules this deployment owns carry this `ref` prefix; apply never touches any other rule. */
-export const ruleRefPrefix = "waffle_registry_";
+export const ruleRefPrefix = "waffle_registry_"
 
 export interface ZoneRule {
-  readonly ref: string;
-  readonly description: string;
-  readonly expression: string;
-  readonly action: string;
-  readonly action_parameters: Record<string, unknown>;
-  readonly enabled: true;
+  readonly ref: string
+  readonly description: string
+  readonly expression: string
+  readonly action: string
+  readonly action_parameters: Record<string, unknown>
+  readonly enabled: true
 }
 
-const onHost = `http.host eq "${registry.host}"`;
-const inPublic = `starts_with(http.request.uri.path, "${registry.publicPrefix}")`;
-const inReleases = `starts_with(http.request.uri.path, "${registry.releasePrefix}")`;
+const onHost = `http.host eq "${registry.host}"`
+const inPublic = `starts_with(http.request.uri.path, "${registry.publicPrefix}")`
+const inReleases = `starts_with(http.request.uri.path, "${registry.releasePrefix}")`
 
 export const zoneRules: Readonly<Record<RulePhase, readonly ZoneRule[]>> = {
   [rulePhase.cache]: [
@@ -188,4 +188,4 @@ export const zoneRules: Readonly<Record<RulePhase, readonly ZoneRule[]>> = {
       enabled: true,
     },
   ],
-};
+}

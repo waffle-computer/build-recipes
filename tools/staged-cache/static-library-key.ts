@@ -1,8 +1,8 @@
-import assert from "node:assert/strict";
-import { realpathSync } from "node:fs";
-import { dirname, resolve } from "node:path";
-import { runtimeBuildInputs, wasiBuildConfiguration } from "@waffle-os/runtime/tooling";
-import { readCommittedSdkLock } from "../runtime-bootstrap.ts";
+import assert from "node:assert/strict"
+import { realpathSync } from "node:fs"
+import { dirname, resolve } from "node:path"
+import { runtimeBuildInputs, wasiBuildConfiguration } from "@waffle-os/runtime/tooling"
+import { readCommittedSdkLock } from "../runtime-bootstrap.ts"
 import {
   fileSha256,
   fingerprintHostTool,
@@ -10,7 +10,7 @@ import {
   measureWasiSdk,
   resolveHostTool,
   sha256,
-} from "./primitives.ts";
+} from "./primitives.ts"
 import {
   NATIVE_TARGET,
   readStaticLibraryLock,
@@ -21,7 +21,7 @@ import {
   type StaticLibrary,
   type StaticLibraryLock,
   type StaticLibraryTarget,
-} from "../static-libraries.ts";
+} from "../static-libraries.ts"
 
 /** Host tools a static-library build runs, by the command name that selects them. */
 export const STATIC_LIBRARY_HOST_TOOL = {
@@ -29,42 +29,42 @@ export const STATIC_LIBRARY_HOST_TOOL = {
   NINJA: "ninja",
   CC: "cc",
   CXX: "c++",
-} as const;
+} as const
 type StaticLibraryHostTool =
-  (typeof STATIC_LIBRARY_HOST_TOOL)[keyof typeof STATIC_LIBRARY_HOST_TOOL];
-const VERSION_ARGS = ["--version"] as const;
+  (typeof STATIC_LIBRARY_HOST_TOOL)[keyof typeof STATIC_LIBRARY_HOST_TOOL]
+const VERSION_ARGS = ["--version"] as const
 
 /** Absolute paths of the resolved host tools; native builds also name their C and C++ compilers. */
 export type StaticLibraryHostTools = Readonly<Partial<Record<StaticLibraryHostTool, string>>> & {
-  readonly cmake: string;
-  readonly ninja: string;
-};
+  readonly cmake: string
+  readonly ninja: string
+}
 
 /**
  * Variables a static-library build inherits: scratch space the build maps away and the home
  * directory. Every tool is invoked by absolute path, so nothing else, MISE_* included, passes.
  */
-const INHERITED_BUILD_ENV = ["HOME", "TMPDIR"] as const;
+const INHERITED_BUILD_ENV = ["HOME", "TMPDIR"] as const
 /** Directories after the CMake and Ninja binaries on the build PATH, for upstream build scripts. */
-export const STATIC_LIBRARY_SYSTEM_PATH = ["/usr/local/bin", "/usr/bin", "/bin"] as const;
+export const STATIC_LIBRARY_SYSTEM_PATH = ["/usr/local/bin", "/usr/bin", "/bin"] as const
 /** Pinned for every build so compilers embed no host time, zone or locale. */
 export const STATIC_LIBRARY_FIXED_ENV = {
   SOURCE_DATE_EPOCH: "0",
   TZ: "UTC",
   LC_ALL: "C",
-} as const;
+} as const
 /** Inputs that would change what is built without being measured; set, they fail the build. */
-const REJECTED_BUILD_ENV = ["WAFFLE_DEV_SYSROOT"] as const;
+const REJECTED_BUILD_ENV = ["WAFFLE_DEV_SYSROOT"] as const
 
 /** How one target's static libraries are built on this host: the tools and their environment. */
 export interface StaticLibraryHost {
-  readonly tools: StaticLibraryHostTools;
+  readonly tools: StaticLibraryHostTools
   /**
    * The environment every configure, build, install and key measurement runs in. Compiler and
    * linker flags, CC/CXX, CMake, pkg-config and mise variables, include and library search paths
    * and everything else ambient are dropped, so the store key covers every input.
    */
-  readonly env: NodeJS.ProcessEnv;
+  readonly env: NodeJS.ProcessEnv
 }
 
 /**
@@ -77,41 +77,41 @@ export function staticLibraryHost(
   env: NodeJS.ProcessEnv,
 ): StaticLibraryHost {
   for (const name of REJECTED_BUILD_ENV) {
-    assert.ok(!env[name], `Unset ${name}: static libraries build only from the pinned sysroots`);
+    assert.ok(!env[name], `Unset ${name}: static libraries build only from the pinned sysroots`)
   }
-  const resolveTool = (tool: StaticLibraryHostTool) => resolveHostTool(tool, root, env);
-  const cmake = resolveTool(STATIC_LIBRARY_HOST_TOOL.CMAKE);
-  const ninja = resolveTool(STATIC_LIBRARY_HOST_TOOL.NINJA);
+  const resolveTool = (tool: StaticLibraryHostTool) => resolveHostTool(tool, root, env)
+  const cmake = resolveTool(STATIC_LIBRARY_HOST_TOOL.CMAKE)
+  const ninja = resolveTool(STATIC_LIBRARY_HOST_TOOL.NINJA)
   const inherited = Object.entries(env).filter(
     ([name, value]) =>
       value !== undefined && (INHERITED_BUILD_ENV as readonly string[]).includes(name),
-  );
+  )
   const path = Array.from(
     new Set([dirname(cmake), dirname(ninja)].concat(STATIC_LIBRARY_SYSTEM_PATH)),
-  ).join(":");
+  ).join(":")
   const buildEnv: NodeJS.ProcessEnv = Object.assign(
     Object.fromEntries(inherited),
     { PATH: path },
     STATIC_LIBRARY_FIXED_ENV,
-  );
+  )
   if (target === NATIVE_TARGET) {
     const tools = {
       cmake,
       ninja,
       cc: resolveTool(STATIC_LIBRARY_HOST_TOOL.CC),
       "c++": resolveTool(STATIC_LIBRARY_HOST_TOOL.CXX),
-    };
-    return { tools, env: buildEnv };
+    }
+    return { tools, env: buildEnv }
   }
-  const sdk = wasiBuildConfiguration({ root, waffle: runtimeBuildInputs().root, env, target }).sdk;
-  return { tools: { cmake, ninja }, env: Object.assign(buildEnv, { WASI_SDK_PATH: sdk }) };
+  const sdk = wasiBuildConfiguration({ root, waffle: runtimeBuildInputs().root, env, target }).sdk
+  return { tools: { cmake, ninja }, env: Object.assign(buildEnv, { WASI_SDK_PATH: sdk }) }
 }
 
 export interface StaticLibraryKeyOptions {
-  readonly root: string;
-  readonly storeRoot: string;
-  readonly env?: NodeJS.ProcessEnv;
-  readonly lock?: StaticLibraryLock;
+  readonly root: string
+  readonly storeRoot: string
+  readonly env?: NodeJS.ProcessEnv
+  readonly lock?: StaticLibraryLock
 }
 
 function staticLibraryToolchains(
@@ -124,9 +124,9 @@ function staticLibraryToolchains(
       tool,
       fingerprintHostTool(tool, path, VERSION_ARGS, root, host.env),
     ]),
-  );
-  if (target === NATIVE_TARGET) return fingerprints;
-  return Object.assign(fingerprints, { wasiSdk: measureWasiSdk(root, host.env, [target]) });
+  )
+  if (target === NATIVE_TARGET) return fingerprints
+  return Object.assign(fingerprints, { wasiSdk: measureWasiSdk(root, host.env, [target]) })
 }
 
 /**
@@ -140,10 +140,10 @@ export function staticLibraryCacheKeys(
   target: StaticLibraryTarget,
   options: StaticLibraryKeyOptions,
 ): ReadonlyMap<StaticLibrary, string> {
-  const root = realpathSync(resolve(options.root));
-  const host = staticLibraryHost(target, root, options.env ?? process.env);
-  const lock = options.lock ?? readStaticLibraryLock(root);
-  const sdkInputs = runtimeBuildInputs();
+  const root = realpathSync(resolve(options.root))
+  const host = staticLibraryHost(target, root, options.env ?? process.env)
+  const lock = options.lock ?? readStaticLibraryLock(root)
+  const sdkInputs = runtimeBuildInputs()
   const shared = sha256(
     JSON.stringify({
       schema: "waffle-static-library-key/v3",
@@ -158,11 +158,11 @@ export function staticLibraryCacheKeys(
       driverFiles: STATIC_LIBS_DRIVER_FILES.map((path) => fileSha256(resolve(root, path))),
       driverTrees: STATIC_LIBS_DRIVER_TREES.map((path) => hashDirectoryTree(resolve(root, path))),
     }),
-  );
-  const keys = new Map<StaticLibrary, string>();
+  )
+  const keys = new Map<StaticLibrary, string>()
   for (const library of staticLibraryClosure(lock, libraries)) {
-    const pin = lock[library];
-    assert.ok(pin.targets.includes(target), `${library} is not pinned for ${target}`);
+    const pin = lock[library]
+    assert.ok(pin.targets.includes(target), `${library} is not pinned for ${target}`)
     keys.set(
       library,
       sha256(
@@ -174,7 +174,7 @@ export function staticLibraryCacheKeys(
           dependencies: pin.dependencies.map((dependency) => keys.get(dependency)),
         }),
       ),
-    );
+    )
   }
-  return keys;
+  return keys
 }

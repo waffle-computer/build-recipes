@@ -1,13 +1,13 @@
-import { basename, dirname } from "node:path";
+import { basename, dirname } from "node:path"
 
-const BUILD_SCRIPT_EXECUTED = "build-script-executed";
+const BUILD_SCRIPT_EXECUTED = "build-script-executed"
 
 function outDirectory(line: string): string | undefined {
-  if (!line.startsWith("{")) return undefined;
-  const message: unknown = JSON.parse(line);
-  if (!message || typeof message !== "object") return undefined;
-  if (!("reason" in message) || message.reason !== BUILD_SCRIPT_EXECUTED) return undefined;
-  return "out_dir" in message && typeof message.out_dir === "string" ? message.out_dir : undefined;
+  if (!line.startsWith("{")) return undefined
+  const message: unknown = JSON.parse(line)
+  if (!message || typeof message !== "object") return undefined
+  if (!("reason" in message) || message.reason !== BUILD_SCRIPT_EXECUTED) return undefined
+  return "out_dir" in message && typeof message.out_dir === "string" ? message.out_dir : undefined
 }
 
 /**
@@ -21,7 +21,7 @@ export function uucoreOutDirectories(messages: string, buildDirectory: string): 
     .map(outDirectory)
     .filter((path) => path !== undefined)
     .filter((path) => {
-      const unit = dirname(path);
-      return dirname(unit) === buildDirectory && basename(unit).startsWith("uucore-");
-    });
+      const unit = dirname(path)
+      return dirname(unit) === buildDirectory && basename(unit).startsWith("uucore-")
+    })
 }

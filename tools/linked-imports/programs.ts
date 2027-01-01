@@ -1,4 +1,4 @@
-import { BLENDER_LINKED_IMPORTS } from "./blender.ts";
+import { BLENDER_LINKED_IMPORTS } from "./blender.ts"
 
 // Exact function imports of the final unoptimized family links. Entries with the same import set
 // share a row. Names within a namespace are sorted so import numbering can change under optimization.
@@ -438,19 +438,19 @@ const contracts: readonly [readonly string[], Readonly<Record<string, string>>][
         "args_get args_sizes_get clock_res_get clock_time_get environ_get environ_sizes_get fd_advise fd_close fd_datasync fd_fdstat_get fd_fdstat_set_flags fd_filestat_get fd_filestat_set_size fd_filestat_set_times fd_pread fd_prestat_get fd_pwrite fd_read fd_readdir fd_seek fd_sync fd_tell fd_write path_create_directory path_filestat_get path_filestat_set_times path_link path_open path_readlink path_remove_directory path_rename path_symlink path_unlink_file poll_oneoff proc_exit random_get sched_yield",
     },
   ],
-];
+]
 
-export const linkedImports = new Map<string, readonly string[]>();
+export const linkedImports = new Map<string, readonly string[]>()
 for (const [names, namespaces] of contracts) {
   const imports = Object.entries(namespaces).flatMap(([namespace, fields]) =>
     fields.split(" ").map((field) => `${namespace}.${field}`),
-  );
-  imports.sort();
+  )
+  imports.sort()
   for (const contractName of names) {
     if (linkedImports.has(contractName)) {
-      throw new Error(`Duplicate import contract for ${contractName}`);
+      throw new Error(`Duplicate import contract for ${contractName}`)
     }
-    linkedImports.set(contractName, imports);
+    linkedImports.set(contractName, imports)
   }
 }
 
@@ -462,4 +462,4 @@ export const PYTHON_REQUIRED_IMPORTS = [
   "runtime_fs.sysinfo",
   "runtime_net.socket",
   "runtime_net.sendto",
-] as const;
+] as const

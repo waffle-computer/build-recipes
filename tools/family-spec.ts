@@ -1,21 +1,21 @@
-import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
-import { join, resolve } from "node:path";
-import { blenderComponentDeclarations } from "./notices/blender.ts";
-import { BTOP_LICENSE_METADATA, btopUpstreams } from "./notices/btop.ts";
-import { compiledSourcesGate, isCompiledFamily } from "./notices/compiled-sources.ts";
-import { FixtureName } from "./threads/git-fixtures.ts";
+import assert from "node:assert/strict"
+import { readFileSync } from "node:fs"
+import { join, resolve } from "node:path"
+import { blenderComponentDeclarations } from "./notices/blender.ts"
+import { BTOP_LICENSE_METADATA, btopUpstreams } from "./notices/btop.ts"
+import { compiledSourcesGate, isCompiledFamily } from "./notices/compiled-sources.ts"
+import { FixtureName } from "./threads/git-fixtures.ts"
 import {
   pinnedWasiLibcVersion,
   type UpstreamLicenseDeclaration,
-} from "./program-license-closure.ts";
-import { FAMILY, type KnownFamily, type WasiTargetName } from "./release-schema.ts";
+} from "./program-license-closure.ts"
+import { FAMILY, type KnownFamily, type WasiTargetName } from "./release-schema.ts"
 import {
   FAMILY_STATIC_LIBRARIES,
   readStaticLibraryLock,
   staticLibraryPublicLicenseFilename,
   trackedLicensePath,
-} from "./static-libraries.ts";
+} from "./static-libraries.ts"
 
 export const ONBOARDED_FAMILIES_LIST = [
   FAMILY.AWK,
@@ -35,48 +35,48 @@ export const ONBOARDED_FAMILIES_LIST = [
   FAMILY.RIPGREP,
   FAMILY.SED,
   FAMILY.TAR,
-] as const;
+] as const
 
-export type OnboardedFamily = (typeof ONBOARDED_FAMILIES_LIST)[number];
+export type OnboardedFamily = (typeof ONBOARDED_FAMILIES_LIST)[number]
 
 export const FIRST_PARTY_FAMILIES: ReadonlySet<OnboardedFamily> = new Set([
   FAMILY.HOSTCTL,
   FAMILY.INIT,
-]);
+])
 
 export const QUALIFICATION_MODE = {
   FULL: "full",
   STAGED_CACHE_RESTORE: "staged-cache-restore",
   PARTIAL_SKIP_BUILD: "partial-skip-build",
-} as const;
+} as const
 
-export type QualificationMode = (typeof QUALIFICATION_MODE)[keyof typeof QUALIFICATION_MODE];
+export type QualificationMode = (typeof QUALIFICATION_MODE)[keyof typeof QUALIFICATION_MODE]
 
 export interface PackageInventoryProgram {
-  readonly id: string;
-  readonly target: WasiTargetName;
-  readonly path: string;
-  readonly aliases: readonly string[];
-  readonly symbols?: string;
+  readonly id: string
+  readonly target: WasiTargetName
+  readonly path: string
+  readonly aliases: readonly string[]
+  readonly symbols?: string
 }
 
 export interface PackageInventoryManifest {
-  readonly files: readonly string[];
-  readonly programs: readonly PackageInventoryProgram[];
+  readonly files: readonly string[]
+  readonly programs: readonly PackageInventoryProgram[]
 }
 
 export const LICENSE_SOURCE_ROOT = {
   PACKAGE: "package",
   REPOSITORY: "repository",
-} as const;
+} as const
 
-export type LicenseSourceRoot = (typeof LICENSE_SOURCE_ROOT)[keyof typeof LICENSE_SOURCE_ROOT];
+export type LicenseSourceRoot = (typeof LICENSE_SOURCE_ROOT)[keyof typeof LICENSE_SOURCE_ROOT]
 
 export interface LicenseFileCopy {
   /** Path under the family package, or under the repository for `sourceRoot: REPOSITORY`. */
-  readonly sourceRelative: string;
-  readonly publicFilename: string;
-  readonly sourceRoot?: LicenseSourceRoot;
+  readonly sourceRelative: string
+  readonly publicFilename: string
+  readonly sourceRoot?: LicenseSourceRoot
 }
 
 export function licenseFileSourcePath(
@@ -87,33 +87,33 @@ export function licenseFileSourcePath(
   const base =
     copy.sourceRoot === LICENSE_SOURCE_ROOT.REPOSITORY
       ? repoRoot
-      : join(repoRoot, "packages", family);
-  return resolve(base, copy.sourceRelative);
+      : join(repoRoot, "packages", family)
+  return resolve(base, copy.sourceRelative)
 }
 
-const SPEC_REPO_ROOT = resolve(import.meta.dirname, "..");
+const SPEC_REPO_ROOT = resolve(import.meta.dirname, "..")
 
 /** License texts of the packages/static-libs libraries a family links, from their tracked copies. */
 function staticLibraryLicenseCopies(family: OnboardedFamily): readonly LicenseFileCopy[] {
-  const libraries = FAMILY_STATIC_LIBRARIES[family] ?? [];
-  if (libraries.length === 0) return [];
-  const lock = readStaticLibraryLock(SPEC_REPO_ROOT);
+  const libraries = FAMILY_STATIC_LIBRARIES[family] ?? []
+  if (libraries.length === 0) return []
+  const lock = readStaticLibraryLock(SPEC_REPO_ROOT)
   return libraries.flatMap((library) =>
     lock[library].licenses.map((license) => ({
       sourceRelative: trackedLicensePath(library, license),
       publicFilename: staticLibraryPublicLicenseFilename(family, library, license),
       sourceRoot: LICENSE_SOURCE_ROOT.REPOSITORY,
     })),
-  );
+  )
 }
 
 function staticLibraryUpstreams(
   repoRoot: string,
   family: OnboardedFamily,
 ): readonly UpstreamLicenseDeclaration[] {
-  const libraries = FAMILY_STATIC_LIBRARIES[family] ?? [];
-  if (libraries.length === 0) return [];
-  const lock = readStaticLibraryLock(repoRoot);
+  const libraries = FAMILY_STATIC_LIBRARIES[family] ?? []
+  if (libraries.length === 0) return []
+  const lock = readStaticLibraryLock(repoRoot)
   return libraries.map((library) => ({
     name: lock[library].name,
     version: lock[library].version,
@@ -121,13 +121,13 @@ function staticLibraryUpstreams(
     licenseTextPaths: lock[library].licenses.map((license) =>
       staticLibraryPublicLicenseFilename(family, library, license),
     ),
-  }));
+  }))
 }
 
 export interface FamilyLicenseMetadata {
-  readonly declaredSpdx: string;
-  readonly packageLicenseFiles: readonly LicenseFileCopy[];
-  readonly extraLicenseFiles: readonly LicenseFileCopy[];
+  readonly declaredSpdx: string
+  readonly packageLicenseFiles: readonly LicenseFileCopy[]
+  readonly extraLicenseFiles: readonly LicenseFileCopy[]
 }
 
 export const BLENDER_LICENSE_METADATA: FamilyLicenseMetadata = {
@@ -142,7 +142,7 @@ export const BLENDER_LICENSE_METADATA: FamilyLicenseMetadata = {
       publicFilename: "blender-license-release-license-license.md.txt",
     },
   ],
-};
+}
 
 export const FAMILY_LICENSE_METADATA: Readonly<Record<KnownFamily, FamilyLicenseMetadata>> = {
   awk: {
@@ -339,7 +339,7 @@ export const FAMILY_LICENSE_METADATA: Readonly<Record<KnownFamily, FamilyLicense
       },
     ].concat(staticLibraryLicenseCopies(FAMILY.TAR)),
   },
-};
+}
 
 export const FAMILY_BUILD_GATES: Readonly<Record<KnownFamily, readonly string[]>> = {
   awk: ["awk:build", "awk:notices"],
@@ -374,7 +374,7 @@ export const FAMILY_BUILD_GATES: Readonly<Record<KnownFamily, readonly string[]>
   ],
   sed: ["sed:build", "sed:notices"],
   tar: ["tar:prepare", "tar:native", "tar:build", "tar:notices"],
-};
+}
 
 export const FAMILY_VERIFY_GATES: Readonly<Record<KnownFamily, readonly string[]>> = {
   awk: [
@@ -459,7 +459,7 @@ export const FAMILY_VERIFY_GATES: Readonly<Record<KnownFamily, readonly string[]
   ripgrep: ["ripgrep:test:source", "ripgrep:test:wasi", "ripgrep:typecheck"],
   sed: ["sed:test:source", "sed:test:wasi", "sed:typecheck"],
   tar: ["tar:test:native", "tar:test:source", "tar:typecheck", "tar:test:wasi"],
-};
+}
 
 export const FAMILY_RESTORE_GATES: Readonly<Record<OnboardedFamily, readonly string[]>> = {
   awk: ["awk:staged-cache:restore", "awk:notices"],
@@ -483,7 +483,7 @@ export const FAMILY_RESTORE_GATES: Readonly<Record<OnboardedFamily, readonly str
   ripgrep: ["ripgrep:staged-cache:restore", "ripgrep:prepare", "ripgrep:fetch", "ripgrep:notices"],
   sed: ["sed:staged-cache:restore", "sed:notices"],
   tar: ["tar:staged-cache:restore", "tar:prepare", "tar:notices"],
-};
+}
 
 export const FAMILY_EXTRA_EVIDENCE_FILES: Readonly<Record<KnownFamily, readonly string[]>> = {
   awk: ["dist/awk.sizes.json"],
@@ -504,17 +504,17 @@ export const FAMILY_EXTRA_EVIDENCE_FILES: Readonly<Record<KnownFamily, readonly 
   ripgrep: [],
   sed: [],
   tar: ["dist/tar.sizes.json", "dist/tar.source.json"],
-};
+}
 
 const GIT_BROWSER_HELPERS = [
   { id: FixtureName.CLEAN, path: "/usr/bin/clean-fixture", aliases: ["/usr/bin/smudge-fixture"] },
   { id: FixtureName.MASK, path: "/usr/bin/mask-fixture", aliases: [] },
   { id: FixtureName.SHELL, path: "/bin/sh", aliases: [] },
   { id: FixtureName.HOOK, path: "/hooks/pre-commit", aliases: [] },
-].map((helper) => ({ ...helper, evidence: `evidence/${helper.id}.wasm` }));
+].map((helper) => ({ ...helper, evidence: `evidence/${helper.id}.wasm` }))
 
 export function browserHelpers(family: KnownFamily) {
-  return family === FAMILY.GIT_WASI ? GIT_BROWSER_HELPERS : [];
+  return family === FAMILY.GIT_WASI ? GIT_BROWSER_HELPERS : []
 }
 
 export function assertBrowserHelperFetches(
@@ -525,7 +525,7 @@ export function assertBrowserHelperFetches(
     assert.ok(
       Array.isArray(fetches) && fetches.includes(`/${evidence}`),
       `Missing browser fetch for ${evidence}`,
-    );
+    )
   }
 }
 
@@ -543,93 +543,91 @@ export const FAMILY_PAIR_EVIDENCE_FILES: Readonly<
     "evidence/pair-evidence/xargs.wasm.locales.json",
     "evidence/pair-evidence/receipt.json",
   ],
-};
+}
 
 export function requiredColdEvidencePathsForFamily(family: KnownFamily): readonly string[] {
   const extra = FAMILY_EXTRA_EVIDENCE_FILES[family].map(
     (rel) => `evidence/${rel.split("/").pop()!}`,
-  );
-  const pair = isOnboardedFamily(family) ? (FAMILY_PAIR_EVIDENCE_FILES[family] ?? []) : [];
-  const paths = ["evidence/source-receipt.json", "evidence/spdx.json"].concat(extra, pair);
-  paths.sort();
-  return paths;
+  )
+  const pair = isOnboardedFamily(family) ? (FAMILY_PAIR_EVIDENCE_FILES[family] ?? []) : []
+  const paths = ["evidence/source-receipt.json", "evidence/spdx.json"].concat(extra, pair)
+  paths.sort()
+  return paths
 }
 
 export function admittedLicenseFilenamesForFamily(family: KnownFamily): ReadonlySet<string> {
-  const meta = FAMILY_LICENSE_METADATA[family];
+  const meta = FAMILY_LICENSE_METADATA[family]
   const names = meta.packageLicenseFiles
     .concat(meta.extraLicenseFiles)
     .map((entry) => entry.publicFilename)
-    .concat([`${family}-NOTICES.txt`]);
-  return new Set(names);
+    .concat([`${family}-NOTICES.txt`])
+  return new Set(names)
 }
 
 export function isOnboardedFamily(family: KnownFamily): family is OnboardedFamily {
-  return (ONBOARDED_FAMILIES_LIST as readonly string[]).includes(family);
+  return (ONBOARDED_FAMILIES_LIST as readonly string[]).includes(family)
 }
 
 export function requiredGatesForFamily(
   family: KnownFamily,
   mode: QualificationMode = QUALIFICATION_MODE.FULL,
 ): readonly string[] {
-  let build: readonly string[] = [];
+  let build: readonly string[] = []
   if (mode === QUALIFICATION_MODE.FULL) {
     build = FAMILY_BUILD_GATES[family].concat(
       isCompiledFamily(family) ? [compiledSourcesGate(family)] : [],
-    );
+    )
   } else if (mode === QUALIFICATION_MODE.STAGED_CACHE_RESTORE) {
     assert.ok(
       isOnboardedFamily(family),
       `Family ${family} does not support ${QUALIFICATION_MODE.STAGED_CACHE_RESTORE}`,
-    );
-    build = FAMILY_RESTORE_GATES[family];
+    )
+    build = FAMILY_RESTORE_GATES[family]
   }
   const offlineProof =
-    mode === QUALIFICATION_MODE.PARTIAL_SKIP_BUILD ? [] : [`${family}:offline-source-and-parity`];
+    mode === QUALIFICATION_MODE.PARTIAL_SKIP_BUILD ? [] : [`${family}:offline-source-and-parity`]
   return ["sdk-lock-and-cli"].concat(
     build,
     FAMILY_VERIFY_GATES[family],
     [`${family}:linked-imports`, `${family}:admission`, `${family}:spdx-closure`],
     offlineProof,
-  );
+  )
 }
 
 export function readFamilyInventory(
   repoRoot: string,
   family: KnownFamily,
 ): PackageInventoryManifest {
-  const inventoryPath = join(repoRoot, "packages", family, "package-artifacts.json");
-  return JSON.parse(readFileSync(inventoryPath, "utf8")) as PackageInventoryManifest;
+  const inventoryPath = join(repoRoot, "packages", family, "package-artifacts.json")
+  return JSON.parse(readFileSync(inventoryPath, "utf8")) as PackageInventoryManifest
 }
 
 interface SingleUpstreamLock {
   readonly upstream: {
-    readonly name: string;
-    readonly version: string;
-    readonly license: string;
+    readonly name: string
+    readonly version: string
+    readonly license: string
     readonly bundled?: Readonly<
       Record<
         string,
         {
-          readonly name: string;
-          readonly version: string;
-          readonly license: string;
+          readonly name: string
+          readonly version: string
+          readonly license: string
         }
       >
-    >;
-  };
+    >
+  }
 }
 
 /** grep links fts from the pinned wasi-libc, so its lock names no version for it. */
 interface GrepUpstreamLock {
   readonly upstream: {
-    readonly name: string;
-    readonly version: string;
-    readonly license: string;
-    readonly bundled?: Readonly<
-      Record<string, { readonly name: string; readonly license: string }>
-    >;
-  };
+    readonly name: string
+    readonly version: string
+    readonly license: string
+    readonly bundled?: Readonly<Record<string, { readonly name: string; readonly license: string }>>
+  }
 }
 
 interface MultiUpstreamLock {
@@ -637,37 +635,37 @@ interface MultiUpstreamLock {
     Record<
       string,
       {
-        readonly name: string;
-        readonly version: string;
-        readonly spdx: string;
+        readonly name: string
+        readonly version: string
+        readonly spdx: string
       }
     >
-  >;
+  >
 }
 
 interface RustRecipeLock {
-  readonly upstream: string;
-  readonly revision: string;
+  readonly upstream: string
+  readonly revision: string
 }
 
 interface CoreutilsFileOpsLock {
-  readonly repository: string;
-  readonly revision: string;
+  readonly repository: string
+  readonly revision: string
 }
 
 interface CoreutilsClearLock {
-  readonly upstream: { readonly name: string; readonly version: string };
-  readonly license: { readonly spdx: string };
+  readonly upstream: { readonly name: string; readonly version: string }
+  readonly license: { readonly spdx: string }
 }
 
 interface PythonProvenanceLock {
-  readonly tag: string;
-  readonly peeled_commit: string;
-  readonly release: string;
+  readonly tag: string
+  readonly peeled_commit: string
+  readonly release: string
 }
 
 function readPackageJsonFile(repoRoot: string, family: KnownFamily, relPath: string): unknown {
-  return JSON.parse(readFileSync(join(repoRoot, "packages", family, relPath), "utf8"));
+  return JSON.parse(readFileSync(join(repoRoot, "packages", family, relPath), "utf8"))
 }
 
 function deriveRustRecipeUpstreams(
@@ -679,12 +677,12 @@ function deriveRustRecipeUpstreams(
       repoRoot,
       FAMILY.COREUTILS,
       "provenance/file-operations.source.json",
-    ) as CoreutilsFileOpsLock;
+    ) as CoreutilsFileOpsLock
     const ncurses = readPackageJsonFile(
       repoRoot,
       FAMILY.COREUTILS,
       "provenance/clear.source.json",
-    ) as CoreutilsClearLock;
+    ) as CoreutilsClearLock
     return [
       {
         name: "uutils/coreutils",
@@ -698,9 +696,9 @@ function deriveRustRecipeUpstreams(
         declaredSpdx: ncurses.license.spdx,
         licenseTextPaths: ["coreutils-license-LICENSE.ncurses.txt"],
       },
-    ];
+    ]
   }
-  const recipe = readPackageJsonFile(repoRoot, family, "build-recipe.json") as RustRecipeLock;
+  const recipe = readPackageJsonFile(repoRoot, family, "build-recipe.json") as RustRecipeLock
   if (family === FAMILY.FINDUTILS) {
     return [
       {
@@ -709,7 +707,7 @@ function deriveRustRecipeUpstreams(
         declaredSpdx: "MIT",
         licenseTextPaths: ["findutils-license-uutils-find-LICENSE.txt"],
       },
-    ];
+    ]
   }
   if (family === FAMILY.RIPGREP) {
     return [
@@ -719,7 +717,7 @@ function deriveRustRecipeUpstreams(
         declaredSpdx: "MIT OR Unlicense",
         licenseTextPaths: ["ripgrep-NOTICES.txt"],
       },
-    ];
+    ]
   }
   return [
     {
@@ -728,7 +726,7 @@ function deriveRustRecipeUpstreams(
       declaredSpdx: "MIT",
       licenseTextPaths: ["sed-license-uutils-sed-LICENSE.txt"],
     },
-  ];
+  ]
 }
 
 /** Upstreams a family ships: its own source lock plus the static libraries it links. */
@@ -736,8 +734,8 @@ export function deriveUpstreamsFromSourceLock(
   repoRoot: string,
   family: KnownFamily,
 ): readonly UpstreamLicenseDeclaration[] {
-  if (family === FAMILY.BLENDER) return deriveBlenderUpstreams(repoRoot);
-  return familyOwnUpstreams(repoRoot, family).concat(staticLibraryUpstreams(repoRoot, family));
+  if (family === FAMILY.BLENDER) return deriveBlenderUpstreams(repoRoot)
+  return familyOwnUpstreams(repoRoot, family).concat(staticLibraryUpstreams(repoRoot, family))
 }
 
 function deriveBlenderUpstreams(repoRoot: string): readonly UpstreamLicenseDeclaration[] {
@@ -748,27 +746,27 @@ function deriveBlenderUpstreams(repoRoot: string): readonly UpstreamLicenseDecla
       version: component.version,
       declaredSpdx: component.spdx,
       licenseTextPaths: component.licenseTextPaths,
-    }));
+    }))
 }
 
 function familyOwnUpstreams(
   repoRoot: string,
   family: OnboardedFamily,
 ): readonly UpstreamLicenseDeclaration[] {
-  if (FIRST_PARTY_FAMILIES.has(family)) return [];
+  if (FIRST_PARTY_FAMILIES.has(family)) return []
   if (family === FAMILY.PYTHON) {
     const provenance = readPackageJsonFile(
       repoRoot,
       FAMILY.PYTHON,
       "third-party/cpython/provenance.json",
-    ) as PythonProvenanceLock;
+    ) as PythonProvenanceLock
     assert.ok(
       typeof provenance.tag === "string" &&
         provenance.tag.length > 0 &&
         typeof provenance.peeled_commit === "string" &&
         provenance.peeled_commit.length >= 12,
       "Invalid packages/python/third-party/cpython/provenance.json",
-    );
+    )
     return [
       {
         name: "cpython",
@@ -776,7 +774,7 @@ function familyOwnUpstreams(
         declaredSpdx: "PSF-2.0",
         licenseTextPaths: ["python-license-cpython-LICENSE.txt", "python-NOTICES.txt"],
       },
-    ];
+    ]
   }
   if (
     family === FAMILY.COREUTILS ||
@@ -784,13 +782,13 @@ function familyOwnUpstreams(
     family === FAMILY.RIPGREP ||
     family === FAMILY.SED
   ) {
-    return deriveRustRecipeUpstreams(repoRoot, family);
+    return deriveRustRecipeUpstreams(repoRoot, family)
   }
-  const raw = readPackageJsonFile(repoRoot, family, "sources.lock.json");
-  if (family === FAMILY.BTOP) return btopUpstreams(raw);
+  const raw = readPackageJsonFile(repoRoot, family, "sources.lock.json")
+  if (family === FAMILY.BTOP) return btopUpstreams(raw)
   if (family === FAMILY.FASTFETCH) {
-    const { upstream } = raw as typeof import("../packages/fastfetch/sources.lock.json");
-    const { yyjson } = upstream.bundled;
+    const { upstream } = raw as typeof import("../packages/fastfetch/sources.lock.json")
+    const { yyjson } = upstream.bundled
     return [
       {
         name: upstream.name,
@@ -806,12 +804,12 @@ function familyOwnUpstreams(
         source: upstream.archive.url,
         licenseTextPaths: ["fastfetch-license-yyjson.txt"],
       },
-    ];
+    ]
   }
   if (family === "awk") {
-    const lock = raw as SingleUpstreamLock;
-    const rune = lock.upstream.bundled?.["plan9port-rune"];
-    assert.ok(rune, "awk sources.lock.json must declare bundled plan9port-rune");
+    const lock = raw as SingleUpstreamLock
+    const rune = lock.upstream.bundled?.["plan9port-rune"]
+    assert.ok(rune, "awk sources.lock.json must declare bundled plan9port-rune")
     return [
       {
         name: lock.upstream.name,
@@ -825,12 +823,12 @@ function familyOwnUpstreams(
         declaredSpdx: rune.license,
         licenseTextPaths: ["awk-license-plan9port-rune-LICENSE.txt"],
       },
-    ];
+    ]
   }
   if (family === FAMILY.BASH) {
-    const lock = raw as MultiUpstreamLock;
-    const bash = lock.upstream.bash;
-    assert.ok(bash, "bash sources.lock.json must declare bash upstream");
+    const lock = raw as MultiUpstreamLock
+    const bash = lock.upstream.bash
+    assert.ok(bash, "bash sources.lock.json must declare bash upstream")
     return [
       {
         name: bash.name,
@@ -843,12 +841,12 @@ function familyOwnUpstreams(
           "bash-NOTICES.txt",
         ],
       },
-    ];
+    ]
   }
   if (family === FAMILY.DASH) {
-    const lock = raw as MultiUpstreamLock;
-    const dash = lock.upstream.dash;
-    assert.ok(dash, "dash sources.lock.json must declare dash upstream");
+    const lock = raw as MultiUpstreamLock
+    const dash = lock.upstream.dash
+    assert.ok(dash, "dash sources.lock.json must declare dash upstream")
     return [
       {
         name: dash.name,
@@ -860,10 +858,10 @@ function familyOwnUpstreams(
           "dash-NOTICES.txt",
         ],
       },
-    ];
+    ]
   }
   if (family === "diffutils") {
-    const lock = raw as SingleUpstreamLock;
+    const lock = raw as SingleUpstreamLock
     return [
       {
         name: lock.upstream.name,
@@ -876,12 +874,12 @@ function familyOwnUpstreams(
           "diffutils-license-LICENSE.LGPL-3.0.txt",
         ],
       },
-    ];
+    ]
   }
   if (family === "git-wasi") {
-    const lock = raw as MultiUpstreamLock;
-    const git = lock.upstream.git;
-    assert.ok(git, "git-wasi sources.lock.json must declare the git upstream");
+    const lock = raw as MultiUpstreamLock
+    const git = lock.upstream.git
+    assert.ok(git, "git-wasi sources.lock.json must declare the git upstream")
     return [
       {
         name: git.name,
@@ -889,12 +887,12 @@ function familyOwnUpstreams(
         declaredSpdx: git.spdx,
         licenseTextPaths: ["git-wasi-license-LICENSE.git.txt"],
       },
-    ];
+    ]
   }
   if (family === "grep") {
-    const lock = raw as GrepUpstreamLock;
-    const fts = lock.upstream.bundled?.["wasi-libc-fts"];
-    assert.ok(fts, "grep sources.lock.json must declare bundled wasi-libc-fts");
+    const lock = raw as GrepUpstreamLock
+    const fts = lock.upstream.bundled?.["wasi-libc-fts"]
+    assert.ok(fts, "grep sources.lock.json must declare bundled wasi-libc-fts")
     return [
       {
         name: lock.upstream.name,
@@ -908,12 +906,12 @@ function familyOwnUpstreams(
         declaredSpdx: fts.license,
         licenseTextPaths: ["grep-license-wasi-libc-fts-musl-fts-COPYING.txt"],
       },
-    ];
+    ]
   }
   if (family === "jq") {
-    const lock = raw as SingleUpstreamLock;
-    const onig = lock.upstream.bundled?.oniguruma;
-    assert.ok(onig, "jq sources.lock.json must declare bundled oniguruma");
+    const lock = raw as SingleUpstreamLock
+    const onig = lock.upstream.bundled?.oniguruma
+    assert.ok(onig, "jq sources.lock.json must declare bundled oniguruma")
     return [
       {
         name: lock.upstream.name,
@@ -927,11 +925,11 @@ function familyOwnUpstreams(
         declaredSpdx: onig.license,
         licenseTextPaths: ["jq-license-oniguruma-COPYING.txt"],
       },
-    ];
+    ]
   }
-  const lock = raw as MultiUpstreamLock;
-  const libarchive = lock.upstream.libarchive;
-  assert.ok(libarchive, "tar sources.lock.json must declare the libarchive upstream");
+  const lock = raw as MultiUpstreamLock
+  const libarchive = lock.upstream.libarchive
+  assert.ok(libarchive, "tar sources.lock.json must declare the libarchive upstream")
   return [
     {
       name: libarchive.name,
@@ -939,5 +937,5 @@ function familyOwnUpstreams(
       declaredSpdx: libarchive.spdx,
       licenseTextPaths: ["tar-license-LICENSE.libarchive.txt"],
     },
-  ];
+  ]
 }

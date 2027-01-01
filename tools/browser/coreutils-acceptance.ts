@@ -3,13 +3,13 @@ import {
   expectExecution,
   type FamilyAcceptanceCase,
   type FamilyAcceptanceSession,
-} from "../acceptance/session.ts";
-import { FAMILY } from "../release-schema.ts";
+} from "../acceptance/session.ts"
+import { FAMILY } from "../release-schema.ts"
 
-const FOLDER = "/accept-everyday";
+const FOLDER = "/accept-everyday"
 
 /** A script for bash and what it prints. Every one starts in the same folder. */
-type ScriptCase = readonly [script: string, stdout: string];
+type ScriptCase = readonly [script: string, stdout: string]
 
 /** Linux prints the same. */
 export const everydayScripts: readonly ScriptCase[] = [
@@ -58,23 +58,23 @@ export const everydayScripts: readonly ScriptCase[] = [
   ["dirname $'a/\\xff/' $'\\xff/'; dirname --help $'a\\xff/f' >/dev/null; echo $?", "a\n.\n0\n"],
   ["dirname $'a\\xff/f' --version >/dev/null; echo $?", "0\n"],
   ["printf 'one\\n' >one; truncate -s 2 one; base64 one; echo b24= | base64 -d", "b24=\non"],
-];
+]
 
 /** Linux prints the folder. Here `dirname` refuses a name that isn't UTF-8 (docs/unmodified.md). */
 const refusedFolder: ScriptCase = [
   "dirname $'a\\xff/f' 2>&1; echo $?",
   `dirname: "a\\xFF/f": folder names that aren't UTF-8 are not supported\n1\n`,
-];
+]
 
 async function runScripts(session: FamilyAcceptanceSession): Promise<void> {
-  await session.filesystem.mkdirp(FOLDER);
+  await session.filesystem.mkdirp(FOLDER)
   for (const [script, stdout] of everydayScripts.concat([refusedFolder])) {
-    const request = commandRequest(["bash", "-c", script], FOLDER, { LC_ALL: "C" });
-    const result = await session.exec(request);
+    const request = commandRequest(["bash", "-c", script], FOLDER, { LC_ALL: "C" })
+    const result = await session.exec(request)
     try {
-      expectExecution(result, 0, stdout);
+      expectExecution(result, 0, stdout)
     } catch (cause) {
-      throw new Error(script, { cause });
+      throw new Error(script, { cause })
     }
   }
 }
@@ -86,4 +86,4 @@ export const coreutilsAcceptanceCases: readonly FamilyAcceptanceCase[] = [
     needs: [FAMILY.BASH],
     run: runScripts,
   },
-];
+]

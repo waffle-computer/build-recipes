@@ -1,49 +1,49 @@
-import assert from "node:assert/strict";
-import { join, resolve } from "node:path";
-import { WASI_THREADS_TARGET, wasiTarget, type WasiTarget } from "@waffle-os/runtime/tooling";
-import type { OfflineRawRebuildCallback } from "../tools/offline/family-offline-proof.ts";
-import type { OnboardedFamily } from "../tools/family-spec.ts";
-import { findLinkedRoute, LINKED_ARTIFACTS } from "../tools/linked-artifacts.ts";
-import { BLENDER_LINKED_ROUTE_ID, FAMILY, type KnownFamily } from "../tools/release-schema.ts";
+import assert from "node:assert/strict"
+import { join, resolve } from "node:path"
+import { WASI_THREADS_TARGET, wasiTarget, type WasiTarget } from "@waffle-os/runtime/tooling"
+import type { OfflineRawRebuildCallback } from "../tools/offline/family-offline-proof.ts"
+import type { OnboardedFamily } from "../tools/family-spec.ts"
+import { findLinkedRoute, LINKED_ARTIFACTS } from "../tools/linked-artifacts.ts"
+import { BLENDER_LINKED_ROUTE_ID, FAMILY, type KnownFamily } from "../tools/release-schema.ts"
 
-export const REPO_ROOT = resolve(import.meta.dirname, "..");
+export const REPO_ROOT = resolve(import.meta.dirname, "..")
 export interface GateCommand {
-  readonly name: string;
-  readonly command: string;
-  readonly args: readonly string[];
-  readonly cwd: string;
+  readonly name: string
+  readonly command: string
+  readonly args: readonly string[]
+  readonly cwd: string
   /** An undefined value takes a variable of the build away from the command. */
-  readonly env?: Readonly<NodeJS.ProcessEnv>;
+  readonly env?: Readonly<NodeJS.ProcessEnv>
   /**
    * Kill the command when it runs longer. A test's own timeout needs its event loop, which a hung
    * runtime can block.
    */
-  readonly hangCapMs?: number;
+  readonly hangCapMs?: number
 }
 
 export interface RawRouteCheck {
-  readonly routeId: string;
-  readonly wasmPath: string;
+  readonly routeId: string
+  readonly wasmPath: string
 }
 
 export interface FamilyProducerSpec<TFamily extends KnownFamily = KnownFamily> {
-  readonly family: TFamily;
-  readonly prepareSteps: readonly GateCommand[];
-  readonly buildSteps: readonly GateCommand[];
-  readonly postRestoreBuildSteps?: readonly GateCommand[];
-  readonly verifySteps: readonly GateCommand[];
-  readonly rawRoutes: readonly RawRouteCheck[];
-  readonly rebuildRaw?: OfflineRawRebuildCallback;
+  readonly family: TFamily
+  readonly prepareSteps: readonly GateCommand[]
+  readonly buildSteps: readonly GateCommand[]
+  readonly postRestoreBuildSteps?: readonly GateCommand[]
+  readonly verifySteps: readonly GateCommand[]
+  readonly rawRoutes: readonly RawRouteCheck[]
+  readonly rebuildRaw?: OfflineRawRebuildCallback
 }
 
 export function pkgDir(family: KnownFamily): string {
-  return resolve(REPO_ROOT, "packages", family);
+  return resolve(REPO_ROOT, "packages", family)
 }
 
 function coreutilsRawRoutes(): RawRouteCheck[] {
-  const routes: RawRouteCheck[] = [];
+  const routes: RawRouteCheck[] = []
   for (const route of LINKED_ARTIFACTS) {
-    if (route.packageName !== FAMILY.COREUTILS) continue;
+    if (route.packageName !== FAMILY.COREUTILS) continue
     for (const command of route.commands) {
       routes.push({
         routeId: route.id,
@@ -54,10 +54,10 @@ function coreutilsRawRoutes(): RawRouteCheck[] {
           "release",
           `${command}.wasm`,
         ),
-      });
+      })
     }
   }
-  return routes;
+  return routes
 }
 
 function offlineRawRebuild(
@@ -66,9 +66,9 @@ function offlineRawRebuild(
   target: WasiTarget = wasiTarget,
 ): OfflineRawRebuildCallback {
   return (context) => {
-    const sysroot = context.sysroots.get(target);
-    assert.ok(sysroot, `Offline raw rebuild for ${family} missing hydrated ${target} sysroot`);
-    const outPath = join(context.outputDir, `${family}.wasm`);
+    const sysroot = context.sysroots.get(target)
+    assert.ok(sysroot, `Offline raw rebuild for ${family} missing hydrated ${target} sysroot`)
+    const outPath = join(context.outputDir, `${family}.wasm`)
     context.runOfflineCommand(
       "node",
       [
@@ -80,27 +80,27 @@ function offlineRawRebuild(
         sysroot,
       ],
       { cwd: context.hydratedRoot, stdio: "inherit" },
-    );
-    return [{ routeId, wasmPath: outPath }];
-  };
+    )
+    return [{ routeId, wasmPath: outPath }]
+  }
 }
 
 function singleProgramSpec(
   family: typeof FAMILY.BTOP | typeof FAMILY.FASTFETCH,
   target: WasiTarget,
 ): FamilyProducerSpec {
-  const cwd = pkgDir(family);
-  const route = findLinkedRoute(family, family, target);
-  assert(route, `No ${target} route for ${family}`);
-  const routeId = route.id;
+  const cwd = pkgDir(family)
+  const route = findLinkedRoute(family, family, target)
+  assert(route, `No ${target} route for ${family}`)
+  const routeId = route.id
   const gate = (script: string, name = script): GateCommand => ({
     name: `${family}:${name}`,
     command: "bun",
     args: ["run", script],
     cwd,
-  });
-  const prepare = gate("prepare:source", "prepare");
-  const notices = gate("notices");
+  })
+  const prepare = gate("prepare:source", "prepare")
+  const notices = gate("notices")
   return {
     family,
     prepareSteps: [prepare],
@@ -109,7 +109,7 @@ function singleProgramSpec(
     verifySteps: [gate("test:source"), gate("test:wasi"), gate("typecheck")],
     rawRoutes: [{ routeId, wasmPath: resolve(cwd, `.build/${family}.wasm`) }],
     rebuildRaw: offlineRawRebuild(family, routeId, target),
-  };
+  }
 }
 
 export function buildFamilySpecs(): Readonly<Record<OnboardedFamily, FamilyProducerSpec>> {
@@ -1242,28 +1242,28 @@ export function buildFamilySpecs(): Readonly<Record<OnboardedFamily, FamilyProdu
         },
       ],
     },
-  };
+  }
 }
 
 export function blenderProducerSpec(): FamilyProducerSpec<typeof FAMILY.BLENDER> {
-  const family = FAMILY.BLENDER;
-  const cwd = pkgDir(family);
+  const family = FAMILY.BLENDER
+  const cwd = pkgDir(family)
   const gate = (script: string, name = script): GateCommand => ({
     name: `${family}:${name}`,
     command: "bun",
     args: ["run", script],
     cwd,
-  });
+  })
   const cli = (subcommand: string): GateCommand => ({
     name: `${family}:${subcommand}`,
     command: "bun",
     args: ["scripts/cli.ts", subcommand],
     cwd,
-  });
-  const testData = cli("test-data");
-  const configure = cli("configure");
-  const install = cli("install");
-  const stage = cli("stage");
+  })
+  const testData = cli("test-data")
+  const configure = cli("configure")
+  const install = cli("install")
+  const stage = cli("stage")
   return {
     family,
     prepareSteps: [testData, configure],
@@ -1281,14 +1281,14 @@ export function blenderProducerSpec(): FamilyProducerSpec<typeof FAMILY.BLENDER>
         wasmPath: resolve(cwd, ".build/install/usr/bin/blender.wasm"),
       },
     ],
-  };
+  }
 }
 
 export function producerSpecForFamily(family: KnownFamily): FamilyProducerSpec<KnownFamily> {
-  if (family === FAMILY.BLENDER) return blenderProducerSpec();
-  return buildFamilySpecs()[family];
+  if (family === FAMILY.BLENDER) return blenderProducerSpec()
+  return buildFamilySpecs()[family]
 }
 
 export function rawRoutesForFamily(family: KnownFamily): readonly RawRouteCheck[] {
-  return producerSpecForFamily(family).rawRoutes;
+  return producerSpecForFamily(family).rawRoutes
 }

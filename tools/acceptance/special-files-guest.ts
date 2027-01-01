@@ -1,63 +1,63 @@
-import type { ProgramPackage } from "@waffle-os/runtime/programs";
+import type { ProgramPackage } from "@waffle-os/runtime/programs"
 
 // A minimal pure-TypeScript Wasm binary guest that creates a FIFO, a symlink to it,
 // and a bound Unix stream socket in the target directory without needing wabt or host syscalls.
 
-export const SPECIAL_FILES_PROGRAM = "/usr/bin/make-special-files";
-export const SpecialFile = { FIFO: "fifo", SOCKET: "sock", LINK: "link" } as const;
+export const SPECIAL_FILES_PROGRAM = "/usr/bin/make-special-files"
+export const SpecialFile = { FIFO: "fifo", SOCKET: "sock", LINK: "link" } as const
 
-const ROOT_FD = 3;
-const FIFO_MODE = 0o644;
-const UNIX_DOMAIN = 3;
-const STREAM = 1;
-const MEMORY = { socketFd: 16, fifo: 64, link: 128, linkTarget: 192, address: 256 } as const;
-const WASM_HEADER = [0x00, 0x61, 0x73, 0x6d, 0x01, 0x00, 0x00, 0x00] as const;
-const VALTYPE_I32 = 0x7f;
-const encoder = new TextEncoder();
+const ROOT_FD = 3
+const FIFO_MODE = 0o644
+const UNIX_DOMAIN = 3
+const STREAM = 1
+const MEMORY = { socketFd: 16, fifo: 64, link: 128, linkTarget: 192, address: 256 } as const
+const WASM_HEADER = [0x00, 0x61, 0x73, 0x6d, 0x01, 0x00, 0x00, 0x00] as const
+const VALTYPE_I32 = 0x7f
+const encoder = new TextEncoder()
 
 function encodeU32(value: number): number[] {
-  const out: number[] = [];
-  let rest = value >>> 0;
+  const out: number[] = []
+  let rest = value >>> 0
   do {
-    let byte = rest & 0x7f;
-    rest >>>= 7;
-    if (rest !== 0) byte |= 0x80;
-    out.push(byte);
-  } while (rest !== 0);
-  return out;
+    let byte = rest & 0x7f
+    rest >>>= 7
+    if (rest !== 0) byte |= 0x80
+    out.push(byte)
+  } while (rest !== 0)
+  return out
 }
 
 function encodeS32(value: number): number[] {
-  const out: number[] = [];
-  let current = value | 0;
+  const out: number[] = []
+  let current = value | 0
   for (;;) {
-    const byte = current & 0x7f;
-    current >>= 7;
-    const done = (current === 0 && (byte & 0x40) === 0) || (current === -1 && (byte & 0x40) !== 0);
-    out.push(done ? byte : byte | 0x80);
-    if (done) return out;
+    const byte = current & 0x7f
+    current >>= 7
+    const done = (current === 0 && (byte & 0x40) === 0) || (current === -1 && (byte & 0x40) !== 0)
+    out.push(done ? byte : byte | 0x80)
+    if (done) return out
   }
 }
 
 function encodeName(text: string): number[] {
-  const bytes = Array.from(encoder.encode(text));
-  return encodeU32(bytes.length).concat(bytes);
+  const bytes = Array.from(encoder.encode(text))
+  return encodeU32(bytes.length).concat(bytes)
 }
 
 function encodeVector(items: readonly number[][]): number[] {
-  return encodeU32(items.length).concat(items.flat());
+  return encodeU32(items.length).concat(items.flat())
 }
 
 function encodeSection(id: number, payload: readonly number[]): number[] {
-  return [id].concat(encodeU32(payload.length), payload);
+  return [id].concat(encodeU32(payload.length), payload)
 }
 
 function i32Const(value: number): number[] {
-  return [0x41].concat(encodeS32(value));
+  return [0x41].concat(encodeS32(value))
 }
 
 function dataSegment(offset: number, bytes: Uint8Array): number[] {
-  return [0x00].concat(i32Const(offset), [0x0b], encodeU32(bytes.byteLength), Array.from(bytes));
+  return [0x00].concat(i32Const(offset), [0x0b], encodeU32(bytes.byteLength), Array.from(bytes))
 }
 
 function exitOnNonZero(base: number): number[] {
@@ -73,18 +73,18 @@ function exitOnNonZero(base: number): number[] {
     0x10,
     0x00, // call 0 ($proc_exit)
     0x0b, // end if
-  ];
+  ]
 }
 
 function buildSpecialFilesGuest(directory: string): Uint8Array {
-  const relative = directory.slice(1);
-  const fifoBytes = encoder.encode(`${relative}/${SpecialFile.FIFO}`);
-  const linkBytes = encoder.encode(`${relative}/${SpecialFile.LINK}`);
-  const targetBytes = encoder.encode(SpecialFile.FIFO);
-  const socketPathBytes = encoder.encode(`${directory}/${SpecialFile.SOCKET}`);
-  const addressBytes = new Uint8Array(1 + socketPathBytes.byteLength);
-  addressBytes[0] = UNIX_DOMAIN;
-  addressBytes.set(socketPathBytes, 1);
+  const relative = directory.slice(1)
+  const fifoBytes = encoder.encode(`${relative}/${SpecialFile.FIFO}`)
+  const linkBytes = encoder.encode(`${relative}/${SpecialFile.LINK}`)
+  const targetBytes = encoder.encode(SpecialFile.FIFO)
+  const socketPathBytes = encoder.encode(`${directory}/${SpecialFile.SOCKET}`)
+  const addressBytes = new Uint8Array(1 + socketPathBytes.byteLength)
+  addressBytes[0] = UNIX_DOMAIN
+  addressBytes.set(socketPathBytes, 1)
 
   const types = encodeVector([
     [0x60, 0x01, VALTYPE_I32, 0x00], // 0: (i32) -> ()
@@ -102,7 +102,7 @@ function buildSpecialFilesGuest(directory: string): Uint8Array {
     [0x60, 0x04, VALTYPE_I32, VALTYPE_I32, VALTYPE_I32, VALTYPE_I32, 0x01, VALTYPE_I32], // 2: mkfifo / socket
     [0x60, 0x03, VALTYPE_I32, VALTYPE_I32, VALTYPE_I32, 0x01, VALTYPE_I32], // 3: bind
     [0x60, 0x00, 0x00], // 4: () -> ()
-  ]);
+  ])
 
   const imports = encodeVector([
     encodeName("wasi_snapshot_preview1").concat(encodeName("proc_exit"), [0x00, 0x00]), // func 0
@@ -110,7 +110,7 @@ function buildSpecialFilesGuest(directory: string): Uint8Array {
     encodeName("runtime_fs").concat(encodeName("path_mkfifo"), [0x00, 0x02]), // func 2
     encodeName("runtime_net").concat(encodeName("socket"), [0x00, 0x02]), // func 3
     encodeName("runtime_net").concat(encodeName("bind"), [0x00, 0x03]), // func 4
-  ]);
+  ])
 
   const codeInstructions = [
     // local.set 0 (call $mkfifo ROOT_FD MEMORY.fifo fifo.len FIFO_MODE)
@@ -157,18 +157,18 @@ function buildSpecialFilesGuest(directory: string): Uint8Array {
     0x00,
     ...exitOnNonZero(300),
     0x0b, // end func
-  ];
+  ]
 
-  const funcBody = [0x01, 0x01, VALTYPE_I32].concat(codeInstructions);
-  const codeSection = encodeVector([encodeU32(funcBody.length).concat(funcBody)]);
+  const funcBody = [0x01, 0x01, VALTYPE_I32].concat(codeInstructions)
+  const codeSection = encodeVector([encodeU32(funcBody.length).concat(funcBody)])
   const dataSection = encodeVector([
     dataSegment(MEMORY.fifo, fifoBytes),
     dataSegment(MEMORY.link, linkBytes),
     dataSegment(MEMORY.linkTarget, targetBytes),
     dataSegment(MEMORY.address, addressBytes),
-  ]);
+  ])
 
-  const header: number[] = Array.from(WASM_HEADER);
+  const header: number[] = Array.from(WASM_HEADER)
   return new Uint8Array(
     header.concat(
       encodeSection(1, types),
@@ -185,13 +185,13 @@ function buildSpecialFilesGuest(directory: string): Uint8Array {
       encodeSection(10, codeSection),
       encodeSection(11, dataSection),
     ),
-  );
+  )
 }
 
 export async function specialFilesPackage(directory: string): Promise<ProgramPackage> {
-  const bytes = buildSpecialFilesGuest(directory);
+  const bytes = buildSpecialFilesGuest(directory)
   return {
     name: "special-files",
     programs: [{ path: SPECIAL_FILES_PROGRAM, source: async () => bytes }],
-  };
+  }
 }

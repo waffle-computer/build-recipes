@@ -1,20 +1,20 @@
-import assert from "node:assert/strict";
-import { test } from "bun:test";
+import assert from "node:assert/strict"
+import { test } from "bun:test"
 import {
   BROWSER_ENGINES,
   FAMILY,
   FAMILY_PAYLOAD_REQUIRES,
   FAMILY_PAYLOADS,
   PYTHON_STDLIB_PAYLOAD,
-} from "../tools/release-schema.ts";
+} from "../tools/release-schema.ts"
 import {
   expectedConsumerPayloadFilenames,
   requiredConsumerProbes,
   verifyConsumerQualificationEntries,
   type ConsumerPayloadExpectations,
   type QualificationPolicyTable,
-} from "./browser-qualification-receipt.ts";
-import { assertCommandOutcome } from "./program-registry-consumer.ts";
+} from "./browser-qualification-receipt.ts"
+import { assertCommandOutcome } from "./program-registry-consumer.ts"
 import {
   BLENDER_BACKGROUND_PROBE,
   BLENDER_GL_FLOOR_MARKER,
@@ -26,12 +26,12 @@ import {
   REFUSAL_REASON,
   refuseExpectation,
   RUN_EXPECTATION,
-} from "./qualification-policy.ts";
+} from "./qualification-policy.ts"
 
 test("every hosted engine requires btop smoke evidence and rejects a stale version", () => {
-  const families = [FAMILY.BTOP];
-  const [smoke] = requiredConsumerProbes(families);
-  assert.ok(smoke);
+  const families = [FAMILY.BTOP]
+  const [smoke] = requiredConsumerProbes(families)
+  assert.ok(smoke)
   const command = {
     exitKind: ORDINARY_EXIT_KIND,
     status: 0,
@@ -39,23 +39,23 @@ test("every hosted engine requires btop smoke evidence and rejects a stale versi
     stderr: "",
     stopRequested: null,
     startFailure: "",
-  };
-  const stale = { ...command, stdout: command.stdout.replace("1.4.5", "1.4.4") };
+  }
+  const stale = { ...command, stdout: command.stdout.replace("1.4.5", "1.4.4") }
   for (const engine of BROWSER_ENGINES) {
     assert.throws(
       () => verifyConsumerQualificationEntries([], engine, families),
       /missing required probes: btop\/smoke/,
-    );
-    const expectation = smoke.probe.expect[engine];
-    assertCommandOutcome(command, smoke.probe, expectation);
-    assert.throws(() => assertCommandOutcome(stale, smoke.probe, expectation));
+    )
+    const expectation = smoke.probe.expect[engine]
+    assertCommandOutcome(command, smoke.probe, expectation)
+    assert.throws(() => assertCommandOutcome(stale, smoke.probe, expectation))
   }
-});
+})
 
 test("verifies multi-probe run+refuse receipts with own non-root payloads and cross-family requires", () => {
-  const glFloor = refuseExpectation(REFUSAL_REASON.GL_FLOOR, 1, "GL 4.3 required");
-  const memRefuse = refuseExpectation(REFUSAL_REASON.MEMORY_ADMISSION, 2, "memory admission");
-  const awkBase = QUALIFICATION_POLICY_BY_FAMILY[FAMILY.AWK].probes[0]!;
+  const glFloor = refuseExpectation(REFUSAL_REASON.GL_FLOOR, 1, "GL 4.3 required")
+  const memRefuse = refuseExpectation(REFUSAL_REASON.MEMORY_ADMISSION, 2, "memory admission")
+  const awkBase = QUALIFICATION_POLICY_BY_FAMILY[FAMILY.AWK].probes[0]!
   const policy: QualificationPolicyTable = {
     ...QUALIFICATION_POLICY_BY_FAMILY,
     [FAMILY.AWK]: {
@@ -73,7 +73,7 @@ test("verifies multi-probe run+refuse receipts with own non-root payloads and cr
       ],
       hardware: NO_HARDWARE_REQUIREMENT,
     },
-  };
+  }
   const payloadExpectations: ConsumerPayloadExpectations = {
     payloadsByFamily: {
       ...FAMILY_PAYLOADS,
@@ -83,11 +83,11 @@ test("verifies multi-probe run+refuse receipts with own non-root payloads and cr
       ...FAMILY_PAYLOAD_REQUIRES,
       [FAMILY.AWK]: [{ family: FAMILY.PYTHON, payload: PYTHON_STDLIB_PAYLOAD }],
     },
-  };
+  }
   assert.deepEqual(expectedConsumerPayloadFilenames(FAMILY.AWK, payloadExpectations), [
     "awk-resources.tgz",
     "python-stdlib.tgz",
-  ]);
+  ])
 
   const transport = (
     kind: "raw" | "gzip",
@@ -105,12 +105,12 @@ test("verifies multi-probe run+refuse receipts with own non-root payloads and cr
     httpErrorRejectedAsIntegrity: false,
     httpErrorMessage: "HTTP_ERROR: Payload fetch failed: HTTP 404",
     disposed: true,
-  });
+  })
   const fullUrls = (programFile: string) => [
     `http://127.0.0.1/assets/${programFile}`,
     "http://127.0.0.1/assets/awk-resources.tgz",
     "http://127.0.0.1/assets/python-stdlib.tgz",
-  ];
+  ]
   const validEntries = [
     {
       family: FAMILY.AWK,
@@ -126,7 +126,7 @@ test("verifies multi-probe run+refuse receipts with own non-root payloads and cr
       raw: transport("raw", glFloor, 1, fullUrls("awk.wasm")),
       gzip: transport("gzip", glFloor, 1, fullUrls("awk.wasm.gz")),
     },
-  ];
+  ]
 
   const verified = verifyConsumerQualificationEntries(
     validEntries,
@@ -134,8 +134,8 @@ test("verifies multi-probe run+refuse receipts with own non-root payloads and cr
     [FAMILY.AWK],
     policy,
     payloadExpectations,
-  );
-  assert.equal(verified.length, 2);
+  )
+  assert.equal(verified.length, 2)
 
   // Omitting either own non-root payload or cross-family required payload fails closed.
   const missingCrossFamily = [
@@ -147,7 +147,7 @@ test("verifies multi-probe run+refuse receipts with own non-root payloads and cr
       ]),
     },
     validEntries[1]!,
-  ];
+  ]
   assert.throws(
     () =>
       verifyConsumerQualificationEntries(
@@ -158,7 +158,7 @@ test("verifies multi-probe run+refuse receipts with own non-root payloads and cr
         payloadExpectations,
       ),
     /missing expected artifacts: python-stdlib\.tgz/,
-  );
+  )
 
   const extraUnexpected = [
     {
@@ -171,7 +171,7 @@ test("verifies multi-probe run+refuse receipts with own non-root payloads and cr
       ),
     },
     validEntries[1]!,
-  ];
+  ]
   assert.throws(
     () =>
       verifyConsumerQualificationEntries(
@@ -182,31 +182,31 @@ test("verifies multi-probe run+refuse receipts with own non-root payloads and cr
         payloadExpectations,
       ),
     /does not match expected artifact "awk\.wasm"/,
-  );
-});
+  )
+})
 
 test("blender qualification policy requires blender-resources.tgz, python-stdlib.tgz, and hardware profiles", () => {
   assert.deepEqual(expectedConsumerPayloadFilenames(FAMILY.BLENDER), [
     "blender-resources.tgz",
     "python-stdlib.tgz",
-  ]);
-  const probes = requiredConsumerProbes([FAMILY.BLENDER, FAMILY.PYTHON]);
+  ])
+  const probes = requiredConsumerProbes([FAMILY.BLENDER, FAMILY.PYTHON])
   assert.deepEqual(
     probes.map(({ family, probe }) => `${family}/${probe.name}`),
     [`blender/${BLENDER_BACKGROUND_PROBE}`, `blender/${BLENDER_GUI_PROBE}`, "python/smoke"],
-  );
-  const policy = QUALIFICATION_POLICY_BY_FAMILY[FAMILY.BLENDER];
-  assert.deepEqual(policy.hardware.profiles, ["pc-nvidia-vulkan", "m1-metal"]);
-  assert.equal(policy.hardware.glChecks.length, 4);
-  assert.equal(policy.hardware.suites.length, 3);
-  const guiProbe = policy.probes.find((probe) => probe.name === BLENDER_GUI_PROBE);
-  assert.equal(guiProbe?.graphicsDisplay, true);
-});
+  )
+  const policy = QUALIFICATION_POLICY_BY_FAMILY[FAMILY.BLENDER]
+  assert.deepEqual(policy.hardware.profiles, ["pc-nvidia-vulkan", "m1-metal"])
+  assert.equal(policy.hardware.glChecks.length, 4)
+  assert.equal(policy.hardware.suites.length, 3)
+  const guiProbe = policy.probes.find((probe) => probe.name === BLENDER_GUI_PROBE)
+  assert.equal(guiProbe?.graphicsDisplay, true)
+})
 
 test("blender GUI refusal rejects missing Wayland display (XDG_RUNTIME_DIR) on every engine", () => {
   const guiProbe = QUALIFICATION_POLICY_BY_FAMILY[FAMILY.BLENDER].probes.find(
     (probe) => probe.name === BLENDER_GUI_PROBE,
-  )!;
+  )!
   const missingDisplay = {
     exitKind: ORDINARY_EXIT_KIND,
     status: 1,
@@ -214,12 +214,12 @@ test("blender GUI refusal rejects missing Wayland display (XDG_RUNTIME_DIR) on e
     stderr: "GHOST/Wayland: error: XDG_RUNTIME_DIR is invalid or not set in the environment.\n",
     stopRequested: null,
     startFailure: "",
-  };
+  }
   for (const engine of BROWSER_ENGINES) {
     assert.throws(
       () => assertCommandOutcome(missingDisplay, guiProbe, guiProbe.expect[engine]),
       /Refusal .* did not report/,
-    );
+    )
   }
 
   const swiftShaderGlFloor = {
@@ -229,12 +229,12 @@ test("blender GUI refusal rejects missing Wayland display (XDG_RUNTIME_DIR) on e
     stderr: `${BLENDER_GL_FLOOR_MARKER} 3.2 (maxComputeInvocationsPerWorkgroup is 256, OpenGL 4.3 needs 1024).\nGHOST_ContextWink: no OpenGL: requested version unavailable\n`,
     stopRequested: null,
     startFailure: "",
-  };
-  assertCommandOutcome(swiftShaderGlFloor, guiProbe, guiProbe.expect.chromium);
+  }
+  assertCommandOutcome(swiftShaderGlFloor, guiProbe, guiProbe.expect.chromium)
   assert.throws(
     () => assertCommandOutcome(swiftShaderGlFloor, guiProbe, guiProbe.expect.firefox),
     /Refusal \(webgpu-unavailable\) did not report/,
-  );
+  )
 
   const webgpuUnavailable = {
     exitKind: ORDINARY_EXIT_KIND,
@@ -243,13 +243,13 @@ test("blender GUI refusal rejects missing Wayland display (XDG_RUNTIME_DIR) on e
     stderr: `wink: adapter request failed: GPU connection closed\n${BLENDER_WEBGPU_UNAVAILABLE_MARKER}\n`,
     stopRequested: null,
     startFailure: "",
-  };
-  assertCommandOutcome(webgpuUnavailable, guiProbe, guiProbe.expect.firefox);
-  assertCommandOutcome(webgpuUnavailable, guiProbe, guiProbe.expect.webkit);
+  }
+  assertCommandOutcome(webgpuUnavailable, guiProbe, guiProbe.expect.firefox)
+  assertCommandOutcome(webgpuUnavailable, guiProbe, guiProbe.expect.webkit)
   assert.throws(
     () => assertCommandOutcome(webgpuUnavailable, guiProbe, guiProbe.expect.chromium),
     /Refusal \(gl-floor\) did not report/,
-  );
+  )
 
   const combinedContradictory = {
     exitKind: ORDINARY_EXIT_KIND,
@@ -258,21 +258,21 @@ test("blender GUI refusal rejects missing Wayland display (XDG_RUNTIME_DIR) on e
     stderr: `${swiftShaderGlFloor.stderr}${webgpuUnavailable.stderr}`,
     stopRequested: null,
     startFailure: "",
-  };
+  }
   for (const engine of BROWSER_ENGINES) {
     assert.throws(
       () => assertCommandOutcome(combinedContradictory, guiProbe, guiProbe.expect[engine]),
       /matched contradictory refusal reasons \[gl-floor, webgpu-unavailable\]/,
-    );
+    )
   }
-});
+})
 
 test("blender background probe allows only documented excluded-feature stderr and rejects unexpected tracebacks", () => {
   const bgProbe = QUALIFICATION_POLICY_BY_FAMILY[FAMILY.BLENDER].probes.find(
     (probe) => probe.name === BLENDER_BACKGROUND_PROBE,
-  )!;
+  )!
   const okStdout =
-    "consumer-ok 5.2.6 LTS /usr/share/blender/5.2 /usr/local/lib/python3.15/os.py /usr/share/blender/5.2/site-packages/requests/__init__.py True\nBlender quit\n";
+    "consumer-ok 5.2.6 LTS /usr/share/blender/5.2 /usr/local/lib/python3.15/os.py /usr/share/blender/5.2/site-packages/requests/__init__.py True\nBlender quit\n"
   const documentedStderr = [
     "Unable to find the Python binary, the multiprocessing module may not be functional!",
     "Traceback (most recent call last):",
@@ -286,7 +286,7 @@ test("blender background probe allows only documented excluded-feature stderr an
     "    import _multiprocessing",
     "ModuleNotFoundError: Unsupported platform for standard library module '_multiprocessing'",
     "",
-  ].join("\n");
+  ].join("\n")
 
   assertCommandOutcome(
     {
@@ -299,7 +299,7 @@ test("blender background probe allows only documented excluded-feature stderr an
     },
     bgProbe,
     RUN_EXPECTATION,
-  );
+  )
   assertCommandOutcome(
     {
       exitKind: ORDINARY_EXIT_KIND,
@@ -311,7 +311,7 @@ test("blender background probe allows only documented excluded-feature stderr an
     },
     bgProbe,
     RUN_EXPECTATION,
-  );
+  )
 
   const unexpectedTraceback = [
     documentedStderr,
@@ -319,7 +319,7 @@ test("blender background probe allows only documented excluded-feature stderr an
     '  File "<string>", line 1, in <module>',
     "RuntimeError: unexpected failure",
     "",
-  ].join("\n");
+  ].join("\n")
   assert.throws(
     () =>
       assertCommandOutcome(
@@ -335,9 +335,9 @@ test("blender background probe allows only documented excluded-feature stderr an
         RUN_EXPECTATION,
       ),
     /Unexpected stderr diagnostics/,
-  );
+  )
 
-  const badAddonTraceback = documentedStderr.replace("bl_pkg", "io_mesh_stl");
+  const badAddonTraceback = documentedStderr.replace("bl_pkg", "io_mesh_stl")
   assert.throws(
     () =>
       assertCommandOutcome(
@@ -353,5 +353,5 @@ test("blender background probe allows only documented excluded-feature stderr an
         RUN_EXPECTATION,
       ),
     /Unexpected stderr diagnostics/,
-  );
-});
+  )
+})

@@ -10,7 +10,7 @@ import {
   verifyPayloadArchiveBytes,
   type MountedPayloadFiles,
   type PayloadMountFilesystem,
-} from "../tools/payloads/browser-payload.ts";
+} from "../tools/payloads/browser-payload.ts"
 import {
   CATALOG_MAX_BYTES,
   MEDIA_TYPES,
@@ -18,7 +18,7 @@ import {
   type ProgramReleaseCatalog,
   type ReleaseArtifact,
   type ReleasePayload,
-} from "../tools/release-schema.ts";
+} from "../tools/release-schema.ts"
 
 export {
   ENCODED_SHA256_MISMATCH_PREFIX,
@@ -29,22 +29,22 @@ export {
   readResponseBytesBounded,
   sha256HexWeb,
   verifyPayloadArchiveBytes,
-};
+}
 
 export const CONSUMER_TRANSPORT = {
   RAW: "raw",
   GZIP: "gzip",
-} as const;
+} as const
 
-export type ConsumerTransport = (typeof CONSUMER_TRANSPORT)[keyof typeof CONSUMER_TRANSPORT];
+export type ConsumerTransport = (typeof CONSUMER_TRANSPORT)[keyof typeof CONSUMER_TRANSPORT]
 
-const EXIT_KIND_START_FAILED = "start-failed";
-const HTTP_OK = 200;
-const textDecoder = new TextDecoder();
+const EXIT_KIND_START_FAILED = "start-failed"
+const HTTP_OK = 200
+const textDecoder = new TextDecoder()
 
 export interface CorruptProbeVerdict {
-  readonly rejected: boolean;
-  readonly message: string;
+  readonly rejected: boolean
+  readonly message: string
 }
 
 export interface ProbeRuntimeLike {
@@ -52,13 +52,13 @@ export interface ProbeRuntimeLike {
     path: string,
     argv: readonly string[],
     options: { readonly deadlineMs: number },
-  ) => Promise<{ readonly exit?: { readonly kind?: string } }>;
+  ) => Promise<{ readonly exit?: { readonly kind?: string } }>
 }
 
 export interface ResolvedCatalogPayload {
-  readonly ownerFamily: string;
-  readonly payload: ReleasePayload;
-  readonly artifact: Pick<ReleaseArtifact, "filename" | "bytes" | "sha256" | "mediaType">;
+  readonly ownerFamily: string
+  readonly payload: ReleasePayload
+  readonly artifact: Pick<ReleaseArtifact, "filename" | "bytes" | "sha256" | "mediaType">
 }
 
 /**
@@ -72,19 +72,19 @@ export async function verifyAndParseCatalogBytes(
   if (rawBytes.byteLength <= 0 || rawBytes.byteLength > CATALOG_MAX_BYTES) {
     throw new Error(
       `${INTEGRITY_ERROR_PREFIX} Catalog byte length ${rawBytes.byteLength} outside (0, ${CATALOG_MAX_BYTES}]`,
-    );
+    )
   }
-  const actualSha = await sha256HexWeb(rawBytes);
+  const actualSha = await sha256HexWeb(rawBytes)
   if (actualSha !== expectedSha256) {
     throw new Error(
       `${INTEGRITY_ERROR_PREFIX} Catalog SHA-256 mismatch before parse: ${actualSha} !== ${expectedSha256}`,
-    );
+    )
   }
-  const parsed = JSON.parse(textDecoder.decode(rawBytes)) as ProgramReleaseCatalog;
+  const parsed = JSON.parse(textDecoder.decode(rawBytes)) as ProgramReleaseCatalog
   if (parsed.schema !== RELEASE_SCHEMA_VERSION) {
-    throw new Error(`Unexpected catalog schema: ${String(parsed.schema)}`);
+    throw new Error(`Unexpected catalog schema: ${String(parsed.schema)}`)
   }
-  return parsed;
+  return parsed
 }
 
 /**
@@ -98,33 +98,33 @@ export async function verifyProgramPayloadBytes(
   gzipArtifact: Pick<ReleaseArtifact, "bytes" | "sha256"> | undefined,
   transport: ConsumerTransport,
 ): Promise<Uint8Array> {
-  const targetArtifact = transport === CONSUMER_TRANSPORT.GZIP ? gzipArtifact : rawArtifact;
+  const targetArtifact = transport === CONSUMER_TRANSPORT.GZIP ? gzipArtifact : rawArtifact
   if (!targetArtifact) {
-    throw new Error("Missing catalog artifact record for selected transport");
+    throw new Error("Missing catalog artifact record for selected transport")
   }
   if (fetchedBytes.byteLength !== targetArtifact.bytes) {
     throw new Error(
       `${INTEGRITY_ERROR_PREFIX} Encoded byte length mismatch: ${fetchedBytes.byteLength} !== ${targetArtifact.bytes}`,
-    );
+    )
   }
-  const fetchedSha = await sha256HexWeb(fetchedBytes);
+  const fetchedSha = await sha256HexWeb(fetchedBytes)
   if (fetchedSha !== targetArtifact.sha256) {
-    throw new Error(`${ENCODED_SHA256_MISMATCH_PREFIX} ${fetchedSha} !== ${targetArtifact.sha256}`);
+    throw new Error(`${ENCODED_SHA256_MISMATCH_PREFIX} ${fetchedSha} !== ${targetArtifact.sha256}`)
   }
-  if (transport === CONSUMER_TRANSPORT.RAW) return fetchedBytes;
-  const decoded = await gunzipBounded(fetchedBytes, rawArtifact.bytes, "wasm");
+  if (transport === CONSUMER_TRANSPORT.RAW) return fetchedBytes
+  const decoded = await gunzipBounded(fetchedBytes, rawArtifact.bytes, "wasm")
   if (decoded.byteLength !== rawArtifact.bytes) {
     throw new Error(
       `${INTEGRITY_ERROR_PREFIX} Decoded byte length mismatch: ${decoded.byteLength} !== ${rawArtifact.bytes}`,
-    );
+    )
   }
-  const decodedSha = await sha256HexWeb(decoded);
+  const decodedSha = await sha256HexWeb(decoded)
   if (decodedSha !== rawArtifact.sha256) {
     throw new Error(
       `${INTEGRITY_ERROR_PREFIX} Decoded SHA-256 mismatch: ${decodedSha} !== ${rawArtifact.sha256}`,
-    );
+    )
   }
-  return decoded;
+  return decoded
 }
 
 /**
@@ -139,22 +139,22 @@ export async function fetchVerifiedProgramBytes(
   fetchedUrls: string[],
   urlOverride?: string,
 ): Promise<Uint8Array> {
-  const targetArtifact = transport === CONSUMER_TRANSPORT.GZIP ? gzipArtifact : rawArtifact;
+  const targetArtifact = transport === CONSUMER_TRANSPORT.GZIP ? gzipArtifact : rawArtifact
   if (!targetArtifact) {
-    throw new Error("Missing catalog artifact record for selected transport");
+    throw new Error("Missing catalog artifact record for selected transport")
   }
-  const url = urlOverride ?? new URL(targetArtifact.filename, assetBase).href;
-  if (!urlOverride) fetchedUrls.push(url);
-  const response = await fetch(url, { mode: "cors", credentials: "omit" });
+  const url = urlOverride ?? new URL(targetArtifact.filename, assetBase).href
+  if (!urlOverride) fetchedUrls.push(url)
+  const response = await fetch(url, { mode: "cors", credentials: "omit" })
   if (response.status !== HTTP_OK) {
-    throw new Error(`${HTTP_ERROR_PREFIX} Payload fetch failed: HTTP ${response.status}`);
+    throw new Error(`${HTTP_ERROR_PREFIX} Payload fetch failed: HTTP ${response.status}`)
   }
   const fetched = await readResponseBytesBounded(
     response,
     targetArtifact.bytes,
     targetArtifact.filename,
-  );
-  return verifyProgramPayloadBytes(fetched, rawArtifact, gzipArtifact, transport);
+  )
+  return verifyProgramPayloadBytes(fetched, rawArtifact, gzipArtifact, transport)
 }
 
 function resolvePayloadArtifact(
@@ -162,16 +162,16 @@ function resolvePayloadArtifact(
   payload: ReleasePayload,
   artifacts: readonly Pick<ReleaseArtifact, "filename" | "bytes" | "sha256" | "mediaType">[],
 ): ResolvedCatalogPayload {
-  const artifact = artifacts.find((entry) => entry.filename === payload.filename);
+  const artifact = artifacts.find((entry) => entry.filename === payload.filename)
   if (!artifact) {
     throw new Error(
       `${INTEGRITY_ERROR_PREFIX} Family "${ownerFamily}" payload "${payload.name}" references missing artifact "${payload.filename}"`,
-    );
+    )
   }
   if (artifact.mediaType !== MEDIA_TYPES.gzip) {
     throw new Error(
       `${INTEGRITY_ERROR_PREFIX} Payload artifact "${payload.filename}" must have mediaType "${MEDIA_TYPES.gzip}", got "${artifact.mediaType}"`,
-    );
+    )
   }
   if (
     artifact.bytes !== payload.descriptor.compressedBytes ||
@@ -179,9 +179,9 @@ function resolvePayloadArtifact(
   ) {
     throw new Error(
       `${INTEGRITY_ERROR_PREFIX} Payload "${ownerFamily}/${payload.name}" descriptor disagrees with artifact "${payload.filename}"`,
-    );
+    )
   }
-  return { ownerFamily, payload, artifact };
+  return { ownerFamily, payload, artifact }
 }
 
 /**
@@ -192,42 +192,42 @@ export function resolveCatalogPayloads(
   catalog: Pick<ProgramReleaseCatalog, "families">,
   familyName: string,
 ): readonly ResolvedCatalogPayload[] {
-  const byName = new Map(catalog.families.map((entry) => [entry.name as string, entry]));
-  const family = byName.get(familyName);
+  const byName = new Map(catalog.families.map((entry) => [entry.name as string, entry]))
+  const family = byName.get(familyName)
   if (!family) {
-    throw new Error(`Selected family missing from catalog: ${familyName}`);
+    throw new Error(`Selected family missing from catalog: ${familyName}`)
   }
-  const resolved: ResolvedCatalogPayload[] = [];
-  const seen = new Set<string>();
+  const resolved: ResolvedCatalogPayload[] = []
+  const seen = new Set<string>()
   const addPayload = (ownerName: string, payload: ReleasePayload) => {
-    const key = `${ownerName}/${payload.name}`;
-    if (seen.has(key)) return;
-    seen.add(key);
-    const owner = byName.get(ownerName);
+    const key = `${ownerName}/${payload.name}`
+    if (seen.has(key)) return
+    seen.add(key)
+    const owner = byName.get(ownerName)
     if (!owner) {
-      throw new Error(`Required payload owner family missing from catalog: ${ownerName}`);
+      throw new Error(`Required payload owner family missing from catalog: ${ownerName}`)
     }
-    resolved.push(resolvePayloadArtifact(ownerName, payload, owner.artifacts));
-  };
+    resolved.push(resolvePayloadArtifact(ownerName, payload, owner.artifacts))
+  }
   for (const payload of family.payloads ?? []) {
-    addPayload(family.name, payload);
+    addPayload(family.name, payload)
   }
   for (const req of family.requires ?? []) {
-    const owner = byName.get(req.family);
+    const owner = byName.get(req.family)
     if (!owner) {
       throw new Error(
         `Family "${familyName}" requires payload "${req.family}/${req.payload}", but family "${req.family}" is missing from catalog`,
-      );
+      )
     }
-    const payload = (owner.payloads ?? []).find((entry) => entry.name === req.payload);
+    const payload = (owner.payloads ?? []).find((entry) => entry.name === req.payload)
     if (!payload) {
       throw new Error(
         `Family "${familyName}" requires payload "${req.family}/${req.payload}", which "${req.family}" does not declare`,
-      );
+      )
     }
-    addPayload(owner.name, payload);
+    addPayload(owner.name, payload)
   }
-  return resolved;
+  return resolved
 }
 
 /**
@@ -240,17 +240,17 @@ export async function hydrateCatalogPayloadsForFamily(
   familyName: string,
   fetchedUrls: string[],
 ): Promise<readonly string[]> {
-  const resolved = resolveCatalogPayloads(catalog, familyName);
-  if (resolved.length === 0) return [];
-  const assetBase = catalog.assetBase.endsWith("/") ? catalog.assetBase : `${catalog.assetBase}/`;
+  const resolved = resolveCatalogPayloads(catalog, familyName)
+  if (resolved.length === 0) return []
+  const assetBase = catalog.assetBase.endsWith("/") ? catalog.assetBase : `${catalog.assetBase}/`
   const mounted: MountedPayloadFiles[] = await Promise.all(
     resolved.map(async ({ ownerFamily, payload, artifact }) => ({
       label: `${ownerFamily}/${payload.name}`,
       mountPath: payload.mountPath,
       files: await fetchVerifiedPayloadFiles(assetBase, payload, artifact, fetchedUrls),
     })),
-  );
-  return hydrateMountedPayloads(filesystem, mounted);
+  )
+  return hydrateMountedPayloads(filesystem, mounted)
 }
 
 /**
@@ -263,12 +263,12 @@ export function evaluateCorruptProbeResult(
   expectedPrefix: string = ENCODED_SHA256_MISMATCH_PREFIX,
 ): CorruptProbeVerdict {
   if (exitKind === EXIT_KIND_START_FAILED && sourceError.startsWith(expectedPrefix)) {
-    return { rejected: true, message: `${sourceError} (exit: ${exitKind})` };
+    return { rejected: true, message: `${sourceError} (exit: ${exitKind})` }
   }
   return {
     rejected: false,
     message: `Corrupt probe did not fail expected integrity check: sourceError=${sourceError} exit=${String(exitKind)}`,
-  };
+  }
 }
 
 /**
@@ -282,6 +282,6 @@ export async function runCorruptPayloadProbe(
   getSourceError: () => string,
   expectedPrefix: string = ENCODED_SHA256_MISMATCH_PREFIX,
 ): Promise<CorruptProbeVerdict> {
-  const badRun = await runtime.run(programPath, [], { deadlineMs: 30_000 });
-  return evaluateCorruptProbeResult(getSourceError(), badRun.exit?.kind, expectedPrefix);
+  const badRun = await runtime.run(programPath, [], { deadlineMs: 30_000 })
+  return evaluateCorruptProbeResult(getSourceError(), badRun.exit?.kind, expectedPrefix)
 }

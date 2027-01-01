@@ -1,5 +1,5 @@
-import { describe, expect, test } from "bun:test";
-import { BLENDER_LICENSE_METADATA } from "./family-spec.ts";
+import { describe, expect, test } from "bun:test"
+import { BLENDER_LICENSE_METADATA } from "./family-spec.ts"
 import {
   BASE_FAMILIES,
   BLENDER_CONTRACT,
@@ -38,19 +38,19 @@ import {
   validateReleaseCatalog,
   validateReleaseFamily,
   releaseWasmFile,
-} from "./release-schema.ts";
+} from "./release-schema.ts"
 import {
   SDK_LOCK_CONSTANTS,
   expectedRelayReleaseTag,
   expectedRuntimeTarballUrl,
-} from "./sdk-lock.ts";
+} from "./sdk-lock.ts"
 
-const COMMIT_KERNEL = "316cb4c15c99e46067de4e53582be2427bc2857a";
-const COMMIT_RECIPES = "f7756441cba7c2125b5e653d0232c2951ac8598d";
-const TREE_SHA = "1111111111111111111111111111111111111111";
+const COMMIT_KERNEL = "316cb4c15c99e46067de4e53582be2427bc2857a"
+const COMMIT_RECIPES = "f7756441cba7c2125b5e653d0232c2951ac8598d"
+const TREE_SHA = "1111111111111111111111111111111111111111"
 
 function hex64(seed: number): string {
-  return seed.toString(16).padStart(64, "0");
+  return seed.toString(16).padStart(64, "0")
 }
 
 function makeProgramArtifacts(
@@ -87,7 +87,7 @@ function makeProgramArtifacts(
       sha256: hex64(seed * 10 + 4),
       mediaType: MEDIA_TYPES.json,
     },
-  ];
+  ]
   if (options.symbols) {
     artifacts.push({
       filename: `${id}-symbols.json`,
@@ -95,13 +95,13 @@ function makeProgramArtifacts(
       bytes: 150 + seed,
       sha256: hex64(seed * 10 + 5),
       mediaType: MEDIA_TYPES.json,
-    });
+    })
   }
-  return artifacts;
+  return artifacts
 }
 
 function makeCopiesArtifacts(filename: string, index: number) {
-  const { wasm, gzip, brotli } = releaseWasmFile(filename);
+  const { wasm, gzip, brotli } = releaseWasmFile(filename)
   return [
     { filename: wasm, mediaType: MEDIA_TYPES.wasm },
     { filename: gzip, mediaType: MEDIA_TYPES.gzip },
@@ -111,30 +111,30 @@ function makeCopiesArtifacts(filename: string, index: number) {
     path: `bin/${file.filename}`,
     bytes: 100,
     sha256: hex64(98000 + index * 10 + encoding),
-  }));
+  }))
 }
 
 function fixturePreparedReceipt(id: string): Record<string, unknown> {
-  if (id === "btop") return { profile: "supervised-thread", fork: null };
-  if (id === "git") return { profile: "supervised-thread", fork: "continuation" };
+  if (id === "btop") return { profile: "supervised-thread", fork: null }
+  if (id === "git") return { profile: "supervised-thread", fork: "continuation" }
   if (id === "dash" || id === "bash" || id === "init") {
-    return { profile: "ordinary", fork: "continuation" };
+    return { profile: "ordinary", fork: "continuation" }
   }
-  return { revision: 5, interruptRevision: 46 };
+  return { revision: 5, interruptRevision: 46 }
 }
 
 type PayloadFixture = {
-  name: string;
-  filename: string;
-  mountPath: string;
+  name: string
+  filename: string
+  mountPath: string
   descriptor: {
-    compressedBytes: number;
-    compressedSha256: string;
-    tarBytes: number;
-    payloadCount: number;
-    payloadBytes: number;
-  };
-};
+    compressedBytes: number
+    compressedSha256: string
+    tarBytes: number
+    payloadCount: number
+    payloadBytes: number
+  }
+}
 
 function addPayloadFixture(
   artifacts: Array<Record<string, unknown>>,
@@ -149,26 +149,26 @@ function addPayloadFixture(
     payloadBytes: 15_500_000,
   },
 ): PayloadFixture {
-  const filename = payloadFilename(family, name);
+  const filename = payloadFilename(family, name)
   artifacts.push({
     filename,
     path: `payload/${filename}`,
     bytes: sizes.compressedBytes,
     sha256: hex64(seed),
     mediaType: MEDIA_TYPES.gzip,
-  });
+  })
   return {
     name,
     filename,
     mountPath,
     descriptor: { ...sizes, compressedSha256: hex64(seed) },
-  };
+  }
 }
 
 function makeFullCatalogFixture() {
-  let seed = 1;
+  let seed = 1
   const families = CANONICAL_FAMILIES.map((family) => {
-    const ids = CANONICAL_PROGRAMS[family];
+    const ids = CANONICAL_PROGRAMS[family]
     const artifacts: Array<Record<string, unknown>> = [
       {
         filename: `${family}-NOTICES.txt`,
@@ -177,13 +177,13 @@ function makeFullCatalogFixture() {
         sha256: hex64(seed * 100 + 9),
         mediaType: MEDIA_TYPES.text,
       },
-    ];
+    ]
     const programs = ids.map((id) => {
-      seed += 1;
-      const needsSymbols = REQUIRED_SYMBOL_PROGRAM_IDS.has(id);
-      const isThreaded = THREADED_PROGRAM_IDS.has(id);
-      const isPython = id === PYTHON_CONTRACT.programId;
-      artifacts.push(...makeProgramArtifacts(id, seed, { symbols: needsSymbols }));
+      seed += 1
+      const needsSymbols = REQUIRED_SYMBOL_PROGRAM_IDS.has(id)
+      const isThreaded = THREADED_PROGRAM_IDS.has(id)
+      const isPython = id === PYTHON_CONTRACT.programId
+      artifacts.push(...makeProgramArtifacts(id, seed, { symbols: needsSymbols }))
       return {
         id,
         target: isThreaded ? WASI_TARGETS.wasip1Threads : WASI_TARGETS.wasip1,
@@ -196,10 +196,10 @@ function makeFullCatalogFixture() {
         derivation: `${id}-program.json`,
         prepared: fixturePreparedReceipt(id),
         ...(needsSymbols ? { symbols: `${id}-symbols.json` } : {}),
-      };
-    });
+      }
+    })
 
-    const payloads: PayloadFixture[] = [];
+    const payloads: PayloadFixture[] = []
     if (family === FAMILY.BTOP) {
       payloads.push(
         addPayloadFixture(artifacts, family, "home-defaults", "/etc/skel", 99003, {
@@ -208,7 +208,7 @@ function makeFullCatalogFixture() {
           payloadCount: 1,
           payloadBytes: 88,
         }),
-      );
+      )
     }
     if (family === FAMILY.FASTFETCH) {
       payloads.push(
@@ -218,7 +218,7 @@ function makeFullCatalogFixture() {
           payloadCount: 1,
           payloadBytes: 6112,
         }),
-      );
+      )
     }
     if (family === "python") {
       artifacts.push({
@@ -227,11 +227,11 @@ function makeFullCatalogFixture() {
         bytes: 512,
         sha256: hex64(99001),
         mediaType: MEDIA_TYPES.json,
-      });
-      payloads.push(addPayloadFixture(artifacts, family, PYTHON_STDLIB_PAYLOAD, "/", 99002));
+      })
+      payloads.push(addPayloadFixture(artifacts, family, PYTHON_STDLIB_PAYLOAD, "/", 99002))
     }
 
-    const sourceSha = hex64(seed * 1000 + 7);
+    const sourceSha = hex64(seed * 1000 + 7)
     return {
       name: family,
       sourceDirectory: `packages/${family}`,
@@ -251,8 +251,8 @@ function makeFullCatalogFixture() {
       },
       payloads,
       requires: [] as Array<Record<string, unknown>>,
-    };
-  });
+    }
+  })
 
   return {
     schema: RELEASE_SCHEMA_VERSION,
@@ -287,46 +287,46 @@ function makeFullCatalogFixture() {
     licenseGate: { passed: true },
     baseFamilies: [...BASE_FAMILIES],
     families,
-  };
+  }
 }
 
 describe("waffle-program-release/6 schema", () => {
   test("validates the exact 17-family 51-program catalog including distinct rg and rg-threads", () => {
-    const raw = JSON.stringify(makeFullCatalogFixture());
-    const catalog = parseReleaseCatalogJson(raw, { requireFullSet: true });
-    const totalPrograms = catalog.families.reduce((sum, family) => sum + family.programs.length, 0);
-    expect(catalog.families.length).toBe(17);
-    expect(totalPrograms).toBe(CANONICAL_PROGRAM_COUNT);
-    expect(catalog.sourceCommit).not.toBe(catalog.runtime.commit);
-    const ripgrep = catalog.families.find((family) => family.name === "ripgrep");
-    expect(ripgrep?.programs.map((program) => program.id)).toEqual(["rg", "rg-threads"]);
+    const raw = JSON.stringify(makeFullCatalogFixture())
+    const catalog = parseReleaseCatalogJson(raw, { requireFullSet: true })
+    const totalPrograms = catalog.families.reduce((sum, family) => sum + family.programs.length, 0)
+    expect(catalog.families.length).toBe(17)
+    expect(totalPrograms).toBe(CANONICAL_PROGRAM_COUNT)
+    expect(catalog.sourceCommit).not.toBe(catalog.runtime.commit)
+    const ripgrep = catalog.families.find((family) => family.name === "ripgrep")
+    expect(ripgrep?.programs.map((program) => program.id)).toEqual(["rg", "rg-threads"])
     expect(ripgrep?.programs.map((program) => program.target)).toEqual([
       WASI_TARGETS.wasip1,
       WASI_TARGETS.wasip1Threads,
-    ]);
-  });
+    ])
+  })
 
   test("binds the files of copies for fork to their program, the usual ones first", () => {
-    const fixture = makeFullCatalogFixture();
-    const git = fixture.families.find((family) => family.name === FAMILY.GIT_WASI)!;
-    const program = git.programs[0]!;
-    const names = ["git.fork.wasm", "git.fork-rest.wasm"];
-    git.artifacts.push(...names.flatMap(makeCopiesArtifacts));
-    expect(() => validateReleaseCatalog(fixture)).toThrow(/git\.fork/);
-    program.copies = names.map(releaseWasmFile);
-    const parsed = validateReleaseCatalog(fixture);
-    const parsedGit = parsed.families.find((family) => family.name === FAMILY.GIT_WASI)!;
-    expect(parsedGit.programs[0]!.copies).toEqual(names.map(releaseWasmFile));
+    const fixture = makeFullCatalogFixture()
+    const git = fixture.families.find((family) => family.name === FAMILY.GIT_WASI)!
+    const program = git.programs[0]!
+    const names = ["git.fork.wasm", "git.fork-rest.wasm"]
+    git.artifacts.push(...names.flatMap(makeCopiesArtifacts))
+    expect(() => validateReleaseCatalog(fixture)).toThrow(/git\.fork/)
+    program.copies = names.map(releaseWasmFile)
+    const parsed = validateReleaseCatalog(fixture)
+    const parsedGit = parsed.families.find((family) => family.name === FAMILY.GIT_WASI)!
+    expect(parsedGit.programs[0]!.copies).toEqual(names.map(releaseWasmFile))
 
-    program.copies = names.toReversed().map(releaseWasmFile);
-    expect(() => validateReleaseCatalog(fixture)).toThrow(/copies\[0\]\.wasm must equal/);
-    program.copies = names.concat("git.fork-more.wasm").map(releaseWasmFile);
-    expect(() => validateReleaseCatalog(fixture)).toThrow(/at most 2 files/);
-    program.copies = [{ ...releaseWasmFile("git.fork.wasm"), gzip: "git.wasm.gz" }];
-    expect(() => validateReleaseCatalog(fixture)).toThrow(/copies\[0\]\.gzip must equal/);
-    Object.assign(program, { copies: undefined });
-    expect(() => validateReleaseCatalog(fixture)).toThrow(/copies must be an array/);
-  });
+    program.copies = names.toReversed().map(releaseWasmFile)
+    expect(() => validateReleaseCatalog(fixture)).toThrow(/copies\[0\]\.wasm must equal/)
+    program.copies = names.concat("git.fork-more.wasm").map(releaseWasmFile)
+    expect(() => validateReleaseCatalog(fixture)).toThrow(/at most 2 files/)
+    program.copies = [{ ...releaseWasmFile("git.fork.wasm"), gzip: "git.wasm.gz" }]
+    expect(() => validateReleaseCatalog(fixture)).toThrow(/copies\[0\]\.gzip must equal/)
+    Object.assign(program, { copies: undefined })
+    expect(() => validateReleaseCatalog(fixture)).toThrow(/copies must be an array/)
+  })
 
   test("rejects unbound or disallowed extra artifacts in the reverse direction", () => {
     const badExtras = [
@@ -339,88 +339,88 @@ describe("waffle-program-release/6 schema", () => {
         path: "meta/anything-LICENSE.bin",
         mediaType: MEDIA_TYPES.text,
       },
-    ];
+    ]
     for (const extra of badExtras) {
-      const fixture = makeFullCatalogFixture();
+      const fixture = makeFullCatalogFixture()
       fixture.families[0]!.artifacts.push({
         ...extra,
         bytes: 123,
         sha256: hex64(88888),
-      });
-      expect(() => validateReleaseCatalog(fixture)).toThrow();
+      })
+      expect(() => validateReleaseCatalog(fixture)).toThrow()
     }
-  });
+  })
 
   test("enforces clean annotated tag, passing license gate, and full set for publish catalogs", () => {
-    const dirtyPublish = makeFullCatalogFixture();
-    dirtyPublish.dirty = true;
-    expect(() => validateReleaseCatalog(dirtyPublish)).toThrow(/dirty: true/);
+    const dirtyPublish = makeFullCatalogFixture()
+    dirtyPublish.dirty = true
+    expect(() => validateReleaseCatalog(dirtyPublish)).toThrow(/dirty: true/)
 
-    const untaggedPublish = makeFullCatalogFixture();
-    untaggedPublish.tagState = TAG_STATES.untagged;
-    expect(() => validateReleaseCatalog(untaggedPublish)).toThrow(/clean-annotated/);
+    const untaggedPublish = makeFullCatalogFixture()
+    untaggedPublish.tagState = TAG_STATES.untagged
+    expect(() => validateReleaseCatalog(untaggedPublish)).toThrow(/clean-annotated/)
 
-    const failedGatePublish = makeFullCatalogFixture();
-    failedGatePublish.licenseGate = { passed: false };
-    expect(() => validateReleaseCatalog(failedGatePublish)).toThrow(/licenseGate\.passed === true/);
+    const failedGatePublish = makeFullCatalogFixture()
+    failedGatePublish.licenseGate = { passed: false }
+    expect(() => validateReleaseCatalog(failedGatePublish)).toThrow(/licenseGate\.passed === true/)
 
-    const partialPublish = makeFullCatalogFixture();
-    partialPublish.families = partialPublish.families.slice(0, 1);
+    const partialPublish = makeFullCatalogFixture()
+    partialPublish.families = partialPublish.families.slice(0, 1)
     expect(() => validateReleaseCatalog(partialPublish)).toThrow(
       /requires all 17 canonical families/,
-    );
+    )
 
-    const partialDryRun = makeFullCatalogFixture();
-    partialDryRun.operation = RELEASE_OPERATIONS.dryRun;
-    partialDryRun.families = partialDryRun.families.slice(0, 1);
-    expect(() => validateReleaseCatalog(partialDryRun)).not.toThrow();
-  });
+    const partialDryRun = makeFullCatalogFixture()
+    partialDryRun.operation = RELEASE_OPERATIONS.dryRun
+    partialDryRun.families = partialDryRun.families.slice(0, 1)
+    expect(() => validateReleaseCatalog(partialDryRun)).not.toThrow()
+  })
 
   test("enforces exact canonical programs, threaded targets, and Python contract", () => {
-    const gitCatalog = makeFullCatalogFixture();
-    const git = gitCatalog.families.find((family) => family.name === "git-wasi")!.programs[0]!;
-    git.target = WASI_TARGETS.wasip1;
-    expect(() => validateReleaseCatalog(gitCatalog)).toThrow(/must use target/);
-    git.target = WASI_TARGETS.wasip1Threads;
+    const gitCatalog = makeFullCatalogFixture()
+    const git = gitCatalog.families.find((family) => family.name === "git-wasi")!.programs[0]!
+    git.target = WASI_TARGETS.wasip1
+    expect(() => validateReleaseCatalog(gitCatalog)).toThrow(/must use target/)
+    git.target = WASI_TARGETS.wasip1Threads
     for (const profile of ["ordinary", "shared", "supervised-thread"]) {
-      Object.assign(git.prepared, { profile, fork: null });
-      expect(() => validateReleaseCatalog(gitCatalog)).toThrow(/continuation fork/);
+      Object.assign(git.prepared, { profile, fork: null })
+      expect(() => validateReleaseCatalog(gitCatalog)).toThrow(/continuation fork/)
     }
     for (const continuationFamily of ["dash", "bash", "init"] as const) {
-      const shellCatalog = makeFullCatalogFixture();
+      const shellCatalog = makeFullCatalogFixture()
       const shell = shellCatalog.families.find((family) => family.name === continuationFamily)!
-        .programs[0]!;
-      Object.assign(shell.prepared, { profile: "shared", fork: "continuation" });
-      expect(() => validateReleaseCatalog(shellCatalog)).toThrow(/ordinary receipt/);
-      Object.assign(shell.prepared, { profile: "ordinary", fork: null });
-      expect(() => validateReleaseCatalog(shellCatalog)).toThrow(/continuation fork/);
+        .programs[0]!
+      Object.assign(shell.prepared, { profile: "shared", fork: "continuation" })
+      expect(() => validateReleaseCatalog(shellCatalog)).toThrow(/ordinary receipt/)
+      Object.assign(shell.prepared, { profile: "ordinary", fork: null })
+      expect(() => validateReleaseCatalog(shellCatalog)).toThrow(/continuation fork/)
     }
-    const missingRgThreads = makeFullCatalogFixture();
-    const ripgrep1 = missingRgThreads.families.find((family) => family.name === "ripgrep")!;
-    ripgrep1.programs = ripgrep1.programs.filter((program) => program.id !== "rg-threads");
+    const missingRgThreads = makeFullCatalogFixture()
+    const ripgrep1 = missingRgThreads.families.find((family) => family.name === "ripgrep")!
+    ripgrep1.programs = ripgrep1.programs.filter((program) => program.id !== "rg-threads")
     ripgrep1.artifacts = ripgrep1.artifacts.filter(
       (artifact) => !String(artifact.filename).startsWith("rg-threads"),
-    );
-    expect(() => validateReleaseCatalog(missingRgThreads)).toThrow(/exact canonical programs/);
+    )
+    expect(() => validateReleaseCatalog(missingRgThreads)).toThrow(/exact canonical programs/)
 
-    const wrongRgThreadsTarget = makeFullCatalogFixture();
-    const ripgrep2 = wrongRgThreadsTarget.families.find((family) => family.name === "ripgrep")!;
-    ripgrep2.programs[1]!.target = WASI_TARGETS.wasip1;
+    const wrongRgThreadsTarget = makeFullCatalogFixture()
+    const ripgrep2 = wrongRgThreadsTarget.families.find((family) => family.name === "ripgrep")!
+    ripgrep2.programs[1]!.target = WASI_TARGETS.wasip1
     expect(() => validateReleaseCatalog(wrongRgThreadsTarget)).toThrow(
       /must use target "wasm32-wasip1-threads"/,
-    );
+    )
 
-    const missingPythonAliases = makeFullCatalogFixture();
-    const python1 = missingPythonAliases.families.find((family) => family.name === "python")!;
-    python1.programs[0]!.aliases = [];
-    expect(() => validateReleaseCatalog(missingPythonAliases)).toThrow(/aliases must equal/);
-  });
+    const missingPythonAliases = makeFullCatalogFixture()
+    const python1 = missingPythonAliases.families.find((family) => family.name === "python")!
+    python1.programs[0]!.aliases = []
+    expect(() => validateReleaseCatalog(missingPythonAliases)).toThrow(/aliases must equal/)
+  })
 
   test("requires btop's sole threaded command and stock home-defaults descriptor", () => {
-    const btop = makeFullCatalogFixture().families.find((family) => family.name === FAMILY.BTOP)!;
-    const program = btop.programs[0]!;
-    const payload = btop.payloads[0]!;
-    expect(validateReleaseFamily(btop).programs).toEqual([program]);
+    const btop = makeFullCatalogFixture().families.find((family) => family.name === FAMILY.BTOP)!
+    const program = btop.programs[0]!
+    const payload = btop.payloads[0]!
+    expect(validateReleaseFamily(btop).programs).toEqual([program])
     for (const change of [
       { path: "/bin/btop" },
       { aliases: ["/bin/btop"] },
@@ -430,201 +430,201 @@ describe("waffle-program-release/6 schema", () => {
     ]) {
       expect(() =>
         validateReleaseFamily({ ...btop, programs: [{ ...program, ...change }] }),
-      ).toThrow(/btop/);
+      ).toThrow(/btop/)
     }
-    const validate = (payloads: PayloadFixture[]) => validateReleaseFamily({ ...btop, payloads });
-    expect(() => validate([])).toThrow(/stock home-defaults/);
-    expect(() => validate([payload, payload])).toThrow(/duplicate payload/);
-    expect(() => validate([{ ...payload, mountPath: "/" }])).toThrow(/stock home-defaults/);
+    const validate = (payloads: PayloadFixture[]) => validateReleaseFamily({ ...btop, payloads })
+    expect(() => validate([])).toThrow(/stock home-defaults/)
+    expect(() => validate([payload, payload])).toThrow(/duplicate payload/)
+    expect(() => validate([{ ...payload, mountPath: "/" }])).toThrow(/stock home-defaults/)
     for (const change of [{ payloadCount: 2 }, { tarBytes: 3072 }, { payloadBytes: 89 }]) {
-      const descriptor = { ...payload.descriptor, ...change };
-      expect(() => validate([{ ...payload, descriptor }])).toThrow(/stock home-defaults/);
+      const descriptor = { ...payload.descriptor, ...change }
+      expect(() => validate([{ ...payload, descriptor }])).toThrow(/stock home-defaults/)
     }
-    const requires = [{ family: FAMILY.PYTHON, payload: PYTHON_STDLIB_PAYLOAD }];
-    expect(() => validateReleaseFamily({ ...btop, requires })).toThrow(/stock home-defaults/);
-  });
+    const requires = [{ family: FAMILY.PYTHON, payload: PYTHON_STDLIB_PAYLOAD }]
+    expect(() => validateReleaseFamily({ ...btop, requires })).toThrow(/stock home-defaults/)
+  })
 
   test("binds generic payloads any family declares to gzip artifacts and descriptors", () => {
     const python = (fixture: ReturnType<typeof makeFullCatalogFixture>) =>
-      fixture.families.find((family) => family.name === "python")!;
+      fixture.families.find((family) => family.name === "python")!
 
-    const valid = validateReleaseCatalog(makeFullCatalogFixture(), { requireFullSet: true });
-    const stdlib = valid.families.find((family) => family.name === "python")!.payloads;
+    const valid = validateReleaseCatalog(makeFullCatalogFixture(), { requireFullSet: true })
+    const stdlib = valid.families.find((family) => family.name === "python")!.payloads
     expect(stdlib.map((payload) => [payload.name, payload.filename, payload.mountPath])).toEqual([
       [PYTHON_STDLIB_PAYLOAD, "python-stdlib.tgz", "/"],
-    ]);
+    ])
 
-    const jqPayload = makeFullCatalogFixture();
-    const jq = jqPayload.families.find((family) => family.name === "jq")!;
-    jq.payloads.push(addPayloadFixture(jq.artifacts, "jq", "modules", "/usr/share/jq", 77001));
-    const jqCatalog = validateReleaseCatalog(jqPayload);
+    const jqPayload = makeFullCatalogFixture()
+    const jq = jqPayload.families.find((family) => family.name === "jq")!
+    jq.payloads.push(addPayloadFixture(jq.artifacts, "jq", "modules", "/usr/share/jq", 77001))
+    const jqCatalog = validateReleaseCatalog(jqPayload)
     expect(jqCatalog.families.find((family) => family.name === "jq")!.payloads[0]!.filename).toBe(
       "jq-modules.tgz",
-    );
+    )
 
-    const undeclaredArchive = makeFullCatalogFixture();
-    const jq2 = undeclaredArchive.families.find((family) => family.name === "jq")!;
-    addPayloadFixture(jq2.artifacts, "jq", "modules", "/usr/share/jq", 77001);
-    expect(() => validateReleaseCatalog(undeclaredArchive)).toThrow(/unbound or disallowed/);
+    const undeclaredArchive = makeFullCatalogFixture()
+    const jq2 = undeclaredArchive.families.find((family) => family.name === "jq")!
+    addPayloadFixture(jq2.artifacts, "jq", "modules", "/usr/share/jq", 77001)
+    expect(() => validateReleaseCatalog(undeclaredArchive)).toThrow(/unbound or disallowed/)
 
-    const wrongFilename = makeFullCatalogFixture();
-    python(wrongFilename).payloads[0]!.filename = "stdlib.tgz";
-    expect(() => validateReleaseCatalog(wrongFilename)).toThrow(/must equal "python-stdlib\.tgz"/);
+    const wrongFilename = makeFullCatalogFixture()
+    python(wrongFilename).payloads[0]!.filename = "stdlib.tgz"
+    expect(() => validateReleaseCatalog(wrongFilename)).toThrow(/must equal "python-stdlib\.tgz"/)
 
-    const missingArtifact = makeFullCatalogFixture();
+    const missingArtifact = makeFullCatalogFixture()
     python(missingArtifact).artifacts = python(missingArtifact).artifacts.filter(
       (artifact) => artifact.filename !== "python-stdlib.tgz",
-    );
-    expect(() => validateReleaseCatalog(missingArtifact)).toThrow(/undeclared artifact/);
+    )
+    expect(() => validateReleaseCatalog(missingArtifact)).toThrow(/undeclared artifact/)
 
-    const emptyDescriptor = makeFullCatalogFixture();
-    python(emptyDescriptor).payloads[0]!.descriptor = {} as never;
-    expect(() => validateReleaseCatalog(emptyDescriptor)).toThrow(/descriptor\.compressedBytes/);
+    const emptyDescriptor = makeFullCatalogFixture()
+    python(emptyDescriptor).payloads[0]!.descriptor = {} as never
+    expect(() => validateReleaseCatalog(emptyDescriptor)).toThrow(/descriptor\.compressedBytes/)
 
-    const legacyDescriptor = makeFullCatalogFixture();
-    Object.assign(python(legacyDescriptor).payloads[0]!.descriptor, { revision: "a".repeat(40) });
-    expect(() => validateReleaseCatalog(legacyDescriptor)).toThrow(/unknown field "revision"/);
+    const legacyDescriptor = makeFullCatalogFixture()
+    Object.assign(python(legacyDescriptor).payloads[0]!.descriptor, { revision: "a".repeat(40) })
+    expect(() => validateReleaseCatalog(legacyDescriptor)).toThrow(/unknown field "revision"/)
 
-    const mismatchedBytes = makeFullCatalogFixture();
-    python(mismatchedBytes).payloads[0]!.descriptor.compressedBytes = 4_000_001;
-    expect(() => validateReleaseCatalog(mismatchedBytes)).toThrow(/compressedBytes/);
+    const mismatchedBytes = makeFullCatalogFixture()
+    python(mismatchedBytes).payloads[0]!.descriptor.compressedBytes = 4_000_001
+    expect(() => validateReleaseCatalog(mismatchedBytes)).toThrow(/compressedBytes/)
 
-    const mismatchedSha = makeFullCatalogFixture();
-    python(mismatchedSha).payloads[0]!.descriptor.compressedSha256 = "b".repeat(64);
-    expect(() => validateReleaseCatalog(mismatchedSha)).toThrow(/compressedSha256/);
+    const mismatchedSha = makeFullCatalogFixture()
+    python(mismatchedSha).payloads[0]!.descriptor.compressedSha256 = "b".repeat(64)
+    expect(() => validateReleaseCatalog(mismatchedSha)).toThrow(/compressedSha256/)
 
     for (const mountPath of ["usr/lib", "/usr/lib/", "/usr/../etc", "/usr//lib", ""]) {
-      const badMount = makeFullCatalogFixture();
-      python(badMount).payloads[0]!.mountPath = mountPath;
-      expect(() => validateReleaseCatalog(badMount)).toThrow(/mountPath/);
+      const badMount = makeFullCatalogFixture()
+      python(badMount).payloads[0]!.mountPath = mountPath
+      expect(() => validateReleaseCatalog(badMount)).toThrow(/mountPath/)
     }
 
-    const duplicate = makeFullCatalogFixture();
-    python(duplicate).payloads.push({ ...python(duplicate).payloads[0]! });
-    expect(() => validateReleaseCatalog(duplicate)).toThrow(/duplicate payload "stdlib"/);
+    const duplicate = makeFullCatalogFixture()
+    python(duplicate).payloads.push({ ...python(duplicate).payloads[0]! })
+    expect(() => validateReleaseCatalog(duplicate)).toThrow(/duplicate payload "stdlib"/)
 
-    const legacyBinding = makeFullCatalogFixture();
-    Object.assign(python(legacyBinding), { python: { stdlib: "python-stdlib.tgz" } });
-    expect(() => validateReleaseCatalog(legacyBinding)).toThrow(/unknown field "python"/);
+    const legacyBinding = makeFullCatalogFixture()
+    Object.assign(python(legacyBinding), { python: { stdlib: "python-stdlib.tgz" } })
+    expect(() => validateReleaseCatalog(legacyBinding)).toThrow(/unknown field "python"/)
 
-    const missingPayloads = makeFullCatalogFixture();
-    delete (missingPayloads.families[0] as { payloads?: unknown }).payloads;
-    expect(() => validateReleaseCatalog(missingPayloads)).toThrow(/payloads must be an array/);
-  });
+    const missingPayloads = makeFullCatalogFixture()
+    delete (missingPayloads.families[0] as { payloads?: unknown }).payloads
+    expect(() => validateReleaseCatalog(missingPayloads)).toThrow(/payloads must be an array/)
+  })
 
   test("resolves cross-family payload requirements inside the catalog", () => {
-    const requiring = makeFullCatalogFixture();
-    const jq = requiring.families.find((family) => family.name === "jq")!;
-    jq.requires.push({ family: FAMILY.PYTHON, payload: PYTHON_STDLIB_PAYLOAD });
-    const catalog = validateReleaseCatalog(requiring, { requireFullSet: true });
+    const requiring = makeFullCatalogFixture()
+    const jq = requiring.families.find((family) => family.name === "jq")!
+    jq.requires.push({ family: FAMILY.PYTHON, payload: PYTHON_STDLIB_PAYLOAD })
+    const catalog = validateReleaseCatalog(requiring, { requireFullSet: true })
     expect(catalog.families.find((family) => family.name === "jq")!.requires).toEqual([
       { family: FAMILY.PYTHON, payload: PYTHON_STDLIB_PAYLOAD },
-    ]);
+    ])
 
-    const withoutPython = makeFullCatalogFixture();
-    withoutPython.operation = RELEASE_OPERATIONS.dryRun;
-    withoutPython.families = withoutPython.families.filter((family) => family.name !== "python");
+    const withoutPython = makeFullCatalogFixture()
+    withoutPython.operation = RELEASE_OPERATIONS.dryRun
+    withoutPython.families = withoutPython.families.filter((family) => family.name !== "python")
     withoutPython.families
       .find((family) => family.name === "jq")!
-      .requires.push({ family: FAMILY.PYTHON, payload: PYTHON_STDLIB_PAYLOAD });
+      .requires.push({ family: FAMILY.PYTHON, payload: PYTHON_STDLIB_PAYLOAD })
     expect(() => validateReleaseCatalog(withoutPython)).toThrow(
       /requires payload "python\/stdlib", which this catalog does not declare/,
-    );
+    )
 
-    const unknownPayload = makeFullCatalogFixture();
+    const unknownPayload = makeFullCatalogFixture()
     unknownPayload.families
       .find((family) => family.name === "jq")!
-      .requires.push({ family: FAMILY.PYTHON, payload: "resources" });
-    expect(() => validateReleaseCatalog(unknownPayload)).toThrow(/python\/resources/);
+      .requires.push({ family: FAMILY.PYTHON, payload: "resources" })
+    expect(() => validateReleaseCatalog(unknownPayload)).toThrow(/python\/resources/)
 
-    const selfRequire = makeFullCatalogFixture();
+    const selfRequire = makeFullCatalogFixture()
     selfRequire.families
       .find((family) => family.name === "python")!
-      .requires.push({ family: FAMILY.PYTHON, payload: PYTHON_STDLIB_PAYLOAD });
-    expect(() => validateReleaseCatalog(selfRequire)).toThrow(/own payloads are implicit/);
+      .requires.push({ family: FAMILY.PYTHON, payload: PYTHON_STDLIB_PAYLOAD })
+    expect(() => validateReleaseCatalog(selfRequire)).toThrow(/own payloads are implicit/)
 
-    const nonCanonical = makeFullCatalogFixture();
-    nonCanonical.families[0]!.requires.push({ family: "nope", payload: "x" });
-    expect(() => validateReleaseCatalog(nonCanonical)).toThrow(/not a canonical family/);
+    const nonCanonical = makeFullCatalogFixture()
+    nonCanonical.families[0]!.requires.push({ family: "nope", payload: "x" })
+    expect(() => validateReleaseCatalog(nonCanonical)).toThrow(/not a canonical family/)
 
-    const badPayloadName = makeFullCatalogFixture();
+    const badPayloadName = makeFullCatalogFixture()
     badPayloadName.families
       .find((family) => family.name === "jq")!
-      .requires.push({ family: FAMILY.PYTHON, payload: "../stdlib" });
-    expect(() => validateReleaseCatalog(badPayloadName)).toThrow(/not a valid payload name/);
+      .requires.push({ family: FAMILY.PYTHON, payload: "../stdlib" })
+    expect(() => validateReleaseCatalog(badPayloadName)).toThrow(/not a valid payload name/)
 
-    const duplicate = makeFullCatalogFixture();
-    const jq2 = duplicate.families.find((family) => family.name === "jq")!;
+    const duplicate = makeFullCatalogFixture()
+    const jq2 = duplicate.families.find((family) => family.name === "jq")!
     jq2.requires.push(
       { family: FAMILY.PYTHON, payload: PYTHON_STDLIB_PAYLOAD },
       { family: FAMILY.PYTHON, payload: PYTHON_STDLIB_PAYLOAD },
-    );
-    expect(() => validateReleaseCatalog(duplicate)).toThrow(/duplicate requirement/);
-  });
+    )
+    expect(() => validateReleaseCatalog(duplicate)).toThrow(/duplicate requirement/)
+  })
 
   test("maps allowed filenames to exact media types and rejects unknown suffixes", () => {
-    expect(expectedMediaTypeForFilename("git.wasm")).toBe(MEDIA_TYPES.wasm);
-    expect(expectedMediaTypeForFilename("git.wasm.gz")).toBe(MEDIA_TYPES.gzip);
-    expect(expectedMediaTypeForFilename("git.wasm.br")).toBe(MEDIA_TYPES.brotli);
-    expect(expectedMediaTypeForFilename("python-stdlib.tgz")).toBe(MEDIA_TYPES.gzip);
-    expect(expectedMediaTypeForFilename("blender-resources.tgz")).toBe(MEDIA_TYPES.gzip);
-    expect(expectedMediaTypeForFilename("python-build.json")).toBe(MEDIA_TYPES.json);
-    expect(expectedMediaTypeForFilename("awk-program.json")).toBe(MEDIA_TYPES.json);
-    expect(expectedMediaTypeForFilename("awk-NOTICES.txt")).toBe(MEDIA_TYPES.text);
-    expect(expectedMediaTypeForFilename("awk-license-mit.txt")).toBe(MEDIA_TYPES.text);
-    expect(expectedMediaTypeForFilename("SHA256SUMS")).toBe(MEDIA_TYPES.text);
-    expect(expectedMediaTypeForFilename("random.json")).toBeNull();
-    expect(expectedMediaTypeForFilename("random.txt")).toBeNull();
-    expect(expectedMediaTypeForFilename("anything-LICENSE.bin")).toBeNull();
-    expect(expectedMediaTypeForFilename("waffle-os-awk-0.0.1.tgz")).toBeNull();
-    expect(expectedMediaTypeForFilename("Python-Stdlib.tgz")).toBeNull();
-  });
+    expect(expectedMediaTypeForFilename("git.wasm")).toBe(MEDIA_TYPES.wasm)
+    expect(expectedMediaTypeForFilename("git.wasm.gz")).toBe(MEDIA_TYPES.gzip)
+    expect(expectedMediaTypeForFilename("git.wasm.br")).toBe(MEDIA_TYPES.brotli)
+    expect(expectedMediaTypeForFilename("python-stdlib.tgz")).toBe(MEDIA_TYPES.gzip)
+    expect(expectedMediaTypeForFilename("blender-resources.tgz")).toBe(MEDIA_TYPES.gzip)
+    expect(expectedMediaTypeForFilename("python-build.json")).toBe(MEDIA_TYPES.json)
+    expect(expectedMediaTypeForFilename("awk-program.json")).toBe(MEDIA_TYPES.json)
+    expect(expectedMediaTypeForFilename("awk-NOTICES.txt")).toBe(MEDIA_TYPES.text)
+    expect(expectedMediaTypeForFilename("awk-license-mit.txt")).toBe(MEDIA_TYPES.text)
+    expect(expectedMediaTypeForFilename("SHA256SUMS")).toBe(MEDIA_TYPES.text)
+    expect(expectedMediaTypeForFilename("random.json")).toBeNull()
+    expect(expectedMediaTypeForFilename("random.txt")).toBeNull()
+    expect(expectedMediaTypeForFilename("anything-LICENSE.bin")).toBeNull()
+    expect(expectedMediaTypeForFilename("waffle-os-awk-0.0.1.tgz")).toBeNull()
+    expect(expectedMediaTypeForFilename("Python-Stdlib.tgz")).toBeNull()
+  })
 
   test("rejects dot install leaves, duplicate logical paths, and mismatched sourceTree", () => {
-    expect(() => assertInstallPath("/usr/bin/.", "install")).toThrow(/dot segment/);
-    expect(() => assertInstallPath("/bin/..", "install")).toThrow();
-    expect(() => assertSafeBasename("../evil.wasm", "file")).toThrow();
-    expect(() => assertSafeBasename("dir/evil.wasm", "file")).toThrow();
-    expect(() => assertSafeRelativePath("/etc/passwd", "path")).toThrow();
-    expect(() => assertSafeRelativePath("a/../b", "path")).toThrow();
-    expect(() => assertInstallPath("usr/bin/git", "install")).toThrow();
-    expect(() => assertProgramId("Bad_ID", "id")).toThrow();
+    expect(() => assertInstallPath("/usr/bin/.", "install")).toThrow(/dot segment/)
+    expect(() => assertInstallPath("/bin/..", "install")).toThrow()
+    expect(() => assertSafeBasename("../evil.wasm", "file")).toThrow()
+    expect(() => assertSafeBasename("dir/evil.wasm", "file")).toThrow()
+    expect(() => assertSafeRelativePath("/etc/passwd", "path")).toThrow()
+    expect(() => assertSafeRelativePath("a/../b", "path")).toThrow()
+    expect(() => assertInstallPath("usr/bin/git", "install")).toThrow()
+    expect(() => assertProgramId("Bad_ID", "id")).toThrow()
 
-    const dupLogicalPath = makeFullCatalogFixture();
-    dupLogicalPath.families[0]!.artifacts[2]!.path = dupLogicalPath.families[0]!.artifacts[1]!.path;
-    expect(() => validateReleaseCatalog(dupLogicalPath)).toThrow(/duplicate logical artifact path/);
+    const dupLogicalPath = makeFullCatalogFixture()
+    dupLogicalPath.families[0]!.artifacts[2]!.path = dupLogicalPath.families[0]!.artifacts[1]!.path
+    expect(() => validateReleaseCatalog(dupLogicalPath)).toThrow(/duplicate logical artifact path/)
 
-    const mismatchedTree = makeFullCatalogFixture();
-    mismatchedTree.families[0]!.correspondingSource.sourceTree = "2".repeat(40);
-    expect(() => validateReleaseCatalog(mismatchedTree)).toThrow(/must match family\.sourceTree/);
-  });
+    const mismatchedTree = makeFullCatalogFixture()
+    mismatchedTree.families[0]!.correspondingSource.sourceTree = "2".repeat(40)
+    expect(() => validateReleaseCatalog(mismatchedTree)).toThrow(/must match family\.sourceTree/)
+  })
 
   test("rejects duplicate install aliases across families", () => {
-    const fixture = makeFullCatalogFixture();
-    const grepFamily = fixture.families.find((family) => family.name === "grep");
-    if (!grepFamily) throw new Error("Missing grep family");
-    grepFamily.programs[0]!.aliases = ["/usr/bin/python3"];
+    const fixture = makeFullCatalogFixture()
+    const grepFamily = fixture.families.find((family) => family.name === "grep")
+    if (!grepFamily) throw new Error("Missing grep family")
+    grepFamily.programs[0]!.aliases = ["/usr/bin/python3"]
     expect(() => validateReleaseCatalog(fixture, { requireFullSet: true })).toThrow(
       /Duplicate install path or alias "\/usr\/bin\/python3"/,
-    );
-  });
+    )
+  })
 
   test("rejects undeclared artifact references and mismatched host interface", () => {
-    const fixture = makeFullCatalogFixture();
-    const awkFamily = fixture.families[0]!;
-    awkFamily.programs[0]!.brotli = "missing.wasm.br";
-    expect(() => validateReleaseCatalog(fixture)).toThrow(/must equal "awk\.wasm\.br"/);
+    const fixture = makeFullCatalogFixture()
+    const awkFamily = fixture.families[0]!
+    awkFamily.programs[0]!.brotli = "missing.wasm.br"
+    expect(() => validateReleaseCatalog(fixture)).toThrow(/must equal "awk\.wasm\.br"/)
 
-    const fixture2 = makeFullCatalogFixture();
+    const fixture2 = makeFullCatalogFixture()
     fixture2.families[0]!.artifacts = fixture2.families[0]!.artifacts.filter(
       (artifact) => artifact.filename !== "awk.wasm.br",
-    );
-    expect(() => validateReleaseCatalog(fixture2)).toThrow(/undeclared artifact "awk\.wasm\.br"/);
+    )
+    expect(() => validateReleaseCatalog(fixture2)).toThrow(/undeclared artifact "awk\.wasm\.br"/)
 
-    const fixture3 = makeFullCatalogFixture();
-    fixture3.families[0]!.waffleHostInterface = 9;
-    expect(() => validateReleaseCatalog(fixture3)).toThrow(/does not match runtime 8/);
-  });
+    const fixture3 = makeFullCatalogFixture()
+    fixture3.families[0]!.waffleHostInterface = 9
+    expect(() => validateReleaseCatalog(fixture3)).toThrow(/does not match runtime 8/)
+  })
 
   test("enforces fixed base families and copyleft opt-in license policy", () => {
     expect(() =>
@@ -639,42 +639,42 @@ describe("waffle-program-release/6 schema", () => {
         { family: "diffutils", category: LICENSE_POLICY.copyleft, expression: "GPL-3.0-or-later" },
         { family: "git-wasi", category: LICENSE_POLICY.copyleft, expression: "GPL-2.0-only" },
       ]),
-    ).not.toThrow();
+    ).not.toThrow()
 
     expect(() =>
       validateBaseLicensePolicy([
         { family: "coreutils", category: LICENSE_POLICY.copyleft, expression: "GPL-3.0-only" },
       ]),
-    ).toThrow(/Base family "coreutils" cannot carry copyleft/);
+    ).toThrow(/Base family "coreutils" cannot carry copyleft/)
 
     expect(() =>
       validateBaseLicensePolicy([
         { family: "tar", category: LICENSE_POLICY.copyleft, expression: "GPL-3.0-only" },
       ]),
-    ).toThrow(/not an approved copyleft opt-in/);
+    ).toThrow(/not an approved copyleft opt-in/)
 
-    expect(COPYLEFT_OPT_IN_FAMILIES).toContain(FAMILY.BLENDER);
+    expect(COPYLEFT_OPT_IN_FAMILIES).toContain(FAMILY.BLENDER)
 
     expect(() => validateBaseLicensePolicy([], ["coreutils", "findutils"])).toThrow(
       /fixed 5-family base set/,
-    );
-  });
+    )
+  })
 
   test("declares blender v5 payloads, python/stdlib requirement, provider closure, and strict validation", () => {
     expect(FAMILY_PAYLOADS[FAMILY.BLENDER]).toEqual([
       { name: BLENDER_RESOURCES_PAYLOAD, mountPath: BLENDER_RESOURCES_MOUNT_PATH },
-    ]);
+    ])
     expect(FAMILY_PAYLOAD_REQUIRES[FAMILY.BLENDER]).toEqual([
       { family: FAMILY.PYTHON, payload: PYTHON_STDLIB_PAYLOAD },
-    ]);
+    ])
     expect(expandRequiredProviderFamilies([FAMILY.BLENDER])).toEqual([
       FAMILY.BLENDER,
       FAMILY.PYTHON,
-    ]);
-    expect(RELEASE_FAMILIES).toContain(FAMILY.BLENDER);
-    expect(CANONICAL_FAMILIES).not.toContain(FAMILY.BLENDER);
+    ])
+    expect(RELEASE_FAMILIES).toContain(FAMILY.BLENDER)
+    expect(CANONICAL_FAMILIES).not.toContain(FAMILY.BLENDER)
 
-    const { packageLicenseFiles, extraLicenseFiles } = BLENDER_LICENSE_METADATA;
+    const { packageLicenseFiles, extraLicenseFiles } = BLENDER_LICENSE_METADATA
     const licenses = packageLicenseFiles
       .concat(extraLicenseFiles)
       .map(({ sourceRelative, publicFilename }, index) => ({
@@ -683,7 +683,7 @@ describe("waffle-program-release/6 schema", () => {
         bytes: 1024,
         sha256: hex64(910 + index),
         mediaType: MEDIA_TYPES.text,
-      }));
+      }))
     const makeBlenderFamily = () => {
       const artifacts: Array<Record<string, unknown>> = [
         ...licenses,
@@ -695,7 +695,7 @@ describe("waffle-program-release/6 schema", () => {
           mediaType: MEDIA_TYPES.text,
         },
         ...makeProgramArtifacts(BLENDER_PROGRAM_ID, 900),
-      ];
+      ]
       const payloads: PayloadFixture[] = [
         addPayloadFixture(
           artifacts,
@@ -704,8 +704,8 @@ describe("waffle-program-release/6 schema", () => {
           BLENDER_RESOURCES_MOUNT_PATH,
           901,
         ),
-      ];
-      const sourceSha = hex64(903);
+      ]
+      const sourceSha = hex64(903)
       return {
         name: FAMILY.BLENDER,
         sourceDirectory: "packages/blender",
@@ -738,27 +738,27 @@ describe("waffle-program-release/6 schema", () => {
         },
         payloads,
         requires: [{ family: FAMILY.PYTHON, payload: PYTHON_STDLIB_PAYLOAD }] as Array<{
-          family: string;
-          payload: string;
+          family: string
+          payload: string
         }>,
-      };
-    };
+      }
+    }
 
-    const validBlender = validateReleaseFamily(makeBlenderFamily());
-    expect(validBlender.name).toBe(FAMILY.BLENDER);
+    const validBlender = validateReleaseFamily(makeBlenderFamily())
+    expect(validBlender.name).toBe(FAMILY.BLENDER)
     expect(validBlender.requires).toEqual([
       { family: FAMILY.PYTHON, payload: PYTHON_STDLIB_PAYLOAD },
-    ]);
+    ])
 
     // Full 18-family catalog (17 canonical + blender) validates cleanly in RELEASE_FAMILIES order.
-    const full = makeFullCatalogFixture();
+    const full = makeFullCatalogFixture()
     const withBlender = {
       ...full,
       families: [...full.families, makeBlenderFamily()].toSorted((a, b) =>
         a.name.localeCompare(b.name),
       ),
-    };
-    expect(validateReleaseCatalog(withBlender, { requireFullSet: true }).families.length).toBe(18);
+    }
+    expect(validateReleaseCatalog(withBlender, { requireFullSet: true }).families.length).toBe(18)
 
     // Subset catalog with blender without python fails closed.
     expect(() =>
@@ -767,17 +767,17 @@ describe("waffle-program-release/6 schema", () => {
         operation: RELEASE_OPERATIONS.dryRun,
         families: [makeBlenderFamily()],
       }),
-    ).toThrow(/requires payload "python\/stdlib"/);
+    ).toThrow(/requires payload "python\/stdlib"/)
 
     // Wrong install path or missing python/stdlib requirement fails closed.
-    const wrongPath = makeBlenderFamily();
-    wrongPath.programs[0]!.path = "/bin/blender";
-    expect(() => validateReleaseFamily(wrongPath)).toThrow(/must install at \/usr\/bin\/blender/);
+    const wrongPath = makeBlenderFamily()
+    wrongPath.programs[0]!.path = "/bin/blender"
+    expect(() => validateReleaseFamily(wrongPath)).toThrow(/must install at \/usr\/bin\/blender/)
 
-    const missingRequires = makeBlenderFamily();
-    missingRequires.requires = [];
+    const missingRequires = makeBlenderFamily()
+    missingRequires.requires = []
     expect(() => validateReleaseFamily(missingRequires)).toThrow(
       /blender requires only the resources payload/,
-    );
-  });
-});
+    )
+  })
+})

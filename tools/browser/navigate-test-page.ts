@@ -1,9 +1,9 @@
-import type { Page, Response, Route } from "playwright";
-import { BROWSER_ENGINE } from "../release-schema.ts";
+import type { Page, Response, Route } from "playwright"
+import { BROWSER_ENGINE } from "../release-schema.ts"
 
 export type NavigationPage = Pick<Page, "goto" | "route" | "unroute"> & {
-  context(): { browser(): { browserType(): { name(): string } } | null };
-};
+  context(): { browser(): { browserType(): { name(): string } } | null }
+}
 
 /** Playwright resolves `goto` on HTTP errors, and an error page never reports that it is ready. */
 async function loadDocument(
@@ -11,11 +11,11 @@ async function loadDocument(
   target: string,
   timeoutMs: number,
 ): Promise<Response | null> {
-  const response = await page.goto(target, { timeout: timeoutMs });
+  const response = await page.goto(target, { timeout: timeoutMs })
   if (response && !response.ok()) {
-    throw new Error(`Page failed to load: HTTP ${response.status()} ${response.url()}`);
+    throw new Error(`Page failed to load: HTTP ${response.status()} ${response.url()}`)
   }
-  return response;
+  return response
 }
 
 /**
@@ -36,24 +36,24 @@ export async function navigateTestPage(
   target: string,
   timeoutMs: number,
 ): Promise<Response | null> {
-  const engine = page.context().browser()?.browserType().name();
+  const engine = page.context().browser()?.browserType().name()
   if (engine !== BROWSER_ENGINE.WEBKIT || !/^https?:/.test(target)) {
-    return loadDocument(page, target, timeoutMs);
+    return loadDocument(page, target, timeoutMs)
   }
-  const url = new URL(target);
-  url.hash = "";
-  const matches = new RegExp(`^${url.href.replace(/[\\^$.*+?()[\]{}|/]/g, "\\$&")}$`);
-  const resume = (route: Route) => route.fallback();
-  await page.route(matches, resume);
-  let failed = false;
+  const url = new URL(target)
+  url.hash = ""
+  const matches = new RegExp(`^${url.href.replace(/[\\^$.*+?()[\]{}|/]/g, "\\$&")}$`)
+  const resume = (route: Route) => route.fallback()
+  await page.route(matches, resume)
+  let failed = false
   try {
-    return await loadDocument(page, target, timeoutMs);
+    return await loadDocument(page, target, timeoutMs)
   } catch (error) {
-    failed = true;
-    throw error;
+    failed = true
+    throw error
   } finally {
-    const cleanup = page.unroute(matches, resume);
-    if (failed) await cleanup.catch(() => {});
-    else await cleanup;
+    const cleanup = page.unroute(matches, resume)
+    if (failed) await cleanup.catch(() => {})
+    else await cleanup
   }
 }

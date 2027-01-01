@@ -1,39 +1,39 @@
-import assert from "node:assert/strict";
-import { execFileSync, spawnSync } from "node:child_process";
-import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { constants as osConstants, tmpdir } from "node:os";
-import { resolve } from "node:path";
-import { setTimeout as sleep } from "node:timers/promises";
-import { pathToFileURL } from "node:url";
-import type { Runtime } from "@waffle-os/runtime";
-import { defineProgramPackage, type ProgramCatalog } from "@waffle-os/runtime/programs";
-import { compileTestGuest } from "../tools/acceptance/test-guest.ts";
+import assert from "node:assert/strict"
+import { execFileSync, spawnSync } from "node:child_process"
+import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"
+import { constants as osConstants, tmpdir } from "node:os"
+import { resolve } from "node:path"
+import { setTimeout as sleep } from "node:timers/promises"
+import { pathToFileURL } from "node:url"
+import type { Runtime } from "@waffle-os/runtime"
+import { defineProgramPackage, type ProgramCatalog } from "@waffle-os/runtime/programs"
+import { compileTestGuest } from "../tools/acceptance/test-guest.ts"
 
 /** Hang cap for the hook that compiles the guest and native fixtures; Bun's default is 5 s. */
-export const FIXTURE_BUILD_TIMEOUT_MS = 120_000;
-const STEP_TIMEOUT_MS = 30_000;
-const PTY_STEP_TIMEOUT_MS = 25_000;
-const PTY_COLS = 80;
-const PTY_ROWS = 24;
-const HEREDOC_LARGE_BYTES = 8_192;
-const HEREDOC_HUGE_BYTES = 70_000;
-const MAX_BUFFER_BYTES = 8 * 1024 * 1024;
-const POLL_INTERVAL_MS = 15;
+export const FIXTURE_BUILD_TIMEOUT_MS = 120_000
+const STEP_TIMEOUT_MS = 30_000
+const PTY_STEP_TIMEOUT_MS = 25_000
+const PTY_COLS = 80
+const PTY_ROWS = 24
+const HEREDOC_LARGE_BYTES = 8_192
+const HEREDOC_HUGE_BYTES = 70_000
+const MAX_BUFFER_BYTES = 8 * 1024 * 1024
+const POLL_INTERVAL_MS = 15
 
 export const EXIT_KIND = {
   EXITED: "exited",
   SIGNALED: "signaled",
   UNKNOWN: "unknown",
-} as const;
+} as const
 
 export type ShellExitStatus =
   | { readonly kind: typeof EXIT_KIND.EXITED; readonly code: number }
   | {
-      readonly kind: typeof EXIT_KIND.SIGNALED;
-      readonly signal: number;
-      readonly name: NodeJS.Signals | null;
+      readonly kind: typeof EXIT_KIND.SIGNALED
+      readonly signal: number
+      readonly name: NodeJS.Signals | null
     }
-  | { readonly kind: typeof EXIT_KIND.UNKNOWN };
+  | { readonly kind: typeof EXIT_KIND.UNKNOWN }
 
 const CANONICAL_SIGNAL_NAMES: readonly NodeJS.Signals[] = [
   "SIGHUP",
@@ -57,36 +57,36 @@ const CANONICAL_SIGNAL_NAMES: readonly NodeJS.Signals[] = [
   "SIGTSTP",
   "SIGTTIN",
   "SIGTTOU",
-];
+]
 
-const SIGNAL_NAME_BY_NUMBER = new Map<number, NodeJS.Signals>();
+const SIGNAL_NAME_BY_NUMBER = new Map<number, NodeJS.Signals>()
 for (const signalName of CANONICAL_SIGNAL_NAMES) {
-  const signalNumber = osConstants.signals[signalName];
-  if (typeof signalNumber === "number") SIGNAL_NAME_BY_NUMBER.set(signalNumber, signalName);
+  const signalNumber = osConstants.signals[signalName]
+  if (typeof signalNumber === "number") SIGNAL_NAME_BY_NUMBER.set(signalNumber, signalName)
 }
 
-export const SHELL_PROMPT = "probe> ";
+export const SHELL_PROMPT = "probe> "
 /** A check that counts writes repeats this often, because a late reader can hide a split once. */
-const REDRAW_REPEATS = 5;
-export const BASH_TERMCAP = "xterm|probe:co#80:li#24:am:ce=\\E[K:up=\\E[A:le=^H:cl=\\E[H\\E[2J:";
+const REDRAW_REPEATS = 5
+export const BASH_TERMCAP = "xterm|probe:co#80:li#24:am:ce=\\E[K:up=\\E[A:le=^H:cl=\\E[H\\E[2J:"
 
 export interface ShellDifferentialCase {
-  readonly name: string;
-  readonly script: string;
+  readonly name: string
+  readonly script: string
 }
 
 export interface ShellRunOutcome {
-  readonly exit: ShellExitStatus;
-  readonly stdout: string;
-  readonly stderr: string;
+  readonly exit: ShellExitStatus
+  readonly stdout: string
+  readonly stderr: string
 }
 
 export interface BuiltShellFixtures {
-  readonly root: string;
-  readonly nativeBinDir: string;
-  readonly nativeFixturePath: string;
-  readonly fixtureWasmUrl: URL;
-  readonly cleanup: () => void;
+  readonly root: string
+  readonly nativeBinDir: string
+  readonly nativeFixturePath: string
+  readonly fixtureWasmUrl: URL
+  readonly cleanup: () => void
 }
 
 const FIXTURE_C_SOURCE = String.raw`#include <stdio.h>
@@ -150,7 +150,7 @@ int main(int argc, char **argv) {
   printf("%s\n", argv[1]);
   return 0;
 }
-`;
+`
 
 export const COMMON_POSIX_SHELL_CASES: readonly ShellDifferentialCase[] = [
   { name: "two", script: "printf 'alpha\\n' | { read x; echo \"got:$x\"; }" },
@@ -192,7 +192,7 @@ export const COMMON_POSIX_SHELL_CASES: readonly ShellDifferentialCase[] = [
   { name: "absolute", script: "$FIX absolute; echo status:$?" },
   { name: "exec", script: "exec fixture replaced; echo impossible" },
   { name: "lookup", script: 'command -v fixture | { read f; echo "${f##*/}"; }' },
-];
+]
 
 export const BASH_SPECIFIC_SHELL_CASES: readonly ShellDifferentialCase[] = [
   { name: "array", script: 'a=(one "two three" four); echo "${#a[@]}:${a[1]}"' },
@@ -213,28 +213,28 @@ export const BASH_SPECIFIC_SHELL_CASES: readonly ShellDifferentialCase[] = [
   { name: "string", script: 'cat <<< "hello world"' },
   { name: "psname", script: "printf '%s\\n' <(echo hi)" },
   { name: "builtinstr", script: 'read -r line <<< "hello world"; echo "$line"' },
-];
+]
 
 export function buildShellTestFixtures(): BuiltShellFixtures {
-  const parent = process.env.RUNNER_TEMP ?? process.env.TMPDIR ?? tmpdir();
-  mkdirSync(parent, { recursive: true });
-  const root = mkdtempSync(resolve(parent, "waffle-shell-fixtures-"));
+  const parent = process.env.RUNNER_TEMP ?? process.env.TMPDIR ?? tmpdir()
+  mkdirSync(parent, { recursive: true })
+  const root = mkdtempSync(resolve(parent, "waffle-shell-fixtures-"))
   const cleanup = () => {
-    rmSync(root, { recursive: true, force: true });
-  };
+    rmSync(root, { recursive: true, force: true })
+  }
   try {
-    const sourcePath = resolve(root, "fixture.c");
-    const nativeBinDir = resolve(root, "native-bin");
-    const nativeFixturePath = resolve(nativeBinDir, "fixture");
-    const nativeCatPath = resolve(nativeBinDir, "cat");
-    const fixtureWasmPath = resolve(root, "fixture.wasm");
-    mkdirSync(nativeBinDir, { recursive: true });
-    writeFileSync(sourcePath, FIXTURE_C_SOURCE);
+    const sourcePath = resolve(root, "fixture.c")
+    const nativeBinDir = resolve(root, "native-bin")
+    const nativeFixturePath = resolve(nativeBinDir, "fixture")
+    const nativeCatPath = resolve(nativeBinDir, "cat")
+    const fixtureWasmPath = resolve(root, "fixture.wasm")
+    mkdirSync(nativeBinDir, { recursive: true })
+    writeFileSync(sourcePath, FIXTURE_C_SOURCE)
 
-    compileTestGuest(sourcePath, fixtureWasmPath);
-    execFileSync("cc", ["-O2", sourcePath, "-o", nativeFixturePath], { stdio: "inherit" });
-    chmodSync(nativeFixturePath, 0o755);
-    execFileSync("ln", ["-sf", nativeFixturePath, nativeCatPath]);
+    compileTestGuest(sourcePath, fixtureWasmPath)
+    execFileSync("cc", ["-O2", sourcePath, "-o", nativeFixturePath], { stdio: "inherit" })
+    chmodSync(nativeFixturePath, 0o755)
+    execFileSync("ln", ["-sf", nativeFixturePath, nativeCatPath])
 
     return {
       root,
@@ -242,10 +242,10 @@ export function buildShellTestFixtures(): BuiltShellFixtures {
       nativeFixturePath,
       fixtureWasmUrl: pathToFileURL(fixtureWasmPath),
       cleanup,
-    };
+    }
   } catch (error) {
-    cleanup();
-    throw error;
+    cleanup()
+    throw error
   }
 }
 
@@ -259,22 +259,22 @@ export function makeShellFixturePackage(fixtures: BuiltShellFixtures): ProgramCa
         wasm: fixtures.fixtureWasmUrl,
       },
     ],
-  });
+  })
 }
 
 function signalNameForNumber(signal: number): NodeJS.Signals | null {
-  const canonical = SIGNAL_NAME_BY_NUMBER.get(signal);
-  if (canonical !== undefined) return canonical;
+  const canonical = SIGNAL_NAME_BY_NUMBER.get(signal)
+  if (canonical !== undefined) return canonical
   for (const [name, num] of Object.entries(osConstants.signals)) {
-    if (num === signal) return name as NodeJS.Signals;
+    if (num === signal) return name as NodeJS.Signals
   }
-  return null;
+  return null
 }
 
 function signalNumberForName(signal: NodeJS.Signals): number {
-  const num = osConstants.signals[signal];
-  assert.ok(typeof num === "number", `Unknown POSIX signal name: ${signal}`);
-  return num;
+  const num = osConstants.signals[signal]
+  assert.ok(typeof num === "number", `Unknown POSIX signal name: ${signal}`)
+  return num
 }
 
 export function waffleExitStatus(
@@ -285,18 +285,18 @@ export function waffleExitStatus(
     | null
     | undefined,
 ): ShellExitStatus {
-  if (!exit) return { kind: EXIT_KIND.UNKNOWN };
+  if (!exit) return { kind: EXIT_KIND.UNKNOWN }
   if (exit.kind === EXIT_KIND.EXITED && typeof exit.code === "number") {
-    return { kind: EXIT_KIND.EXITED, code: exit.code };
+    return { kind: EXIT_KIND.EXITED, code: exit.code }
   }
   if (exit.kind === EXIT_KIND.SIGNALED && typeof exit.code === "number") {
     return {
       kind: EXIT_KIND.SIGNALED,
       signal: exit.code,
       name: signalNameForNumber(exit.code),
-    };
+    }
   }
-  return { kind: EXIT_KIND.UNKNOWN };
+  return { kind: EXIT_KIND.UNKNOWN }
 }
 
 export function nativeExitStatus(
@@ -308,10 +308,10 @@ export function nativeExitStatus(
       kind: EXIT_KIND.SIGNALED,
       signal: signalNumberForName(signal),
       name: signal,
-    };
+    }
   }
-  if (status !== null) return { kind: EXIT_KIND.EXITED, code: status };
-  return { kind: EXIT_KIND.UNKNOWN };
+  if (status !== null) return { kind: EXIT_KIND.EXITED, code: status }
+  return { kind: EXIT_KIND.UNKNOWN }
 }
 
 export function runNativeShellCase(
@@ -320,7 +320,7 @@ export function runNativeShellCase(
   script: string,
   extraEnv: Readonly<Record<string, string>> = {},
 ): ShellRunOutcome {
-  const work = mkdtempSync(resolve(fixtures.root, "native-case-"));
+  const work = mkdtempSync(resolve(fixtures.root, "native-case-"))
   try {
     const result = spawnSync(nativeShellPath, ["-c", script], {
       cwd: work,
@@ -335,12 +335,12 @@ export function runNativeShellCase(
       timeout: STEP_TIMEOUT_MS,
       maxBuffer: MAX_BUFFER_BYTES,
       encoding: "utf8",
-    });
-    assert.equal(result.error, undefined, `Native shell error: ${String(result.error)}`);
-    const exit = nativeExitStatus(result.status, result.signal);
-    return { exit, stdout: result.stdout ?? "", stderr: result.stderr ?? "" };
+    })
+    assert.equal(result.error, undefined, `Native shell error: ${String(result.error)}`)
+    const exit = nativeExitStatus(result.status, result.signal)
+    return { exit, stdout: result.stdout ?? "", stderr: result.stderr ?? "" }
   } finally {
-    rmSync(work, { recursive: true, force: true });
+    rmSync(work, { recursive: true, force: true })
   }
 }
 
@@ -351,7 +351,7 @@ export async function runWaffleShellCase(
   workDir: string,
   extraEnv: Readonly<Record<string, string>> = {},
 ): Promise<ShellRunOutcome> {
-  await runtime.filesystem.mkdirp(workDir);
+  await runtime.filesystem.mkdirp(workDir)
   const run = await runtime.run(shellPath, ["-c", script], {
     cwd: workDir,
     env: {
@@ -365,43 +365,43 @@ export async function runWaffleShellCase(
     deadlineMs: STEP_TIMEOUT_MS,
     stdout: { limitBytes: MAX_BUFFER_BYTES },
     stderr: { limitBytes: MAX_BUFFER_BYTES },
-  });
-  assert.equal(run.stopRequested, undefined, `Waffle shell stopped: ${String(run.stopRequested)}`);
-  assert.equal(run.stdout.truncated, false, "Waffle stdout truncated");
-  assert.equal(run.stderr.truncated, false, "Waffle stderr truncated");
+  })
+  assert.equal(run.stopRequested, undefined, `Waffle shell stopped: ${String(run.stopRequested)}`)
+  assert.equal(run.stdout.truncated, false, "Waffle stdout truncated")
+  assert.equal(run.stderr.truncated, false, "Waffle stderr truncated")
   return {
     exit: waffleExitStatus(run.exit),
     stdout: Buffer.from(run.stdout.bytes).toString("utf8"),
     stderr: Buffer.from(run.stderr.bytes).toString("utf8"),
-  };
+  }
 }
 
 export interface InteractivePtySession {
-  readonly send: (text: string) => Promise<void>;
-  readonly output: () => string;
+  readonly send: (text: string) => Promise<void>
+  readonly output: () => string
   readonly waitFor: (
     needle: string | RegExp,
     fromIndex?: number,
     timeoutMs?: number,
-  ) => Promise<number>;
+  ) => Promise<number>
   /**
    * How many terminal writes the output from `start` to `end` arrived in. A late reader can get
    * several writes at once, so this can be too low, but one short write never arrives in pieces.
    */
-  readonly writesBetween: (start: number, end: number) => number;
-  readonly waitForExit: (timeoutMs?: number) => Promise<ShellExitStatus>;
-  readonly close: () => Promise<void>;
+  readonly writesBetween: (start: number, end: number) => number
+  readonly waitForExit: (timeoutMs?: number) => Promise<ShellExitStatus>
+  readonly close: () => Promise<void>
 }
 
 interface PtyTranscriptState {
-  transcript: string;
+  transcript: string
   /** Where each chunk the terminal delivered ends in the transcript. */
-  readonly chunkEnds: number[];
-  readDone: boolean;
+  readonly chunkEnds: number[]
+  readDone: boolean
 }
 
-type WaffleTerminal = ReturnType<Runtime["openTerminal"]>;
-type WaffleProcess = ReturnType<Runtime["spawn"]>;
+type WaffleTerminal = ReturnType<Runtime["openTerminal"]>
+type WaffleProcess = ReturnType<Runtime["spawn"]>
 
 async function readTerminalChunks(
   reader: ReadableStreamDefaultReader<Uint8Array>,
@@ -409,19 +409,19 @@ async function readTerminalChunks(
   state: PtyTranscriptState,
 ): Promise<void> {
   for (;;) {
-    const next = await reader.read();
-    if (next.done) break;
-    state.transcript += decoder.decode(next.value, { stream: true });
-    state.chunkEnds.push(state.transcript.length);
+    const next = await reader.read()
+    if (next.done) break
+    state.transcript += decoder.decode(next.value, { stream: true })
+    state.chunkEnds.push(state.transcript.length)
   }
-  state.transcript += decoder.decode();
+  state.transcript += decoder.decode()
 }
 
 function countChunksBetween(chunkEnds: readonly number[], start: number, end: number): number {
   return chunkEnds.filter((chunkEnd, index) => {
-    const chunkStart = index === 0 ? 0 : chunkEnds[index - 1]!;
-    return chunkStart < end && chunkEnd > start;
-  }).length;
+    const chunkStart = index === 0 ? 0 : chunkEnds[index - 1]!
+    return chunkStart < end && chunkEnd > start
+  }).length
 }
 
 async function drainTerminalOutput(
@@ -430,9 +430,9 @@ async function drainTerminalOutput(
   state: PtyTranscriptState,
 ): Promise<void> {
   try {
-    await readTerminalChunks(reader, decoder, state);
+    await readTerminalChunks(reader, decoder, state)
   } finally {
-    state.readDone = true;
+    state.readDone = true
   }
 }
 
@@ -441,25 +441,25 @@ async function writeTerminalInput(
   encoder: TextEncoder,
   text: string,
 ): Promise<void> {
-  const bytes = encoder.encode(text);
-  let offset = 0;
+  const bytes = encoder.encode(text)
+  let offset = 0
   while (offset < bytes.byteLength) {
-    const written = terminal.write(bytes.subarray(offset));
+    const written = terminal.write(bytes.subarray(offset))
     if (written > 0) {
-      offset += written;
-      continue;
+      offset += written
+      continue
     }
-    await terminal.writable();
+    await terminal.writable()
   }
 }
 
 function findOutputMatchEnd(slice: string, needle: string | RegExp): number {
   if (typeof needle === "string") {
-    const found = slice.indexOf(needle);
-    return found === -1 ? -1 : found + needle.length;
+    const found = slice.indexOf(needle)
+    return found === -1 ? -1 : found + needle.length
   }
-  const match = needle.exec(slice);
-  return match ? match.index + match[0].length : -1;
+  const match = needle.exec(slice)
+  return match ? match.index + match[0].length : -1
 }
 
 async function waitForTranscriptMatch(
@@ -468,17 +468,17 @@ async function waitForTranscriptMatch(
   fromIndex: number,
   timeoutMs: number,
 ): Promise<number> {
-  const deadline = Date.now() + timeoutMs;
+  const deadline = Date.now() + timeoutMs
   for (;;) {
-    const slice = state.transcript.slice(fromIndex);
-    const matchEnd = findOutputMatchEnd(slice, needle);
-    if (matchEnd !== -1) return fromIndex + matchEnd;
+    const slice = state.transcript.slice(fromIndex)
+    const matchEnd = findOutputMatchEnd(slice, needle)
+    if (matchEnd !== -1) return fromIndex + matchEnd
     if (Date.now() > deadline || state.readDone) {
       throw new Error(
         `Timed out waiting for ${String(needle)} in PTY output (from=${fromIndex}, done=${state.readDone}): ${JSON.stringify(slice)}`,
-      );
+      )
     }
-    await sleep(POLL_INTERVAL_MS);
+    await sleep(POLL_INTERVAL_MS)
   }
 }
 
@@ -489,21 +489,19 @@ async function awaitPtyExit(
   state: PtyTranscriptState,
   timeoutMs: number,
 ): Promise<ShellExitStatus> {
-  let timer: ReturnType<typeof setTimeout> | undefined;
+  let timer: ReturnType<typeof setTimeout> | undefined
   const timeout = new Promise<never>((_resolve, reject) => {
     timer = setTimeout(() => {
-      reject(
-        new Error(`Timed out waiting for PTY shell exit: ${JSON.stringify(state.transcript)}`),
-      );
-    }, timeoutMs);
-  });
+      reject(new Error(`Timed out waiting for PTY shell exit: ${JSON.stringify(state.transcript)}`))
+    }, timeoutMs)
+  })
   try {
-    const result = await Promise.race([proc.result, timeout]);
-    terminal.close();
-    await pump.catch(() => undefined);
-    return waffleExitStatus(result.exit);
+    const result = await Promise.race([proc.result, timeout])
+    terminal.close()
+    await pump.catch(() => undefined)
+    return waffleExitStatus(result.exit)
   } finally {
-    clearTimeout(timer);
+    clearTimeout(timer)
   }
 }
 
@@ -513,12 +511,12 @@ export function startWafflePtyShell(
   args: readonly string[],
   env: Readonly<Record<string, string>>,
 ): InteractivePtySession {
-  const terminal = runtime.openTerminal({ cols: PTY_COLS, rows: PTY_ROWS });
-  const reader = terminal.output.getReader();
-  const encoder = new TextEncoder();
-  const decoder = new TextDecoder();
-  const state: PtyTranscriptState = { transcript: "", chunkEnds: [], readDone: false };
-  const pump = drainTerminalOutput(reader, decoder, state);
+  const terminal = runtime.openTerminal({ cols: PTY_COLS, rows: PTY_ROWS })
+  const reader = terminal.output.getReader()
+  const encoder = new TextEncoder()
+  const decoder = new TextDecoder()
+  const state: PtyTranscriptState = { transcript: "", chunkEnds: [], readDone: false }
+  const pump = drainTerminalOutput(reader, decoder, state)
 
   const proc = runtime.spawn(shellPath, Array.from(args), {
     cwd: "/",
@@ -533,7 +531,7 @@ export function startWafflePtyShell(
     },
     terminal,
     deadlineMs: PTY_STEP_TIMEOUT_MS * 3,
-  });
+  })
 
   return {
     send: (text) => writeTerminalInput(terminal, encoder, text),
@@ -544,38 +542,38 @@ export function startWafflePtyShell(
     waitForExit: (timeoutMs = PTY_STEP_TIMEOUT_MS) =>
       awaitPtyExit(proc, terminal, pump, state, timeoutMs),
     close: async () => {
-      await proc.kill().catch(() => undefined);
-      terminal.close();
-      await reader.cancel().catch(() => undefined);
-      await pump.catch(() => undefined);
+      await proc.kill().catch(() => undefined)
+      terminal.close()
+      await reader.cancel().catch(() => undefined)
+      await pump.catch(() => undefined)
     },
-  };
+  }
 }
 
 /** Presses Enter a few times and counts the writes each new prompt took. */
 export async function countPromptWrites(pty: InteractivePtySession): Promise<number[]> {
-  const counts: number[] = [];
-  let cursor = await pty.waitFor(SHELL_PROMPT, 0);
+  const counts: number[] = []
+  let cursor = await pty.waitFor(SHELL_PROMPT, 0)
   for (let repeat = 0; repeat < REDRAW_REPEATS; repeat += 1) {
-    await pty.send("\n");
-    cursor = await pty.waitFor(SHELL_PROMPT, cursor);
-    counts.push(pty.writesBetween(cursor - SHELL_PROMPT.length, cursor));
+    await pty.send("\n")
+    cursor = await pty.waitFor(SHELL_PROMPT, cursor)
+    counts.push(pty.writesBetween(cursor - SHELL_PROMPT.length, cursor))
   }
-  return counts;
+  return counts
 }
 
 /** Types a line, has the shell redraw it with Ctrl-L and counts the writes each redraw took. */
 export async function countLineRedrawWrites(pty: InteractivePtySession): Promise<number[]> {
-  const line = "echo hi";
-  const counts: number[] = [];
-  const typedFrom = pty.output().length;
-  await pty.send(line);
-  let cursor = await pty.waitFor(line, typedFrom);
+  const line = "echo hi"
+  const counts: number[] = []
+  const typedFrom = pty.output().length
+  await pty.send(line)
+  let cursor = await pty.waitFor(line, typedFrom)
   for (let repeat = 0; repeat < REDRAW_REPEATS; repeat += 1) {
-    const redrawFrom = cursor;
-    await pty.send("\x0c");
-    cursor = await pty.waitFor(`${SHELL_PROMPT}${line}`, cursor);
-    counts.push(pty.writesBetween(redrawFrom, cursor));
+    const redrawFrom = cursor
+    await pty.send("\x0c")
+    cursor = await pty.waitFor(`${SHELL_PROMPT}${line}`, cursor)
+    counts.push(pty.writesBetween(redrawFrom, cursor))
   }
-  return counts;
+  return counts
 }
