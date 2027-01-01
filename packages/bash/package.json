@@ -19,5 +19,5 @@
     "test:wasi": "bun test tests/bash-wasi.test.ts && node --test tests/usual-forks.test.ts",
     "typecheck": "tsc -p ."
   },
-  "waffleHostInterface": 10
+  "waffleHostInterface": 11
 }
