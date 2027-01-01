@@ -4,7 +4,7 @@ import { compiledSourceNotices } from "../../../tools/notices/compiled-sources.t
 import { systemLibraryNotices } from "../../../tools/notices/library-notices.ts"
 import { goModuleUrl } from "../../../tools/offline/go-archives.ts"
 import { FAMILY } from "../../../tools/release-schema.ts"
-import { compiled, modules, readLicense, root, upstream } from "./source.ts"
+import { compiled, modules, readLicense, root, separateNotices, upstream } from "./source.ts"
 
 const text = [
   `## yq ${upstream.version} (${upstream.spdx})\n${upstream.archive.url}`,
@@ -15,8 +15,8 @@ const text = [
   modules
     .map((module) => `${module.path} ${module.version} (${module.spdx})\n${goModuleUrl(module)}`)
     .join("\n"),
-  compiledSourceNotices(compiled),
-  systemLibraryNotices(FAMILY.YQ),
-].join("\n\n")
+]
+  .concat(separateNotices(), compiledSourceNotices(compiled), systemLibraryNotices(FAMILY.YQ))
+  .join("\n\n")
 mkdirSync(join(root, "dist"), { recursive: true })
 writeFileSync(join(root, "dist/THIRD_PARTY_NOTICES.txt"), text)

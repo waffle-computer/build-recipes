@@ -100,7 +100,7 @@
     {
       "path": "github.com/hashicorp/hcl/v2",
       "version": "v2.25.0",
-      "spdx": "MPL-2.0",
+      "spdx": "MPL-2.0 AND Unicode-3.0",
       "archiveSha256": "983c3197df7ce636127e4300c285782eaa0f70b55ae421c6885684c2321b85c2",
       "archiveBytes": 634169
     },
@@ -184,7 +184,7 @@
     {
       "path": "golang.org/x/text",
       "version": "v0.45.0",
-      "spdx": "BSD-3-Clause",
+      "spdx": "BSD-3-Clause AND ICU AND Unicode-3.0",
       "archiveSha256": "548fc71c2caac7220b40ec9df5dd11f66f75879f9e27e674804825fb008521a0",
       "archiveBytes": 7338630
     },
@@ -194,6 +194,52 @@
       "spdx": "Apache-2.0 AND MIT",
       "archiveSha256": "06fd129dc0c517aacd9d50d1dfafa2b9aea04017959786aa77edf3a21d00cb00",
       "archiveBytes": 680219
+    }
+  ],
+  "notices": [
+    {
+      "file": "goxml2json.txt",
+      "source": "https://raw.githubusercontent.com/basgys/goxml2json/652b277a9313806ef04f7c0cb0205dd455c4f344/LICENSE",
+      "sha256": "39a67951d56adb602a1952b56251fba311ed84a6bec8b60ba1277ed232556645",
+      "spdx": "MIT",
+      "covers": ["yq/pkg/yqlib/decoder_xml.go"]
+    },
+    {
+      "file": "ICU.txt",
+      "source": "https://raw.githubusercontent.com/unicode-org/icu-data/f2a66d05807e8ce6307668a595198dae4538c34d/LICENSE",
+      "sha256": "f72db45707e93c90c4bf400edfa5d38ce44fe692789e385548e627459c1bf6c9",
+      "spdx": "ICU AND Unicode-3.0",
+      "covers": ["modules/golang.org/x/text@v0.45.0/encoding/charmap/tables.go"]
+    },
+    {
+      "file": "Unicode-3.0.txt",
+      "source": "https://www.unicode.org/license.txt",
+      "sha256": "e7a93b009565cfce55919a381437ac4db883e9da2126fa28b91d12732bc53d96",
+      "spdx": "Unicode-3.0",
+      "covers": [
+        "modules/github.com/hashicorp/hcl/v2@v2.25.0/hclsyntax/scan_tokens.go",
+        "modules/golang.org/x/text@v0.45.0/internal/language/compact/parents.go",
+        "modules/golang.org/x/text@v0.45.0/internal/language/compact/tables.go",
+        "modules/golang.org/x/text@v0.45.0/internal/language/tables.go",
+        "modules/golang.org/x/text@v0.45.0/language/tables.go",
+        "modules/golang.org/x/text@v0.45.0/unicode/norm/tables17.0.0.go"
+      ]
+    },
+    {
+      "file": "WHATWG.txt",
+      "source": "https://raw.githubusercontent.com/whatwg/html/2a1c38ff159196f3039b6578c56355bd6ed11400/LICENSE",
+      "sha256": "85dc6f5ccb57a6fe8c33d158f9fc8fc7ee5655a5d3db2cdd131c6a3d0f48a864",
+      "spdx": "BSD-3-Clause",
+      "covers": [
+        "modules/golang.org/x/net@v0.65.0/html/atom/table.go",
+        "modules/golang.org/x/net@v0.65.0/html/entity.go",
+        "modules/golang.org/x/text@v0.45.0/encoding/charmap/tables.go",
+        "modules/golang.org/x/text@v0.45.0/encoding/htmlindex/tables.go",
+        "modules/golang.org/x/text@v0.45.0/encoding/japanese/tables.go",
+        "modules/golang.org/x/text@v0.45.0/encoding/korean/tables.go",
+        "modules/golang.org/x/text@v0.45.0/encoding/simplifiedchinese/tables.go",
+        "modules/golang.org/x/text@v0.45.0/encoding/traditionalchinese/tables.go"
+      ]
     }
   ]
 }

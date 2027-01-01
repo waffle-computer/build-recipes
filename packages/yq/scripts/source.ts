@@ -28,7 +28,7 @@ import { readPinnedUpstreamArchive, sha256Hex } from "../../../tools/runtime-boo
 import lock from "../sources.lock.json" with { type: "json" }
 
 export const root = resolve(import.meta.dirname, "..")
-export const { upstream, go, modules } = lock
+export const { upstream, go, modules, notices } = lock
 export const compiled: CompiledUpstream = {
   name: FAMILY.YQ,
   directory: root,
@@ -44,15 +44,17 @@ const proxy = join(sources, "proxy")
 const COMPILED_FILES =
   '{{if not .Standard}}{{$folder := .Dir}}{{range .GoFiles}}{{$folder}}/{{.}}{{"\\n"}}{{end}}{{end}}'
 /**
- * What the character table of go-textseg is generated from. Unicode's license is in this folder, which
- * is below the compiled files and not above them.
+ * The data that tables of these modules are generated from. go-textseg has Unicode's license beside it,
+ * which is below the compiled files and not above them.
  */
-const TEXTSEG = "github.com/apparentlymart/go-textseg/v17"
-const TEXTSEG_TABLES = [
-  "DerivedCoreProperties",
-  "auxiliary/GraphemeBreakProperty",
-  "emoji/emoji-data",
-]
+const TABLE_DATA: Readonly<Record<string, readonly string[]>> = {
+  "github.com/apparentlymart/go-textseg/v17": [
+    "textseg/internal/charprops/ucd/DerivedCoreProperties.txt",
+    "textseg/internal/charprops/ucd/auxiliary/GraphemeBreakProperty.txt",
+    "textseg/internal/charprops/ucd/emoji/emoji-data.txt",
+  ],
+  "github.com/hashicorp/hcl/v2": ["hclsyntax/unicode_derived.rl"],
+}
 /** go-json has Go's own tests in this folder, under Go's license. */
 const TEST_FOLDER = /(^|\/)stdtest\//
 /** `unzip` ends with this when the archive has no such file. */
@@ -64,10 +66,26 @@ export interface PreparedYq {
   readonly env: NodeJS.ProcessEnv
 }
 
-export function readLicense() {
-  const bytes = readFileSync(join(root, "licenses/LICENSE.yq"))
-  assert.equal(sha256Hex(bytes), upstream.licenseSha256, "Changed license: LICENSE.yq")
+function readPinnedLicense(file: string, digest: string) {
+  const bytes = readFileSync(join(root, "licenses", file))
+  assert.equal(sha256Hex(bytes), digest, `Changed license: ${file}`)
   return bytes.toString("utf8")
+}
+
+export const readLicense = () => readPinnedLicense("LICENSE.yq", upstream.licenseSha256)
+
+/**
+ * The licenses of code and data that yq and its modules have from elsewhere and name without a license
+ * text, each with the compiled files it applies to.
+ */
+export function separateNotices() {
+  return notices.map(({ file, source, sha256, spdx, covers }) =>
+    [
+      `## ${file} (${spdx})\n${source}`,
+      `Parts of these files are under this license:\n${covers.join("\n")}`,
+      readPinnedLicense(file, sha256),
+    ].join("\n\n"),
+  )
 }
 
 /** The file of a pinned archive, from WAFFLE_UPSTREAM_ARCHIVE_DIR when set. */
@@ -152,10 +170,9 @@ function verifyModuleLicenses({ files, inputs }: Pick<CompiledSources, "files" |
 
 /** Files that compiled ones are generated from, as paths inside of `sources`. */
 function generatorInputs() {
-  const textseg = modules.find(({ path }) => path === TEXTSEG)
-  assert(textseg, `No module ${TEXTSEG}`)
-  const folder = `${moduleFolder(textseg)}/textseg/internal/charprops/ucd`
-  return TEXTSEG_TABLES.map((name) => `${folder}/${name}.txt`)
+  return modules.flatMap((module) =>
+    (TABLE_DATA[module.path] ?? []).map((file) => `${moduleFolder(module)}/${file}`),
+  )
 }
 
 /** Unpacks the program, Go and the modules. */

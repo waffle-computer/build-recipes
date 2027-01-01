@@ -51,4 +51,4 @@ bun run --cwd packages/yq build:native
 bun scripts/record-linux-cases.ts packages/yq/tests/linux-cases.ts packages/yq/tests/linux-recording.json ARCHIVE_SHA256 yq=packages/yq/.build/native/yq
 ```
 
-After a new version, also run `node packages/yq/scripts/build-yq.ts --record`. It lists the files that Go compiles and collects their notices. For a new Go, put its version into `tools/licenses/go-std/VERSION` and run `bun scripts/record-library-notices.ts go-std GOROOT`.
+After a new version, also run `node packages/yq/scripts/build-yq.ts --record`. It lists the files that Go compiles and collects their notices. `notices` in `sources.lock.json` has the licenses of data and code that modules name without a text; its paths contain the version of each module. For a new Go, put its version into `tools/licenses/go-std/VERSION` and run `bun scripts/record-library-notices.ts go-std GOROOT`.

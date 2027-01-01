@@ -1,5 +1,5 @@
 {
-  "pin": "93131dc5f7c756af4ad6d1bf5cbb8e22a7866960ee4623e00e4f2cad0ff12177",
+  "pin": "38c71650f3a06a276af95d7c95dd8b798bd4c2a7a58e6305b41cb7ea8b586c50",
   "files": [
     "modules/github.com/a8m/envsubst@v1.4.3/parse/env.go",
     "modules/github.com/a8m/envsubst@v1.4.3/parse/lex.go",
@@ -756,7 +756,8 @@
   "inputs": [
     "modules/github.com/apparentlymart/go-textseg/v17@v17.0.1/textseg/internal/charprops/ucd/DerivedCoreProperties.txt",
     "modules/github.com/apparentlymart/go-textseg/v17@v17.0.1/textseg/internal/charprops/ucd/auxiliary/GraphemeBreakProperty.txt",
-    "modules/github.com/apparentlymart/go-textseg/v17@v17.0.1/textseg/internal/charprops/ucd/emoji/emoji-data.txt"
+    "modules/github.com/apparentlymart/go-textseg/v17@v17.0.1/textseg/internal/charprops/ucd/emoji/emoji-data.txt",
+    "modules/github.com/hashicorp/hcl/v2@v2.25.0/hclsyntax/unicode_derived.rl"
   ],
   "licenses": {
     "included": [
