@@ -13,7 +13,7 @@ Every family of programs in a Waffle release has a source archive, `<family>-sou
 
 ## Tools
 
-On Linux x86-64, with a C compiler, `make`, `bison`, `cmake`, `ninja` and Python 3:
+On Linux x86-64, install a C compiler, `make`, `bison`, `cmake`, `ninja`, Python 3 and the tools below. GNU tar uses `xz` to extract `.tar.xz` sources, including GNU grep, Git and Python. For `grep -P`, the grep recipe also needs `bzip2` to extract `pcre2-10.50.tar.bz2`.
 
 | Tool                                                                                                                       | Version | SHA-256                                                            |
 | -------------------------------------------------------------------------------------------------------------------------- | ------- | ------------------------------------------------------------------ |
