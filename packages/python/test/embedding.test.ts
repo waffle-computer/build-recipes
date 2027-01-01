@@ -16,6 +16,7 @@ import { withPinnedProgramPreparation } from "../../../tools/wafflify-cli.ts"
 import { LIBPYTHON_TARGET, libpythonToolchain, readLibpython } from "../scripts/libpython.ts"
 import { archiveName, fromReleaseStdlibDescriptor } from "../scripts/stdlib.ts"
 import { createPythonPayload } from "../src/python-payload.ts"
+import { sqlitePatternsCase } from "./sqlite-case.ts"
 
 const packageRoot = resolve(import.meta.dirname, "..")
 const repositoryRoot = resolve(packageRoot, "../..")
@@ -58,6 +59,17 @@ function stdlibPayload() {
     archive: new Uint8Array(readFileSync(resolve(distDir, archiveName))),
   }
 }
+
+/**
+ * Runs the script in a second thread, whose stack is its own. The flush puts its lines before those
+ * that the C program prints.
+ */
+const SQLITE_THREAD_SCRIPT = `import threading
+thread = threading.Thread(target=exec, args=(${JSON.stringify(sqlitePatternsCase.script)}, {}))
+thread.start()
+thread.join()
+print("joined", flush=True)
+`
 
 /** The DB-API level of a build whose threads may share connections. */
 const SQLITE_SERIALIZED = 3
@@ -127,6 +139,14 @@ test("threaded libpython embeds CPython with real threads on the Waffle runtime"
     assert.equal(result.re, "a<1>b<22>")
     assert.deepEqual(result.platform, ["wasi", "wasm32-wasi"])
     assert.deepEqual(JSON.parse(cReport), { cThreads: C_THREADS })
+
+    const patterns = await runtime.run(smokePath, [SQLITE_THREAD_SCRIPT], { deadlineMs: 60_000 })
+    assert.equal(decoder.decode(patterns.stderr.bytes), "")
+    assert.equal(
+      decoder.decode(patterns.stdout.bytes),
+      `${sqlitePatternsCase.stdout}joined\n{"cThreads": ${C_THREADS}}\n`,
+    )
+    assert.deepEqual(patterns.exit, run.exit)
   } finally {
     await installation?.dispose()
     await payload.dispose()
