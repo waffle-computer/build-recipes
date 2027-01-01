@@ -98,6 +98,8 @@ export interface EnsureOptions {
   readonly storeRoot?: string
   readonly env?: NodeJS.ProcessEnv
   readonly recordSources?: RecordSources
+  /** A sysroot of the pinned release, C++ included. Without it the build installs the pinned one. */
+  readonly sysroot?: string | undefined
 }
 
 export function defaultStoreRoot(env: NodeJS.ProcessEnv = process.env): string {
@@ -157,6 +159,7 @@ interface BuildRequest {
   /** The resolved host tools and the scrubbed environment every CMake step runs in. */
   readonly host: StaticLibraryHost
   readonly recordSources: RecordSources | undefined
+  readonly sysroot: string | undefined
 }
 
 /**
@@ -263,11 +266,12 @@ function testToolchain(
   env: NodeJS.ProcessEnv,
   host: StaticLibraryHost,
   recipe: StaticLibraryRecipe,
+  sysroot?: string,
 ): { readonly toolchain: Toolchain; readonly link: ExecutableLink } {
   const stackBytes = TEST_EXECUTABLE_STACK_BYTES
   if (target === NATIVE_TARGET) return { toolchain: nativeToolchain(host), link: { stackBytes } }
   const memory = admittedTestMemory(recipe.testMemory, target)
-  const toolchain = wasmToolchain(target, env, host, memory.maxBytes)
+  const toolchain = wasmToolchain(target, env, host, memory.maxBytes, sysroot)
   const locks = recipe.fileLocks ? ["-DWAFFLE_LOCKS=ON"] : []
   return {
     toolchain: { ...toolchain, cmakeArgs: toolchain.cmakeArgs.concat(locks) },
@@ -299,7 +303,13 @@ async function buildLibrary(request: BuildRequest): Promise<void> {
   const recipe = request.recipe
   const source = await prepareSource(request.library, request.lock[request.library], request.env)
   if (!request.recordSources) verifySource(request, source)
-  const { toolchain, link } = testToolchain(request.target, request.env, request.host, recipe)
+  const { toolchain, link } = testToolchain(
+    request.target,
+    request.env,
+    request.host,
+    recipe,
+    request.sysroot,
+  )
   const scratch = mkdtempSync(join(scratchBase(request.env), `waffle-static-${request.library}-`))
   const stage = `${request.entry}.staging-${process.pid}`
   try {
@@ -419,6 +429,7 @@ export async function ensureStaticLibraries(
         env,
         host,
         recordSources: options.recordSources,
+        sysroot: options.sysroot,
       })
     }
     verifyStoreEntry(entry, key)
