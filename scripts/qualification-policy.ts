@@ -548,6 +548,14 @@ export const QUALIFICATION_POLICY_BY_FAMILY: Readonly<
     expectedStatus: 0,
     expectedStdoutContains: "GNU patch 2.8",
   }),
+  [FAMILY.LIBARCHIVE]: hostedRunPolicy({
+    family: FAMILY.LIBARCHIVE,
+    programId: "unzip",
+    path: "/usr/bin/unzip",
+    argv: ["--version"],
+    expectedStatus: 0,
+    expectedStdoutContains: "libarchive 3.8.12",
+  }),
   [FAMILY.PYTHON]: hostedRunPolicy({
     family: FAMILY.PYTHON,
     programId: "python",
