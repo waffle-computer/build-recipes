@@ -4,7 +4,12 @@ import { WASI_THREADS_TARGET, wasiTarget, type WasiTarget } from "@waffle-os/run
 import type { OfflineRawRebuildCallback } from "../tools/offline/family-offline-proof.ts"
 import type { OnboardedFamily } from "../tools/family-spec.ts"
 import { findLinkedRoute, LINKED_ARTIFACTS } from "../tools/linked-artifacts.ts"
-import { BLENDER_LINKED_ROUTE_ID, FAMILY, type KnownFamily } from "../tools/release-schema.ts"
+import {
+  BLENDER_LINKED_ROUTE_ID,
+  FAMILY,
+  STRINGS_PROGRAM_ID,
+  type KnownFamily,
+} from "../tools/release-schema.ts"
 
 export const REPO_ROOT = resolve(import.meta.dirname, "..")
 export interface GateCommand {
@@ -86,12 +91,13 @@ function offlineRawRebuild(
 }
 
 function singleProgramSpec(
-  family: typeof FAMILY.BTOP | typeof FAMILY.FASTFETCH | typeof FAMILY.SQLITE3,
+  family: typeof FAMILY.BINUTILS | typeof FAMILY.BTOP | typeof FAMILY.FASTFETCH | typeof FAMILY.SQLITE3,
   target: WasiTarget,
+  program: string = family,
 ): FamilyProducerSpec {
   const cwd = pkgDir(family)
-  const route = findLinkedRoute(family, family, target)
-  assert(route, `No ${target} route for ${family}`)
+  const route = findLinkedRoute(family, program, target)
+  assert(route, `No ${target} route for ${family}/${program}`)
   const routeId = route.id
   const gate = (script: string, name = script): GateCommand => ({
     name: `${family}:${name}`,
@@ -107,7 +113,7 @@ function singleProgramSpec(
     buildSteps: [prepare, gate("build"), notices],
     postRestoreBuildSteps: [prepare, notices],
     verifySteps: [gate("test:source"), gate("test:wasi"), gate("typecheck")],
-    rawRoutes: [{ routeId, wasmPath: resolve(cwd, `.build/${family}.wasm`) }],
+    rawRoutes: [{ routeId, wasmPath: resolve(cwd, `.build/${program}.wasm`) }],
     rebuildRaw: offlineRawRebuild(family, routeId, target),
   }
 }
@@ -234,6 +240,7 @@ export function buildFamilySpecs(): Readonly<Record<OnboardedFamily, FamilyProdu
       ],
       rebuildRaw: offlineRawRebuild(FAMILY.BASH, "bash-gnu-c"),
     },
+    [FAMILY.BINUTILS]: singleProgramSpec(FAMILY.BINUTILS, wasiTarget, STRINGS_PROGRAM_ID),
     [FAMILY.BTOP]: singleProgramSpec(FAMILY.BTOP, WASI_THREADS_TARGET),
     [FAMILY.FASTFETCH]: singleProgramSpec(FAMILY.FASTFETCH, wasiTarget),
     coreutils: {

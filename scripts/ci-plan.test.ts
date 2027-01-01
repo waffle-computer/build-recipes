@@ -489,7 +489,9 @@ describe("ci-plan matrix selection", () => {
       changedFiles: null,
     })
     const formatted = formatGithubOutputs(plan)
-    expect(formatted).toContain('families={"family":["awk","bash","btop","coreutils","dash"')
+    expect(formatted).toContain(
+      'families={"family":["awk","bash","binutils","btop","coreutils","dash"',
+    )
     expect(formatted).toContain("has_families=true\n")
     expect(formatted).toContain("has_pair_qualify=true\n")
     expect(formatted).toContain(

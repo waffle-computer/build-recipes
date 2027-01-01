@@ -7,6 +7,7 @@ import {
   FAMILY,
   HOSTCTL_PROGRAM_ID,
   INIT_PROGRAM_ID,
+  STRINGS_PROGRAM_ID,
   type BrowserEngine,
   type KnownFamily,
 } from "../tools/release-schema.ts"
@@ -233,6 +234,14 @@ export const QUALIFICATION_POLICY_BY_FAMILY: Readonly<
     argv: ["-c", "echo consumer-ok"],
     expectedStatus: 0,
     expectedStdout: "consumer-ok\n",
+  }),
+  [FAMILY.BINUTILS]: hostedRunPolicy({
+    family: FAMILY.BINUTILS,
+    programId: STRINGS_PROGRAM_ID,
+    path: "/usr/bin/strings",
+    argv: ["--version"],
+    expectedStatus: 0,
+    expectedStdoutContains: "GNU strings (GNU Binutils) 2.47",
   }),
   [FAMILY.BLENDER]: {
     probes: [

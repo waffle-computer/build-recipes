@@ -20,6 +20,7 @@ import {
 export const ONBOARDED_FAMILIES_LIST = [
   FAMILY.AWK,
   FAMILY.BASH,
+  FAMILY.BINUTILS,
   FAMILY.BTOP,
   FAMILY.COREUTILS,
   FAMILY.DASH,
@@ -175,6 +176,24 @@ export const FAMILY_LICENSE_METADATA: Readonly<Record<KnownFamily, FamilyLicense
         publicFilename: "bash-license-LICENSE.LGPL-2.1.txt",
       },
     ],
+  },
+  [FAMILY.BINUTILS]: {
+    declaredSpdx:
+      "GPL-3.0-or-later AND GPL-2.0-or-later AND LGPL-2.1-or-later AND LGPL-2.0-or-later AND BSD-3-Clause AND Zlib",
+    packageLicenseFiles: [
+      { sourceRelative: "licenses/GPL-3.0.txt", publicFilename: "binutils-license-GPL-3.0.txt" },
+    ],
+    // libiberty's files keep the license their own header names, and the DWARF headers add the GCC exception.
+    extraLicenseFiles: [
+      "GPL-2.0.txt",
+      "GCC-exception-3.1.txt",
+      "LGPL-2.1.txt",
+      "LGPL-2.0.txt",
+      "zlib.txt",
+    ].map((name) => ({
+      sourceRelative: `licenses/${name}`,
+      publicFilename: `binutils-license-${name}`,
+    })),
   },
   [FAMILY.BLENDER]: BLENDER_LICENSE_METADATA,
   [FAMILY.BTOP]: BTOP_LICENSE_METADATA,
@@ -357,6 +376,7 @@ export const FAMILY_LICENSE_METADATA: Readonly<Record<KnownFamily, FamilyLicense
 export const FAMILY_BUILD_GATES: Readonly<Record<KnownFamily, readonly string[]>> = {
   awk: ["awk:build", "awk:notices"],
   bash: ["bash:prepare", "bash:native", "bash:build", "bash:notices"],
+  [FAMILY.BINUTILS]: ["binutils:prepare", "binutils:build", "binutils:notices"],
   [FAMILY.BLENDER]: ["blender:test-data", "blender:install", "blender:stage"],
   [FAMILY.BTOP]: ["btop:prepare", "btop:build", "btop:notices"],
   coreutils: [
@@ -400,6 +420,7 @@ export const FAMILY_VERIFY_GATES: Readonly<Record<KnownFamily, readonly string[]
     "awk:typecheck",
   ],
   bash: ["bash:test:source", "bash:typecheck", "bash:test:wasi"],
+  [FAMILY.BINUTILS]: ["binutils:test:source", "binutils:test:wasi", "binutils:typecheck"],
   [FAMILY.BLENDER]: [
     "blender:test:unit",
     "blender:test:limits",
@@ -479,6 +500,7 @@ export const FAMILY_VERIFY_GATES: Readonly<Record<KnownFamily, readonly string[]
 export const FAMILY_RESTORE_GATES: Readonly<Record<OnboardedFamily, readonly string[]>> = {
   awk: ["awk:staged-cache:restore", "awk:notices"],
   bash: ["bash:staged-cache:restore", "bash:prepare", "bash:notices"],
+  [FAMILY.BINUTILS]: ["binutils:staged-cache:restore", "binutils:prepare", "binutils:notices"],
   [FAMILY.BTOP]: ["btop:staged-cache:restore", "btop:prepare", "btop:notices"],
   coreutils: [
     "coreutils:staged-cache:restore",
@@ -504,6 +526,7 @@ export const FAMILY_RESTORE_GATES: Readonly<Record<OnboardedFamily, readonly str
 export const FAMILY_EXTRA_EVIDENCE_FILES: Readonly<Record<KnownFamily, readonly string[]>> = {
   awk: ["dist/awk.sizes.json"],
   bash: ["dist/bash.sizes.json", "dist/bash.source.json"],
+  [FAMILY.BINUTILS]: ["dist/strings.sizes.json"],
   [FAMILY.BLENDER]: [],
   [FAMILY.BTOP]: ["dist/btop.sizes.json"],
   coreutils: [],
@@ -857,6 +880,32 @@ function familyOwnUpstreams(
           "bash-license-LICENSE.LGPL-2.1.txt",
           "bash-NOTICES.txt",
         ],
+      },
+    ]
+  }
+  if (family === FAMILY.BINUTILS) {
+    const { upstream } = raw as typeof import("../packages/binutils/sources.lock.json")
+    const { zlib } = upstream.bundled
+    return [
+      {
+        name: upstream.name,
+        version: upstream.version,
+        declaredSpdx: upstream.license,
+        licenseTextPaths: [
+          "binutils-license-GPL-3.0.txt",
+          "binutils-license-GPL-2.0.txt",
+          "binutils-license-GCC-exception-3.1.txt",
+          "binutils-license-LGPL-2.1.txt",
+          "binutils-license-LGPL-2.0.txt",
+          "binutils-NOTICES.txt",
+        ],
+      },
+      {
+        name: zlib.name,
+        version: zlib.version,
+        declaredSpdx: zlib.license,
+        source: upstream.archive,
+        licenseTextPaths: ["binutils-license-zlib.txt"],
       },
     ]
   }
