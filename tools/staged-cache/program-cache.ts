@@ -24,6 +24,7 @@ import {
   BASH_PROGRAM_ID,
   BTOP_PROGRAM_ID,
   DASH_PROGRAM_ID,
+  DIFFUTILS_PROGRAM_IDS,
   FAMILY,
   HOSTCTL_PROGRAM_ID,
   INIT_PROGRAM_ID,
@@ -184,11 +185,8 @@ export const familySnapshotSpecs: Readonly<Record<StagedProgramFamily, FamilySna
   diffutils: {
     family: "diffutils",
     packageDir: "packages/diffutils",
-    rawDir: "packages/diffutils/.build/build/src",
-    rawPrograms: [
-      { name: "diff", rawFile: "diff" },
-      { name: "cmp", rawFile: "cmp" },
-    ],
+    rawDir: "packages/diffutils/.build/raw",
+    rawPrograms: DIFFUTILS_PROGRAM_IDS.map((name) => ({ name, rawFile: name })),
     usesLocales: false,
     excludedDistFiles: ["dist/THIRD_PARTY_NOTICES.txt"],
     recreatePublic: false,

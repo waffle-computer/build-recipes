@@ -68,6 +68,7 @@ import {
   expectedAssetBase,
   expectedMediaTypeForFilename,
   FAMILY,
+  ORDINARY_CONTINUATION_PROGRAM_IDS,
   PYTHON_STDLIB_PAYLOAD,
   RELEASE_OPERATIONS,
   RELEASE_SCHEMA_VERSION,
@@ -279,9 +280,7 @@ function selectProgramTemplate(
   },
 ): StagedTemplate {
   if (programId === "git") return templates.gitTemplate
-  if (["bash", "dash", "file", "init"].includes(programId)) {
-    return templates.shellTemplate
-  }
+  if (ORDINARY_CONTINUATION_PROGRAM_IDS.has(programId)) return templates.shellTemplate
   if (hasSymbols) return templates.symbolsTemplate
   return templates.plainTemplate
 }

@@ -89,6 +89,9 @@ export const BLENDER_PROGRAM_ID = FAMILY.BLENDER
 export const BLENDER_LINKED_ROUTE_ID = "blender-upstream-cxx"
 export const BTOP_PROGRAM_ID = FAMILY.BTOP
 export const GIT_PROGRAM_ID = "git"
+export const DIFFUTILS_PROGRAM_IDS = ["diff", "cmp", "diff3", "sdiff"] as const
+/** They start `diff` with `fork`. */
+export const DIFFUTILS_FORK_PROGRAM_IDS = ["diff3", "sdiff"] as const
 export const DASH_PROGRAM_ID = "dash"
 export const BASH_PROGRAM_ID = "bash"
 export const HOSTCTL_PROGRAM_ID = "hostctl"
@@ -149,7 +152,7 @@ export const CANONICAL_PROGRAMS: Readonly<Record<CanonicalFamily, readonly strin
     "which",
   ],
   [FAMILY.DASH]: [DASH_PROGRAM_ID],
-  diffutils: ["cmp", "diff"],
+  diffutils: DIFFUTILS_PROGRAM_IDS.toSorted(),
   [FAMILY.FASTFETCH]: [FAMILY.FASTFETCH],
   [FAMILY.FILE]: [FAMILY.FILE],
   findutils: ["find", "xargs"],
@@ -170,7 +173,7 @@ export const CANONICAL_PROGRAMS: Readonly<Record<CanonicalFamily, readonly strin
   [FAMILY.UTIL_LINUX]: ["column", "rev"],
 } as const
 
-export const CANONICAL_PROGRAM_COUNT = 75
+export const CANONICAL_PROGRAM_COUNT = 77
 
 export const RELEASE_PROGRAMS: Readonly<Record<KnownFamily, readonly string[]>> = {
   ...CANONICAL_PROGRAMS,
@@ -228,6 +231,7 @@ export const ORDINARY_CONTINUATION_PROGRAM_IDS: ReadonlySet<string> = new Set([
   BASH_PROGRAM_ID,
   FAMILY.FILE,
   INIT_PROGRAM_ID,
+  ...DIFFUTILS_FORK_PROGRAM_IDS,
 ])
 export const THREADED_PROGRAM_IDS: ReadonlySet<string> = new Set([
   BLENDER_PROGRAM_ID,

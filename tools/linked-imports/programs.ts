@@ -221,6 +221,29 @@ const contracts: readonly [readonly string[], Readonly<Record<string, string>>][
     },
   ],
   [
+    ["diffutils-gnu-fork-c/diff3"],
+    {
+      runtime_fs: "fd_add_seals fd_filestat_ext fd_get_seals path_open_mode",
+      runtime_proc:
+        "claim_signal clock_nanosleep exec fd_cloexec fd_dup fork_reserve fork_resume pipe2 signal signal_mask waitid",
+      wafflify: "suspend",
+      wasi_snapshot_preview1:
+        "args_get args_sizes_get environ_get environ_sizes_get fd_close fd_fdstat_get fd_fdstat_set_flags fd_filestat_get fd_read fd_renumber fd_seek fd_tell fd_write path_open poll_oneoff proc_exit",
+    },
+  ],
+  [
+    ["diffutils-gnu-fork-c/sdiff"],
+    {
+      runtime_fs:
+        "fd_add_seals fd_filestat_ext fd_get_seals path_create_directory_mode path_filestat_ext path_open_mode",
+      runtime_proc:
+        "claim_signal clock_nanosleep exec fd_cloexec fd_dup fork_reserve fork_resume kill kill_group pipe2 probe_process process_id signal signal_mask waitid",
+      wafflify: "suspend",
+      wasi_snapshot_preview1:
+        "args_get args_sizes_get clock_time_get environ_get environ_sizes_get fd_close fd_fdstat_get fd_fdstat_set_flags fd_filestat_get fd_read fd_seek fd_write path_create_directory path_filestat_get path_open path_unlink_file poll_oneoff proc_exit random_get",
+    },
+  ],
+  [
     [
       "coreutils-utilities-crate-rust/cat",
       "coreutils-utilities-crate-rust/seq",
