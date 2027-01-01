@@ -532,6 +532,14 @@ export const QUALIFICATION_POLICY_BY_FAMILY: Readonly<
     expectedStatus: 0,
     expectedStdout: '"consumer-ok"\n',
   }),
+  [FAMILY.LESS]: hostedRunPolicy({
+    family: FAMILY.LESS,
+    programId: FAMILY.LESS,
+    path: "/usr/bin/less",
+    argv: ["--version"],
+    expectedStatus: 0,
+    expectedStdoutContains: "less 710",
+  }),
   [FAMILY.PATCH]: hostedRunPolicy({
     family: FAMILY.PATCH,
     programId: FAMILY.PATCH,

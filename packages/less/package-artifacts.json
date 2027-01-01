@@ -1,0 +1,28 @@
+{
+  "files": [
+    "dist/less.wasm",
+    "dist/less-program.json",
+    "dist/less.wasm.gz",
+    "dist/less.wasm.br",
+    "dist/lessecho.wasm",
+    "dist/lessecho-program.json",
+    "dist/lessecho.wasm.gz",
+    "dist/lessecho.wasm.br",
+    "dist/less.sizes.json",
+    "dist/THIRD_PARTY_NOTICES.txt"
+  ],
+  "programs": [
+    {
+      "id": "less",
+      "target": "wasm32-wasip1",
+      "path": "/usr/bin/less",
+      "aliases": ["/bin/less"]
+    },
+    {
+      "id": "lessecho",
+      "target": "wasm32-wasip1",
+      "path": "/usr/libexec/lessecho",
+      "aliases": []
+    }
+  ]
+}

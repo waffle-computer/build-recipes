@@ -2,6 +2,7 @@ import { gitThreadCases } from "./threads/git-acceptance.ts"
 import { initHostctlAcceptanceCases } from "./browser/init-hostctl-acceptance.ts"
 import { initShutdownAcceptanceCases } from "./browser/init-shutdown-acceptance.ts"
 import { gzipAcceptanceCases } from "../packages/gzip/tests/acceptance.ts"
+import { lessAcceptanceCases } from "../packages/less/tests/acceptance.ts"
 import { patchAcceptanceCases } from "../packages/patch/tests/acceptance.ts"
 import { asyncioCase } from "../packages/python/test/asyncio-case.ts"
 import { sqlite3AcceptanceCases } from "../packages/sqlite3/tests/acceptance.ts"
@@ -555,6 +556,7 @@ export const CANONICAL_FAMILY_ACCEPTANCE_CASES: readonly FamilyAcceptanceCase[] 
     coreutilsAcceptanceCases,
     fileAcceptanceCases,
     gzipAcceptanceCases,
+    lessAcceptanceCases,
     patchAcceptanceCases,
     TAIL_FAMILY_ACCEPTANCE_CASES,
     sqlite3AcceptanceCases,
