@@ -23,7 +23,7 @@ const mode = { raw: "raw-only", prepare: "prepare-only" } as const
 const PROFILE = [
   // Paths of the build machine would differ in every checkout.
   'profile.release.trim-paths="all"',
-  // xan picks one of about 75 commands in one function. Without a cost for each call LLVM puts all commands in there,
+  // xan picks one of over 60 commands in one function. Without a cost for each call LLVM puts all commands in there,
   // and below it `view -p` forks, which a function of that size can't do.
   'profile.release.package.xan.rustflags=["-Cllvm-args=-inline-instr-cost=40"]',
 ]
