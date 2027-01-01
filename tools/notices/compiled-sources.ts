@@ -47,7 +47,7 @@ export interface CompiledSources {
   readonly pin: string
   /** Paths inside the upstream source. */
   readonly files: readonly string[]
-  /** Paths of other files a static library is generated from. A C family has `generated`. */
+  /** Paths of other files that compiled ones are generated from. A C family has `generated`. */
   readonly inputs?: readonly string[]
   readonly unshippedNotices?: UnshippedNotices
   /**

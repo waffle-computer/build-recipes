@@ -660,6 +660,7 @@ describe("release catalog schema", () => {
         { family: "patch", category: LICENSE_POLICY.copyleft, expression: "GPL-3.0-or-later" },
         { family: "sed", category: LICENSE_POLICY.copyleft, expression: "GPL-3.0-or-later" },
         { family: "tree", category: LICENSE_POLICY.copyleft, expression: "GPL-2.0-or-later" },
+        { family: "yq", category: LICENSE_POLICY.copyleft, expression: "MPL-2.0" },
       ]),
     ).not.toThrow()
 

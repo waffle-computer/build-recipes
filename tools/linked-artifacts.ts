@@ -2,6 +2,7 @@ import assert from "node:assert/strict"
 import { readFileSync } from "node:fs"
 import { basename } from "node:path"
 import {
+  GO_MAXIMUM_PAGES,
   ProgramOptimizationLevel,
   VerificationMode,
   verifyWasiGuest,
@@ -21,6 +22,7 @@ import {
   GIT_PROGRAM_ID,
   HOSTCTL_PROGRAM_ID,
   INIT_PROGRAM_ID,
+  type KnownFamily,
   STRINGS_PROGRAM_ID,
 } from "./release-schema.ts"
 import { verifyProgramStack } from "./threads/program-stack.ts"
@@ -50,13 +52,18 @@ export type ForkProfilePolicy = (typeof FORK_PROFILE)[keyof typeof FORK_PROFILE]
 
 export interface LinkedRoute {
   readonly id: string
-  readonly packageName: string
+  readonly packageName: KnownFamily
   readonly commands: readonly string[]
   readonly rawCommandAliases?: Readonly<Record<string, string>>
   readonly target: WasiTarget
   readonly threadMaximumPages?: number
   readonly sharedMemory?: boolean
   readonly forkProfile?: ForkProfilePolicy
+  /**
+   * Go's linker writes no maximum for the memory and the table. `stageProgram` gives the memory this
+   * many pages and checks the program then, so the linked file isn't checked as a guest.
+   */
+  readonly packedMaximumPages?: number
   /** The level `wasm-opt` runs at. The build and its offline replay both use it. Size when omitted. */
   readonly optimizationLevel?: ProgramOptimizationLevel
 }
@@ -289,6 +296,13 @@ export const LINKED_ARTIFACTS: readonly LinkedRoute[] = [
     commands: ["column", "rev"],
     target: wasiTarget,
   },
+  {
+    id: "yq-upstream-go",
+    packageName: FAMILY.YQ,
+    commands: [FAMILY.YQ],
+    target: wasiTarget,
+    packedMaximumPages: GO_MAXIMUM_PAGES,
+  },
 ]
 
 function resolveCanonicalCommand(route: LinkedRoute, rawOrCanonical: string): string {
@@ -329,10 +343,13 @@ function verifyRouteImports(route: LinkedRoute, filePath: string, commandName?: 
   const key = `${route.id}/${canonicalCommand}`
   const expected = linkedImports.get(key)
   assert.ok(expected, `Missing import contract for ${key}`)
-  const actual = fnImports.map((entry) => `${entry.module}.${entry.name}`).toSorted()
+  // Go imports a function once for every package that calls it.
+  const functions = new Set(fnImports.map((entry) => `${entry.module}.${entry.name}`))
+  const actual = Array.from(functions)
+  actual.sort()
   assert.deepEqual(actual, expected, `Retained function imports of ${key}`)
 
-  verifyProgramStack(module, bytes, filePath)
+  verifyProgramStack(route.packageName, module, bytes, filePath)
 
   const threaded = fnImports.some(
     (entry) => entry.module === WASM_MODULE_NAME.WASI && entry.name === WASI_THREAD_SPAWN,
@@ -370,6 +387,7 @@ export function guestVerification(route: LinkedRoute) {
     ...(route.sharedMemory ? { sharedMemory: true } : {}),
     ...(route.forkProfile ? { forkProfile: route.forkProfile } : {}),
     ...(route.threadMaximumPages ? { threadMaximumPages: route.threadMaximumPages } : {}),
+    ...(route.packedMaximumPages ? { privateMaximumPages: route.packedMaximumPages } : {}),
   }
 }
 
@@ -399,6 +417,7 @@ export function verifyLinkedInventoryArtifacts(
     const route = LINKED_ARTIFACTS.find((entry) => entry.id === artifact.routeId)
     assert.ok(route, `Unknown linked artifact route: ${artifact.routeId}`)
     verifyRouteImports(route, artifact.wasmPath, artifact.commandName)
+    if (route.packedMaximumPages) continue
     verifyWasiGuest(artifact.wasmPath, {
       sdk: options.sdk,
       filesystemAdapter: artifact.filesystemAdapter,

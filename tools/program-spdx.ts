@@ -38,6 +38,7 @@ const PERMISSIVE_ORDER = [
   "MIT-open-group",
   "Apache-2.0",
   "Apache-2.0 WITH LLVM-exception",
+  "BSD-1-Clause",
   "BSD-2-Clause",
   "BSD-3-Clause",
   // UC withdrew clause 3 in 1999. Keep the original identifier for its notices in ncurses.
@@ -64,6 +65,7 @@ const PERMISSIVE_ORDER = [
   "FTL",
   "Unicode-3.0",
   "ICU",
+  "ISO-permission",
   "PSF-2.0",
   "LicenseRef-Lucent-One-True-Awk",
   // OpenSubdiv's Tomorrow Open Source Technology License: Apache-2.0 with its trademark section
@@ -90,6 +92,9 @@ const PERMISSIVE_ORDER = [
   // "You may do whatever you want with this file": Andrew Tridgell and Martin Pool on the entries
   // for rzip and librsync in the database of file. These words have no SPDX identifier.
   "LicenseRef-Do-Whatever-You-Want",
+  // Stephen Moshier's words on the Cephes functions Go's math library ports: "may be used freely".
+  // They have no SPDX identifier.
+  "LicenseRef-Cephes",
 ] as const
 
 const COPYLEFT_ORDER = [

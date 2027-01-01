@@ -31,6 +31,7 @@ export const stagedProgramFamilies = [
   FAMILY.TAR,
   FAMILY.TREE,
   FAMILY.UTIL_LINUX,
+  FAMILY.YQ,
 ] as const
 
 export type StagedProgramFamily = (typeof stagedProgramFamilies)[number]

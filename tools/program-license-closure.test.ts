@@ -26,7 +26,13 @@ import {
   SPDX_COMPONENT_ROLE,
 } from "./program-license-closure.ts"
 import { blenderComponents, readBlenderLock } from "./notices/blender.ts"
-import { rustStdNotices, rustStdVersion, wasiLibcNotices } from "./notices/library-notices.ts"
+import {
+  goStdVersion,
+  rustStdNotices,
+  rustStdVersion,
+  systemLibraryNotices,
+  wasiLibcNotices,
+} from "./notices/library-notices.ts"
 import { LICENSE_CATEGORY, LICENSE_POLICY } from "./program-spdx.ts"
 
 function sha256(content: string | Buffer): string {
@@ -640,5 +646,50 @@ test("blender SPDX closure derives all 50 locked components from blenderComponen
     )
   } finally {
     rmSync(scratch, { recursive: true, force: true })
+  }
+})
+
+/** The closure of yq with one notices file, which every module and Go's library share. */
+function goClosure(root: string, notices: string) {
+  const repoRoot = resolve(import.meta.dirname, "..")
+  const meta = FAMILY_LICENSE_METADATA[FAMILY.YQ]
+  const texts = meta.packageLicenseFiles.map((file) => [
+    file.publicFilename,
+    readFileSync(licenseFileSourcePath(repoRoot, FAMILY.YQ, file), "utf8"),
+  ])
+  const files = texts.concat([
+    ["yq.wasm", "fake-yq"],
+    ["yq-NOTICES.txt", notices],
+  ]) as [string, string][]
+  for (const [path, text] of files) writeFileSync(join(root, path), text)
+  return collectFamilySpdxClosure({
+    family: FAMILY.YQ,
+    packageName: FAMILY.YQ,
+    packageVersion: "0.0.0",
+    declaredSpdx: meta.declaredSpdx,
+    packageLicensePaths: meta.packageLicenseFiles.map((file) => file.publicFilename),
+    admittedRoot: root,
+    artifacts: files.map(([path, text]) => ({
+      path,
+      bytes: Buffer.byteLength(text),
+      sha256: sha256(text),
+    })),
+    upstreams: deriveUpstreamsFromSourceLock(repoRoot, FAMILY.YQ),
+  })
+}
+
+test("a Go program links Go's library and its modules, and no wasi-libc", () => {
+  const root = mkdtempSync(join(tmpdir(), "waffle-go-spdx-"))
+  try {
+    const closure = goClosure(root, systemLibraryNotices(FAMILY.YQ))
+    const versions = new Map(closure.components.map(({ role, version }) => [role, version]))
+    expect(versions.get(SPDX_COMPONENT_ROLE.GO_STD)).toBe(goStdVersion())
+    expect(versions.has(SPDX_COMPONENT_ROLE.WASI_LIBC)).toBe(false)
+    const hcl = closure.components.find(({ name }) => name === "github.com/hashicorp/hcl/v2")
+    expect(hcl?.category).toBe(LICENSE_CATEGORY.COPYLEFT)
+    expect(closure.category).toBe(LICENSE_CATEGORY.COPYLEFT)
+    expect(() => goClosure(root, wasiLibcNotices())).toThrow(/lacks the go-std notice/)
+  } finally {
+    rmSync(root, { recursive: true, force: true })
   }
 })

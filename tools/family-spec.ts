@@ -4,6 +4,8 @@ import { join, resolve } from "node:path"
 import { blenderComponentDeclarations } from "./notices/blender.ts"
 import { BTOP_LICENSE_METADATA, btopUpstreams } from "./notices/btop.ts"
 import { compiledSourcesGate, isCompiledFamily } from "./notices/compiled-sources.ts"
+import { LINKED_LIBRARY, systemLibrary } from "./notices/library-notices.ts"
+import { goModuleUrl, type GoSourceLock } from "./offline/go-archives.ts"
 import { FixtureName } from "./threads/git-fixtures.ts"
 import {
   pinnedWasiLibcVersion,
@@ -44,6 +46,7 @@ export const ONBOARDED_FAMILIES_LIST = [
   FAMILY.TAR,
   FAMILY.TREE,
   FAMILY.UTIL_LINUX,
+  FAMILY.YQ,
 ] as const
 
 export type OnboardedFamily = (typeof ONBOARDED_FAMILIES_LIST)[number]
@@ -475,6 +478,13 @@ export const FAMILY_LICENSE_METADATA: Readonly<Record<KnownFamily, FamilyLicense
       },
     ],
   },
+  [FAMILY.YQ]: {
+    declaredSpdx: "MIT",
+    packageLicenseFiles: [
+      { sourceRelative: "licenses/LICENSE.yq", publicFilename: "yq-license-LICENSE.yq.txt" },
+    ],
+    extraLicenseFiles: [],
+  },
 }
 
 export const FAMILY_BUILD_GATES: Readonly<Record<KnownFamily, readonly string[]>> = {
@@ -519,6 +529,7 @@ export const FAMILY_BUILD_GATES: Readonly<Record<KnownFamily, readonly string[]>
   tar: ["tar:prepare", "tar:native", "tar:build", "tar:notices"],
   [FAMILY.TREE]: ["tree:prepare", "tree:build", "tree:notices"],
   [FAMILY.UTIL_LINUX]: ["util-linux:prepare", "util-linux:build", "util-linux:notices"],
+  [FAMILY.YQ]: ["yq:prepare", "yq:build", "yq:notices"],
 }
 
 export const FAMILY_VERIFY_GATES: Readonly<Record<KnownFamily, readonly string[]>> = {
@@ -613,6 +624,7 @@ export const FAMILY_VERIFY_GATES: Readonly<Record<KnownFamily, readonly string[]
   tar: ["tar:test:native", "tar:test:source", "tar:typecheck", "tar:test:wasi"],
   [FAMILY.TREE]: ["tree:test:source", "tree:test:wasi", "tree:typecheck"],
   [FAMILY.UTIL_LINUX]: ["util-linux:test:source", "util-linux:test:wasi", "util-linux:typecheck"],
+  [FAMILY.YQ]: ["yq:test:source", "yq:test:wasi", "yq:typecheck"],
 }
 
 export const FAMILY_RESTORE_GATES: Readonly<Record<OnboardedFamily, readonly string[]>> = {
@@ -654,6 +666,7 @@ export const FAMILY_RESTORE_GATES: Readonly<Record<OnboardedFamily, readonly str
     "util-linux:prepare",
     "util-linux:notices",
   ],
+  [FAMILY.YQ]: ["yq:staged-cache:restore", "yq:prepare", "yq:notices"],
 }
 
 export const FAMILY_EXTRA_EVIDENCE_FILES: Readonly<Record<KnownFamily, readonly string[]>> = {
@@ -684,6 +697,7 @@ export const FAMILY_EXTRA_EVIDENCE_FILES: Readonly<Record<KnownFamily, readonly 
   tar: ["dist/tar.sizes.json", "dist/tar.source.json"],
   [FAMILY.TREE]: ["dist/tree.sizes.json"],
   [FAMILY.UTIL_LINUX]: ["dist/util-linux.sizes.json"],
+  [FAMILY.YQ]: ["dist/yq.sizes.json"],
 }
 
 const GIT_BROWSER_HELPERS = [
@@ -923,6 +937,30 @@ function isRustRecipeFamily(family: OnboardedFamily) {
   return family === FAMILY.COREUTILS || family === FAMILY.FINDUTILS || family === FAMILY.RIPGREP
 }
 
+/** A Go program and the modules its executable contains. The notices file has every module's texts. */
+function goUpstreams(
+  { upstream, modules }: GoSourceLock,
+  licenseTextPaths: readonly string[],
+  notices: string,
+): readonly UpstreamLicenseDeclaration[] {
+  const program = {
+    name: upstream.name,
+    version: upstream.version,
+    declaredSpdx: upstream.spdx,
+    source: upstream.archive.url,
+    licenseTextPaths: licenseTextPaths.concat(notices),
+  }
+  return [program].concat(
+    modules.map((module) => ({
+      name: module.path,
+      version: module.version,
+      declaredSpdx: module.spdx,
+      source: goModuleUrl(module),
+      licenseTextPaths: [notices],
+    })),
+  )
+}
+
 function familyOwnUpstreams(
   repoRoot: string,
   family: OnboardedFamily,
@@ -1013,6 +1051,10 @@ function familyOwnUpstreams(
         ],
       },
     ]
+  }
+  if (systemLibrary(family) === LINKED_LIBRARY.GO_STD) {
+    const license = `${family}-license-LICENSE.${family}.txt`
+    return goUpstreams(raw as GoSourceLock, [license], `${family}-NOTICES.txt`)
   }
   if (family === "awk") {
     const lock = raw as SingleUpstreamLock

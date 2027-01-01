@@ -4,7 +4,7 @@ Reproducible WebAssembly program build recipes, SPDX license closure, correspond
 
 ## What lives here
 
-- Upstream C, C++ and Rust WASI program build recipes (`packages/`), built against a pinned `@waffle-os/runtime` release and pinned `wafflify` CLI binary.
+- Upstream C, C++, Rust and Go WASI program build recipes (`packages/`), built against a pinned `@waffle-os/runtime` release and pinned `wafflify` CLI binary.
 - A shared guest-side Rust crate (`packages/program-support`).
 - Program staging, artifact admission, SPDX license closure, corresponding-source archiving, and R2 registry publishing (`tools/`, `scripts/`).
 
@@ -73,6 +73,7 @@ Each family has a source archive, `<family>-source-<SHA-256>.tar.gz`, in the sam
 - [sqlite3](packages/sqlite3/README.md) installs the SQLite command-line shell at `/usr/bin/sqlite3`, with FTS5, R-tree and math functions.
 - [tree](packages/tree/README.md) draws a folder as a tree, and also writes JSON, XML and HTML. It requires copyleft opt-in.
 - The [util-linux recipe](packages/util-linux/README.md) installs only `/usr/bin/column` and `/usr/bin/rev`.
+- [yq](packages/yq/README.md) installs at `/usr/bin/yq`. It is the unmodified Go program, and needs a runtime that packs Go programs.
 - Releases from `programs-v0.0.41` on carry the copyright and license notices of the code compiled into their programs. Earlier releases lack some of them.
 - No npm JavaScript program wrapper packages are published from this repository.
 - Kernel primitives belong in [`waffle-computer/kernel`](https://github.com/waffle-computer/kernel) and [`waffle-computer/wasi-libc`](https://github.com/waffle-computer/wasi-libc), never downstream shims here.

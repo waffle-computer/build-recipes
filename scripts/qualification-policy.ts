@@ -613,6 +613,14 @@ export const QUALIFICATION_POLICY_BY_FAMILY: Readonly<
     expectedStatus: 0,
     expectedStdout: "column from util-linux 2.42.4\n",
   }),
+  [FAMILY.YQ]: hostedRunPolicy({
+    family: FAMILY.YQ,
+    programId: FAMILY.YQ,
+    path: "/usr/bin/yq",
+    argv: ["--version"],
+    expectedStatus: 0,
+    expectedStdoutContains: "v4.55.1",
+  }),
 }
 
 export interface KnownRefusalMarker {
