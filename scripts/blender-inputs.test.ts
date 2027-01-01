@@ -121,13 +121,13 @@ describe("what builds Blender again", () => {
     expect(changed.filter(affectsBlenderJob)).toEqual([])
   })
 
-  test("a change to how xargs starts programs does not", () => {
+  test("a change to how programs start others does not", () => {
     const changed = [
       ".github/workflows/ci.yml",
       "Cargo.lock",
       "Cargo.toml",
       "packages/coreutils/scripts/staged-cache-key.ts",
-      "packages/findutils/vendor/uutils-xargs/src/lib.rs",
+      "packages/findutils/scripts/build-findutils.ts",
       "packages/process-consumer/src/lib.rs",
       "scripts/ci-plan.ts",
       "tools/ci-workflow.test.ts",

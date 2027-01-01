@@ -26,6 +26,7 @@ export const UPSTREAM_ARCHIVE_FAMILIES = [
   FAMILY.DIFFUTILS,
   FAMILY.FASTFETCH,
   FAMILY.FILE,
+  FAMILY.FINDUTILS,
   FAMILY.GIT_WASI,
   FAMILY.GREP,
   FAMILY.GZIP,
@@ -252,6 +253,7 @@ function familyOwnArchives(
   if (
     family === FAMILY.BINUTILS ||
     family === FAMILY.DIFFUTILS ||
+    family === FAMILY.FINDUTILS ||
     family === FAMILY.GZIP ||
     family === FAMILY.JQ ||
     family === FAMILY.PATCH ||

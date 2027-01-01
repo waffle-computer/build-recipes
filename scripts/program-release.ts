@@ -4,9 +4,8 @@
  * Strictly unprivileged and data-only: never executes compilers, family scripts, guest Wasm,
  * or offline rebuilds, and never reads publishing credentials. Verifies every family bundle,
  * all three browser qualification receipts (Chromium, Firefox, WebKit) against each family's
- * qualification policy, the pair qualification receipt (when coreutils or findutils is selected),
- * committed hardware receipts for each required profile, every corresponding-source archive as data
- * against the tagged Git tree, global SPDX/license closure, and cross-family uniqueness before
+ * qualification policy, committed hardware receipts for each required profile, every
+ * corresponding-source archive as data against the tagged Git tree, global SPDX/license closure, and cross-family uniqueness before
  * emitting deterministic `SHA256SUMS`, `SOURCE-SHA256SUMS`, and byte-identical
  * `program-release.json` + `catalog.json`.
  */
@@ -66,7 +65,6 @@ import {
   CANONICAL_FAMILIES,
   COPYLEFT_OPT_IN_FAMILIES,
   expectedAssetBase,
-  FAMILY,
   FAMILY_PAYLOAD_REQUIRES,
   LICENSE_POLICY,
   MEDIA_TYPES,
@@ -93,7 +91,6 @@ import {
   BROWSER_RECEIPT_SCHEMA,
   verifyConsumerQualificationEntries,
 } from "./browser-qualification-receipt.ts"
-import { PAIR_PEERS } from "./ci-plan.ts"
 import {
   HARDWARE_RECEIPT_ROOT,
   isGitAncestor,
@@ -108,7 +105,6 @@ import {
   type DownloadedFamilyArtifactRecord,
   type ReleaseAssembleDownloadReceipt,
 } from "./download-release-artifacts.ts"
-import { PAIR_QUALIFICATION_SCHEMA, type PairQualificationReceipt } from "./pair-qualify.ts"
 import { computeReleaseSums, releaseFiles } from "./program-registry.ts"
 import {
   parseReleaseFamiliesSelection,
@@ -127,7 +123,6 @@ export interface AssembleReleaseOptions {
   readonly operation: ReleaseOperation
   readonly bundlesDir: string
   readonly browsersDir: string
-  readonly pairReceiptPath?: string
   readonly downloadReceiptPath?: string
   readonly outDir: string
   readonly githubOutputPath?: string
@@ -223,11 +218,6 @@ function parseDownloadReceipt(
     Array.from(BROWSER_ENGINES),
     "Download receipt must include all three browser engines",
   )
-  const needsPair =
-    expectedFamilies.includes(FAMILY.COREUTILS) || expectedFamilies.includes(FAMILY.FINDUTILS)
-  if (needsPair) {
-    assert.ok(parsed.pair, "Download receipt missing required pair qualification artifact")
-  }
   return byFamily
 }
 
@@ -383,130 +373,6 @@ function releasedWasmSha256(bundle: VerifiedFamilyBundle): ReadonlyMap<string, s
       publicByName.get(program.wasm)?.sha256 ?? "",
     ]),
   )
-}
-
-function resolvePairReceiptPath(explicitPath: string | undefined, bundlesDir: string): string {
-  if (explicitPath) {
-    assert.ok(existsSync(explicitPath), `Pair receipt does not exist: ${explicitPath}`)
-    return explicitPath
-  }
-  const siblingPath = join(bundlesDir, "..", "pair", "pair-qualification.json")
-  if (existsSync(siblingPath)) return siblingPath
-  throw new Error("Missing required pair-qualify receipt for coreutils/findutils release")
-}
-
-function verifyBundlePairGuestSha(
-  bundle: VerifiedFamilyBundle,
-  wasmFilename: "echo.wasm" | "xargs.wasm",
-  receiptShaField: "echoGuest" | "guest",
-  expectedGuestSha256: string,
-): void {
-  const pairDir = join(bundle.bundleDir, "evidence", "pair-evidence")
-  const rawWasmPath = join(pairDir, wasmFilename)
-  const rawReceiptPath = join(pairDir, "receipt.json")
-  assertNoSymlinkPath(rawWasmPath)
-  assertNoSymlinkPath(rawReceiptPath)
-  assert.ok(existsSync(rawWasmPath), `Bundle ${bundle.manifest.family} missing ${wasmFilename}`)
-  assert.ok(
-    existsSync(rawReceiptPath),
-    `Bundle ${bundle.manifest.family} missing evidence/pair-evidence/receipt.json`,
-  )
-  const actualWasmSha = sha256Hex(readFileSync(rawWasmPath))
-  assert.equal(
-    expectedGuestSha256,
-    actualWasmSha,
-    `Pair receipt ${wasmFilename} sha256 disagrees with bundle evidence/pair-evidence/${wasmFilename}`,
-  )
-  const parsed = parseStrictJson(readFileSync(rawReceiptPath, "utf8")) as Record<
-    string,
-    { readonly sha256?: unknown } | undefined
-  >
-  assert.equal(
-    parsed[receiptShaField]?.sha256,
-    actualWasmSha,
-    `Bundle ${bundle.manifest.family} pair-evidence receipt disagrees with ${wasmFilename}`,
-  )
-}
-
-export function verifyPairQualificationReceipt(
-  receiptPath: string,
-  bundlesByFamily: ReadonlyMap<KnownFamily, VerifiedFamilyBundle>,
-  sourceCommit: string,
-  sdkLockSha256: string,
-  expectedRunId?: string,
-  expectedRunAttempt?: string,
-): void {
-  assertNoSymlinkPath(receiptPath)
-  const receipt = parseStrictJson(readFileSync(receiptPath, "utf8")) as PairQualificationReceipt
-  assert.equal(receipt.schema, PAIR_QUALIFICATION_SCHEMA, "Pair receipt schema mismatch")
-  assert.equal(receipt.passed, true, "Pair qualification did not pass")
-  assert.equal(receipt.sourceCommit, sourceCommit, "Pair receipt sourceCommit mismatch")
-  assert.equal(receipt.sdkLockSha256, sdkLockSha256, "Pair receipt sdkLockSha256 mismatch")
-  if (expectedRunId) assert.equal(receipt.runId, expectedRunId, "Pair receipt runId mismatch")
-  if (expectedRunAttempt) {
-    assert.equal(receipt.runAttempt, expectedRunAttempt, "Pair receipt runAttempt mismatch")
-  }
-  const coreutils = bundlesByFamily.get(FAMILY.COREUTILS)
-  const findutils = bundlesByFamily.get(FAMILY.FINDUTILS)
-  assertLowerHex64(receipt.echoGuestSha256, "pair.echoGuestSha256")
-  assertLowerHex64(receipt.xargsGuestSha256, "pair.xargsGuestSha256")
-  if (coreutils && findutils) {
-    assert.equal(
-      receipt.missingPeer,
-      PAIR_PEERS.none,
-      "Pair receipt must verify both bundles when selected",
-    )
-    assert.equal(
-      receipt.coreutilsBundleManifestSha256,
-      coreutils.manifestSha256,
-      "Pair receipt coreutils manifestSha256 mismatch",
-    )
-    assert.equal(
-      receipt.findutilsBundleManifestSha256,
-      findutils.manifestSha256,
-      "Pair receipt findutils manifestSha256 mismatch",
-    )
-    verifyBundlePairGuestSha(coreutils, "echo.wasm", "echoGuest", receipt.echoGuestSha256)
-    verifyBundlePairGuestSha(findutils, "xargs.wasm", "guest", receipt.xargsGuestSha256)
-    return
-  }
-  if (coreutils) {
-    assert.equal(
-      receipt.missingPeer,
-      PAIR_PEERS.findutils,
-      "Pair receipt missingPeer must be findutils when only coreutils is selected",
-    )
-    assert.equal(
-      receipt.coreutilsBundleManifestSha256,
-      coreutils.manifestSha256,
-      "Pair receipt coreutils manifestSha256 mismatch",
-    )
-    assert.equal(
-      receipt.findutilsBundleManifestSha256,
-      null,
-      "Pair receipt findutils manifestSha256 must be null when only coreutils is selected",
-    )
-    verifyBundlePairGuestSha(coreutils, "echo.wasm", "echoGuest", receipt.echoGuestSha256)
-    return
-  }
-  if (findutils) {
-    assert.equal(
-      receipt.missingPeer,
-      PAIR_PEERS.coreutils,
-      "Pair receipt missingPeer must be coreutils when only findutils is selected",
-    )
-    assert.equal(
-      receipt.findutilsBundleManifestSha256,
-      findutils.manifestSha256,
-      "Pair receipt findutils manifestSha256 mismatch",
-    )
-    assert.equal(
-      receipt.coreutilsBundleManifestSha256,
-      null,
-      "Pair receipt coreutils manifestSha256 must be null when only findutils is selected",
-    )
-    verifyBundlePairGuestSha(findutils, "xargs.wasm", "guest", receipt.xargsGuestSha256)
-  }
 }
 
 function listTrackedBlobsAtCommit(
@@ -916,7 +782,7 @@ function resolveReleaseGitIdentity(
 }
 
 /**
- * Assemble verified family bundles, browser receipts, pair receipt, and corresponding-source
+ * Assemble verified family bundles, browser receipts and corresponding-source
  * archives into a deterministic, publish-ready release directory.
  */
 export function assembleProgramRelease(options: AssembleReleaseOptions): AssembledReleaseResult {
@@ -1007,22 +873,7 @@ export function assembleProgramRelease(options: AssembleReleaseOptions): Assembl
     )
   }
 
-  // 3. Verify pair qualification receipt when coreutils or findutils is selected.
-  const needsPair =
-    selectedFamilies.includes(FAMILY.COREUTILS) || selectedFamilies.includes(FAMILY.FINDUTILS)
-  if (needsPair) {
-    const pairPath = resolvePairReceiptPath(options.pairReceiptPath, resolve(options.bundlesDir))
-    verifyPairQualificationReceipt(
-      pairPath,
-      bundlesByFamily,
-      sourceCommit,
-      sdkLockSha256,
-      options.expectedRunId,
-      options.expectedRunAttempt,
-    )
-  }
-
-  // 4. Bind committed hardware receipts to the released wasm for every required profile.
+  // 3. Bind committed hardware receipts to the released wasm for every required profile.
   const trackedBlobs = listTrackedBlobsAtCommit(repoRoot, sourceCommit)
   const hardwareRequirementFor =
     options.hardwareRequirement ??
@@ -1038,7 +889,7 @@ export function assembleProgramRelease(options: AssembleReleaseOptions): Assembl
     }),
   )
 
-  // 5. Verify corresponding-source archives strictly AS DATA against tagged Git tree and lock.
+  // 4. Verify corresponding-source archives strictly AS DATA against tagged Git tree and lock.
   const resolveUpstreamArchives =
     options.resolveUpstreamArchives ?? pinnedUpstreamArchivesForReleaseFamily
   const releaseFamilies: ReleaseFamily[] = []
@@ -1076,7 +927,7 @@ export function assembleProgramRelease(options: AssembleReleaseOptions): Assembl
     )
   }
 
-  // 6. Build and validate the deterministic catalog (no run IDs / browser evidence).
+  // 5. Build and validate the deterministic catalog (no run IDs / browser evidence).
   const rawCatalog: ProgramReleaseCatalog = {
     schema: RELEASE_SCHEMA_VERSION,
     operation: options.operation,
@@ -1114,7 +965,7 @@ export function assembleProgramRelease(options: AssembleReleaseOptions): Assembl
   }
   const validatedCatalog = validateReleaseCatalog(rawCatalog, { requireFullSet: isPublish })
 
-  // 7. Project flat immutable assets directory cleanly and verify exact projected hashes.
+  // 6. Project flat immutable assets directory cleanly and verify exact projected hashes.
   const outDir = resolve(options.outDir)
   const assetsDir = join(outDir, "assets")
   rmSync(assetsDir, { recursive: true, force: true })
@@ -1179,7 +1030,6 @@ function parseAssembleCliArgs(argv: readonly string[]): AssembleReleaseOptions {
   let operation: ReleaseOperation = RELEASE_OPERATIONS.dryRun
   let bundlesDir: string | undefined
   let browsersDir: string | undefined
-  let pairReceiptPath: string | undefined
   let downloadReceiptPath: string | undefined
   let outDir: string | undefined
   let githubOutputPath: string | undefined
@@ -1199,7 +1049,6 @@ function parseAssembleCliArgs(argv: readonly string[]): AssembleReleaseOptions {
       operation = rawOp
     } else if (arg === "--bundles-dir") bundlesDir = argv[++i]
     else if (arg === "--browsers-dir") browsersDir = argv[++i]
-    else if (arg === "--pair-receipt") pairReceiptPath = argv[++i]
     else if (arg === "--download-receipt") downloadReceiptPath = argv[++i]
     else if (arg === "--out-dir") outDir = argv[++i]
     else if (arg === "--github-output") githubOutputPath = argv[++i]
@@ -1218,7 +1067,6 @@ function parseAssembleCliArgs(argv: readonly string[]): AssembleReleaseOptions {
     operation,
     bundlesDir: resolve(bundlesDir),
     browsersDir: resolve(browsersDir),
-    pairReceiptPath: pairReceiptPath ? resolve(pairReceiptPath) : undefined,
     downloadReceiptPath: downloadReceiptPath ? resolve(downloadReceiptPath) : undefined,
     outDir: resolve(outDir),
     githubOutputPath: githubOutputPath ? resolve(githubOutputPath) : undefined,

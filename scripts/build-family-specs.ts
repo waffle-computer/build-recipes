@@ -585,86 +585,11 @@ export function buildFamilySpecs(): Readonly<Record<OnboardedFamily, FamilyProdu
         })),
       ),
     },
-    findutils: {
-      family: "findutils",
-      prepareSteps: [],
-      buildSteps: [
-        {
-          name: "findutils:build",
-          command: "bun",
-          args: ["run", "build"],
-          cwd: pkgDir("findutils"),
-        },
-        {
-          name: "findutils:notices",
-          command: "bun",
-          args: ["run", "notices"],
-          cwd: pkgDir("findutils"),
-        },
-      ],
-      postRestoreBuildSteps: [
-        {
-          name: "findutils:notices",
-          command: "bun",
-          args: ["run", "notices"],
-          cwd: pkgDir("findutils"),
-        },
-      ],
-      verifySteps: [
-        {
-          name: "findutils:test:source",
-          command: "bun",
-          args: ["run", "test:source"],
-          cwd: pkgDir("findutils"),
-        },
-        {
-          name: "findutils:test:build-route",
-          command: "bun",
-          args: ["run", "test:build-route"],
-          cwd: pkgDir("findutils"),
-        },
-        {
-          name: "findutils:test:native",
-          command: "bun",
-          args: ["run", "test:native"],
-          cwd: pkgDir("findutils"),
-        },
-        {
-          name: "findutils:test:find:wasi",
-          command: "bun",
-          args: ["run", "test:find:wasi"],
-          cwd: pkgDir("findutils"),
-        },
-        {
-          name: "findutils:test:xargs:wasi",
-          command: "bun",
-          args: ["run", "test:xargs:wasi"],
-          cwd: pkgDir("findutils"),
-        },
-        {
-          name: "findutils:test:packed:wasi",
-          command: "bun",
-          args: ["run", "test:packed:wasi"],
-          cwd: pkgDir("findutils"),
-        },
-        {
-          name: "findutils:typecheck",
-          command: "bun",
-          args: ["run", "typecheck"],
-          cwd: pkgDir("findutils"),
-        },
-      ],
-      rawRoutes: [
-        {
-          routeId: "findutils-find-rust",
-          wasmPath: resolve(REPO_ROOT, ".build/findutils/wasm32-wasip1/release/find.wasm"),
-        },
-        {
-          routeId: "findutils-xargs-rust",
-          wasmPath: resolve(REPO_ROOT, ".build/findutils/wasm32-wasip1/release/xargs.wasm"),
-        },
-      ],
-    },
+    [FAMILY.FINDUTILS]: oneRouteSpec(
+      FAMILY.FINDUTILS,
+      wasiTarget,
+      RELEASE_PROGRAMS[FAMILY.FINDUTILS],
+    ),
     "git-wasi": {
       family: "git-wasi",
       prepareSteps: [

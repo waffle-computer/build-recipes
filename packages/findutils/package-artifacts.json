@@ -2,24 +2,30 @@
   "files": [
     "dist/find.wasm",
     "dist/find-program.json",
+    "dist/find.wasm.gz",
+    "dist/find.wasm.br",
+    "dist/find.fork.wasm",
+    "dist/find.fork.wasm.gz",
+    "dist/find.fork.wasm.br",
     "dist/xargs.wasm",
     "dist/xargs-program.json",
+    "dist/xargs.wasm.gz",
+    "dist/xargs.wasm.br",
+    "dist/findutils.sizes.json",
     "dist/THIRD_PARTY_NOTICES.txt"
   ],
   "programs": [
     {
       "id": "find",
+      "target": "wasm32-wasip1",
       "path": "/usr/bin/find",
-      "aliases": ["/bin/find"],
-      "wasm": "find.wasm",
-      "target": "wasm32-wasip1"
+      "aliases": ["/bin/find"]
     },
     {
       "id": "xargs",
+      "target": "wasm32-wasip1",
       "path": "/usr/bin/xargs",
-      "aliases": ["/bin/xargs"],
-      "wasm": "xargs.wasm",
-      "target": "wasm32-wasip1"
+      "aliases": ["/bin/xargs"]
     }
   ]
 }

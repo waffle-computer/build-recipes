@@ -1,153 +1,34 @@
-import assert from "node:assert/strict"
-import { createHash } from "node:crypto"
-import { readFileSync } from "node:fs"
 import { test } from "bun:test"
 import { createRuntime } from "@waffle-os/runtime"
-import { installPrograms, type ProgramPackage } from "@waffle-os/runtime/programs"
-import { Signal, type LaunchRequest } from "../../../tools/acceptance/launch.ts"
 import {
-  openInput,
-  runFamilyAcceptance,
-  type Execution,
-  type FamilyAcceptanceSession,
+  commandRequest,
+  expectExecution,
+  withProgramAcceptance,
 } from "../../../tools/acceptance/session.ts"
-import { verifyXargsArtifact } from "../../findutils/scripts/xargs-artifact.ts"
 import { loadCoreutilsPrograms } from "./helpers/staged-coreutils.ts"
 
-const decoder = new TextDecoder()
+const CASES: readonly (readonly [args: readonly string[], output: string | Uint8Array])[] = [
+  [[], "\n"],
+  [["one", "two words", ""], "one two words \n"],
+  [["-n", "X"], "X"],
+  [["-e", "a\\nb\\tend"], "a\nb\tend\n"],
+  [["-e", "\\0\\001\\0177\\0377\\x00\\x41\\xFF"], Uint8Array.of(0, 1, 127, 255, 0, 65, 255, 10)],
+  [["-e", "before\\cafter", "ignored"], "before"],
+  [["-e", "-E", "a\\nb"], "a\\nb\n"],
+  [["--", "X"], "-- X\n"],
+  [["שלום", "🌍", "é"], "שלום 🌍 é\n"],
+]
 
-function loadEchoCatalog() {
-  const distDir = process.env.ECHO_COREUTILS_DIST
-  return loadCoreutilsPrograms({ distDir, only: ["echo"] })
-}
-
-function request(argv: string[], stdin: LaunchRequest["stdin"] = ""): LaunchRequest {
-  const command = argv[0]
-  assert.ok(command)
-  return {
-    executable: `/usr/bin/${command}`,
-    argv,
-    cwd: "/",
-    env: { PATH: "/usr/bin:/bin", PWD: "/" },
-    stdin,
-  }
-}
-
-function execute(session: FamilyAcceptanceSession, argv: string[], input = "") {
-  return session.exec(request(argv, input))
-}
-
-function output(result: Execution, status: number, expected: string | Uint8Array) {
-  assert.equal(result.exit.status, status, JSON.stringify(result.exit))
-  const bytes = typeof expected === "string" ? new TextEncoder().encode(expected) : expected
-  assert.deepEqual(result.stdout, bytes)
-  assert.equal(result.stderr.length === 0, status === 0, decoder.decode(result.stderr))
-}
-
-async function direct(session: FamilyAcceptanceSession) {
-  const cases: Array<[string[], string | Uint8Array]> = [
-    [["echo"], "\n"],
-    [["echo", "one", "two words", ""], "one two words \n"],
-    [["echo", "-n", "X"], "X"],
-    [["echo", "-e", "a\\nb\\tend"], "a\nb\tend\n"],
-    [
-      ["echo", "-e", "\\0\\001\\0177\\0377\\x00\\x41\\xFF"],
-      Uint8Array.from([0, 1, 127, 255, 0, 65, 255, 10]),
-    ],
-    [["echo", "-e", "before\\cafter", "ignored"], "before"],
-    [["echo", "-e", "-E", "a\\nb"], "a\\nb\n"],
-    [["echo", "--", "X"], "-- X\n"],
-    [["echo", "שלום", "🌍", "é"], "שלום 🌍 é\n"],
-  ]
-  for (const [argv, expected] of cases) output(await execute(session, argv), 0, expected)
-}
-
-async function paired(session: FamilyAcceptanceSession) {
-  output(await execute(session, ["xargs", "echo"], "X\n"), 0, "X\n")
-  output(await execute(session, ["xargs", "-n1", "echo"], "a b c"), 0, "a\nb\nc\n")
-  output(
-    await execute(
-      session,
-      ["xargs", "-0", "-n2", "echo", "fixed space"],
-      "a b\0'quoted'\0c\\d\0\0",
-    ),
-    0,
-    "fixed space a b 'quoted'\nfixed space c\\d \n",
-  )
-  output(await execute(session, ["xargs", "-r", "echo"], " \t\n"), 0, "")
-}
-
-async function cancellation(session: FamilyAcceptanceSession) {
-  const input = openInput()
-  const running = session.spawn(request(["xargs", "-n1", "echo"], input.stdin))
-  await input.write("X\nY\n")
-  await running.waitForOutput("X\n")
-  await running.signal(Signal.SIGINT)
-  assert.equal((await running.exit).status, 130)
-}
-
-function xargsBytes(): Uint8Array {
-  const artifact = process.env.ECHO_XARGS_ARTIFACT
-  if (artifact) {
-    return verifyXargsArtifact(artifact, { verifyRecordedEnvironmentOnly: true }).bytes
-  }
-  assert.notEqual(process.env.GITHUB_ACTIONS, "true", "same-run xargs artifact is required")
-  assert.ok(process.env.ECHO_LOCAL_XARGS_WASM && process.env.ECHO_LOCAL_XARGS_RECEIPT)
-  const identity = JSON.parse(readFileSync(process.env.ECHO_LOCAL_XARGS_RECEIPT, "utf8")) as {
-    readonly guest: { readonly sha256: string }
-    readonly published: boolean
-  }
-  const bytes = readFileSync(process.env.ECHO_LOCAL_XARGS_WASM)
-  assert.equal(createHash("sha256").update(bytes).digest("hex"), identity.guest.sha256)
-  assert.equal(identity.published, false)
-  return bytes
-}
-
-function installEcho(session: FamilyAcceptanceSession) {
-  const coreutils = loadEchoCatalog()
-  const echo = coreutils.programs.find((program) => program.path === "/usr/bin/echo")
-  assert.ok(echo, "real echo missing from coreutils staged catalog")
-  return installPrograms(session.runtime, [{ name: coreutils.name, programs: [echo] }])
-}
-
-async function proveGap(session: FamilyAcceptanceSession) {
-  output(await execute(session, ["xargs", "echo"], "X\n"), 127, "")
-  const installed = await installEcho(session)
-  try {
-    assert.deepEqual(installed.executables, ["/usr/bin/echo", "/bin/echo"])
-    await direct(session)
-    await paired(session)
-    await cancellation(session)
-  } finally {
-    await installed.dispose()
-  }
-}
-
-/**
- * Its job has the two bundles and no WASI SDK, so nothing here may compile. `echo-closed-wasi.test.ts` has the cases that
- * need the launcher.
- */
-test("real registered echo closes the xargs gap and cleans up a canceled pipeline", async () => {
+test("echo writes its arguments with their flags and escapes", async () => {
   const runtime = createRuntime()
-  const bytes = xargsBytes()
-  const xargs: ProgramPackage = {
-    name: "actual-xargs",
-    programs: [{ path: "/usr/bin/xargs", source: async () => bytes }],
-  }
+  const packages = [loadCoreutilsPrograms({ only: ["echo"] })]
   try {
-    await runFamilyAcceptance({
-      runtime,
-      packages: [xargs],
-      cases: [
-        {
-          name: "before missing127, after real external echo0, argv and canceled pipeline cleanup",
-          family: "coreutils",
-          run: proveGap,
-        },
-      ],
+    await withProgramAcceptance({ runtime, packages }, async (session) => {
+      for (const [args, output] of CASES) {
+        expectExecution(await session.exec(commandRequest(["echo"].concat(args))), 0, output)
+      }
     })
   } finally {
     await runtime.dispose()
   }
-  assert.equal(runtime.disposed, true)
-}, 90_000)
+}, 60_000)

@@ -68,7 +68,6 @@ const BUNDLED_CRATE_SPDX: ReadonlyMap<string, string> = new Map([
   ["crossbeam-channel", "BSD-2-Clause"], // Dmitry Vyukov's queue, in src/flavors/array.rs
   ["futures-channel", "BSD-2-Clause"], // Dmitry Vyukov's queue, in src/mpsc/queue.rs
   ["hyperloglogplus", "SunPro"], // FreeBSD's logarithm, in src/log.rs
-  ["onig_sys", "BSD-2-Clause"], // Oniguruma
   ["zstd-sys", "BSD-3-Clause"], // Zstandard
 ])
 const BASE_FAMILY_SET: ReadonlySet<string> = new Set(BASE_FAMILIES)

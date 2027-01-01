@@ -24,9 +24,9 @@ For programs from `programs-v0.0.41` and `programs-v0.0.42`, checking `waffleHos
 
 A release catalog lists two groups of families that belong together. A family can be in both.
 
-The groups are part of `waffle-program-release/7`. Releases up to `programs-v0.0.44` have an older catalog version without `shellFamilies`, and with `grep` and `sed` in `baseFamilies`. GNU grep and GNU sed are under the GPL, so they now belong only to the shell group.
+The groups are part of `waffle-program-release/7`. Releases up to `programs-v0.0.44` have an older catalog version without `shellFamilies`, and with `findutils`, `grep` and `sed` in `baseFamilies`. The GNU versions of these programs are under the GPL, so they now belong only to the shell group.
 
-- `baseFamilies`: coreutils, findutils and ripgrep. All their licenses are permissive, and the release gate checks that.
+- `baseFamilies`: coreutils and ripgrep. All their licenses are permissive, and the release gate checks that.
 - `shellFamilies`: a normal Unix shell, with what a person or an ordinary script expects to find. Some of these programs are under the GPL.
 
 | In `shellFamilies` | License of the programs |
@@ -36,7 +36,7 @@ The groups are part of `waffle-program-release/7`. Releases up to `programs-v0.0
 | `coreutils` | BSD-3-Clause AND BSD-4-Clause-UC AND MIT AND X11-distribute-modifications-variant |
 | `dash` | BSD-3-Clause AND GPL-2.0-or-later |
 | `diffutils` | GPL-2.0-or-later AND GPL-3.0-or-later AND LGPL-2.0-or-later AND LGPL-2.1-or-later AND LGPL-3.0-or-later |
-| `findutils` | MIT |
+| `findutils` | BSD-3-Clause AND GPL-2.0-or-later AND GPL-3.0-or-later AND LGPL-2.0-or-later AND LGPL-2.1-or-later AND LGPL-3.0-or-later |
 | `grep` | BSD-3-Clause AND BSD-3-Clause WITH PCRE2-exception AND GPL-2.0-or-later AND GPL-3.0-or-later AND LGPL-2.0-or-later AND LGPL-2.1-or-later AND LGPL-3.0-or-later |
 | `gzip` | GPL-3.0-or-later AND LGPL-2.0-or-later AND LGPL-2.1-or-later AND LGPL-3.0-or-later |
 | `less` | BSD-3-Clause AND BSD-4-Clause-UC AND GPL-3.0-or-later AND X11-distribute-modifications-variant |
@@ -64,6 +64,7 @@ Each family has a source archive, `<family>-source-<SHA-256>.tar.gz`, in the sam
 - [Fastfetch](packages/fastfetch/README.md) installs at `/usr/bin/fastfetch`. Its `config` payload supplies the bitten pixel waffle and guest information layout under `/etc/xdg/fastfetch`.
 - [Binutils](packages/binutils/README.md) installs GNU `strings` at `/usr/bin/strings`. No other program of Binutils is built.
 - [file](packages/file/README.md) installs at `/usr/bin/file`. Its `magic` payload carries upstream's complete compiled database under `/usr/share/misc`.
+- [findutils](packages/findutils/README.md) is GNU `find` and `xargs`. Both start their commands with `fork`, which the catalog says in each program's `prepared` receipt.
 - [GNU grep](packages/grep/README.md) includes PCRE2 for `grep -P`. Its GPL license requires copyleft opt-in.
 - [gzip](packages/gzip/README.md) is GNU gzip as one program that is also `gunzip` and `zcat`.
 - [less](packages/less/README.md) pages files and Git output using the same terminal definitions as `clear`.

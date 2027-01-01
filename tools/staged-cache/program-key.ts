@@ -117,7 +117,6 @@ export const SHARED_RUST_CRATE_DIRS: readonly string[] = ["packages/program-supp
 
 const RUST_SOURCE_FAMILIES: ReadonlySet<KnownFamily> = new Set([
   "coreutils",
-  "findutils",
   FAMILY.HOSTCTL,
   FAMILY.INIT,
   "ripgrep",
@@ -415,14 +414,18 @@ export const familyKeySpecs: Readonly<Record<StagedProgramFamily, FamilyKeySpec>
   findutils: {
     family: "findutils",
     targets: [wasiTarget],
-    needsCargo: true,
+    needsCargo: false,
     needsNativeCc: false,
     needsBison: false,
-    needsCmakeNinja: false,
-    needsLocales: true,
+    needsCmakeNinja: true,
+    needsLocales: false,
     needsPythonDriver: false,
     requiredAnchors: ["setup-tools", "program-sdk", "program-optimizer", "wasi-libc-cache"],
-    trackedInputPaths: sharedBaseInputs.concat(sharedRustInputs, ["packages/findutils"]),
+    trackedInputPaths: sharedBaseInputs.concat([
+      ".github/actions/ubuntu-main-archive",
+      "tools/pinned-source.ts",
+      "packages/findutils",
+    ]),
   },
   "git-wasi": {
     family: "git-wasi",
