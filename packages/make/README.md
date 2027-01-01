@@ -10,9 +10,11 @@ Run `bun scripts/build-family.ts make` at the repository root. The package check
 
 `$(wildcard name)` leaves out a link whose target is missing, and glibc's make returns it. Upstream builds its own glob wherever the C library doesn't have GNU's, and a Linux make built with that glob leaves the link out too. A pattern such as `$(wildcard na*)` returns the link on both.
 
+When Ctrl-C or another signal comes from outside to its whole process group, make usually prints `wait: No child process` and exits with status 2 instead of ending by the signal. Finished intermediate files then stay, and a shell script that called make goes on. On Linux this happens only now and then. Unfinished targets are deleted on both.
+
 ## Run upstream's tests
 
-`bun run --cwd packages/make test:upstream BUNDLES_DIR` runs the tests of GNU make that its Perl driver has for features, functions, options, targets, variables and the rest. The driver runs on Linux and each `make` runs on Waffle, with the bundles of make, dash and coreutils from `BUNDLES_DIR`. 1,384 of 1,422 checks pass. [The report](tests/upstream/report.ts) names the other 38 with their causes, and the command fails when a check outside that list does. `features/load`, `features/loadapi` and `functions/guile` are skipped, because this build leaves those parts out.
+`bun run --cwd packages/make test:upstream BUNDLES_DIR` runs the tests of GNU make that its Perl driver has for features, functions, options, targets, variables and the rest. The driver runs on Linux and each `make` runs on Waffle, with the bundles of make, dash and coreutils from `BUNDLES_DIR`. 1,384 of 1,422 checks pass. [The report](tests/upstream/report.ts) names the files of the other 38 with their causes, and the command fails when a file has any other number of failures. One more check, in `features/grouped_targets`, fails now and then because of `touch` from coreutils. `features/load`, `features/loadapi` and `functions/guile` are skipped, because this build leaves those parts out.
 
 ## Record Linux results
 

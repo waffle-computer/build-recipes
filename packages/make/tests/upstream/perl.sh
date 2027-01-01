@@ -34,7 +34,13 @@ while [ $# -gt 0 ]; do
       [ -n "$quiet" ] || printf '%s=' "$2"
       eval "printf '%s\n' \"\${$2-<unset>}\""
       ;;
-    file) say file "$2"; : > "$2" || exit 2 ;;
+    file)
+      # After this step a submake of features/output-sync writes its first line. The test expects the second command line of
+      # the top make before that, and doesn't wait for it. Perl starts slowly enough, and this shell doesn't.
+      case $2 in *_start) sleep 0.1 ;; esac
+      say file "$2"
+      : > "$2" || exit 2
+      ;;
     dir) say dir "$2"; mkdir "$2" || exit 2 ;;
     exist) [ -f "$2" ] || fail "$2: file should exist"; say exist "$2" ;;
     noexist) ! [ -f "$2" ] || fail "$2: file exists"; say noexist "$2" ;;

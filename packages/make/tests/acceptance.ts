@@ -68,8 +68,8 @@ a b c:
 
 /**
  * The command joins its descendants, so a shell left blocked on `read` prevents its end.
- * SIGINT goes to the whole group, but the shell ignores it and ends only after make's handler has deleted the target. If a
- * child ends just as the signal comes, make can report "wait: No child process" and exit with status 2, on Linux too.
+ * SIGINT goes to the whole group. The shell says that it got it, and ends only after make's handler has deleted the target:
+ * if a child ends as the signal comes, make can report "wait: No child process" and exit with status 2.
  */
 async function interrupt(session: FamilyAcceptanceSession, signal: number) {
   const folder = `/tmp/make-signal-${signal}`
@@ -77,11 +77,12 @@ async function interrupt(session: FamilyAcceptanceSession, signal: number) {
   await filesystem.mkdirp(folder)
   // For SIGTERM only make gets the signal. It has to forward it to the waiting shell.
   const interrupted = signal === Signal.SIGINT
-  const ignore = interrupted ? "trap '' INT; " : ""
+  const trap = interrupted ? "trap 'echo got' INT; " : ""
   const next = interrupted ? "echo waiting" : "kill -TERM $$PPID"
+  // The signal ends the first `read` of a shell with a trap, and the second one waits on. Both end when the input does.
   await filesystem.writeFile(
     `${folder}/Makefile`,
-    `out:\n\t@${ignore}echo partial > $@; echo ready; read start; ${next}; read line\n`,
+    `out:\n\t@${trap}echo partial > $@; echo ready; read start; ${next}; read line || read line\n`,
   )
   const input = openInput()
   const running = session.spawn({
@@ -96,6 +97,7 @@ async function interrupt(session: FamilyAcceptanceSession, signal: number) {
       await running.waitForOutput("waiting\n")
       await running.signal(signal)
       await running.waitForOutput("Deleting file 'out'\n")
+      await running.waitForOutput("got\n")
       await input.write("end\n")
     }
     const exit = await running.exit
