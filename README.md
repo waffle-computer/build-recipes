@@ -18,6 +18,26 @@ Programs that draw in a window with [Wink](packages/wink/README.md#swapping-fram
 
 For those releases, checking `waffleHostInterface` does not catch a runtime that is too old. It is 8 in 0.0.200 as well, but that version lacks `prlimit`, which the programs import, and `ppoll`, which some of them import. They then fail to load with `unsupported import`.
 
+## Program groups
+
+A release catalog lists two groups of families that belong together. A family can be in both.
+
+- `baseFamilies`: coreutils, findutils, grep, ripgrep and sed. All their licenses are permissive, and the release gate checks that.
+- `shellFamilies`: a normal Unix shell, with what a person or an ordinary script expects to find. Some of these programs are under the GPL.
+
+| In `shellFamilies` | License of the programs |
+| --- | --- |
+| `awk` | LicenseRef-Lucent-One-True-Awk AND LicenseRef-Lucent-Plan-9-UTF |
+| `bash` | GPL-3.0-or-later AND LGPL-2.1-or-later |
+| `coreutils` | MIT AND X11-distribute-modifications-variant |
+| `diffutils` | GPL-2.0-or-later AND GPL-3.0-or-later AND LGPL-2.1-or-later AND LGPL-3.0-or-later |
+| `findutils` | MIT |
+| `grep` | BSD-2-Clause AND BSD-3-Clause |
+| `sed` | MIT |
+| `tar` | BSD-2-Clause AND BSD-3-Clause AND CC0-1.0 AND Zlib |
+
+Each family declares its groups in `FAMILY_GROUPS` in [`tools/release-schema.ts`](tools/release-schema.ts). The catalog's `licenseGate` adds the licenses of the libraries linked into the programs.
+
 ## Design
 
 - Recipes publish raw `.wasm` (plus `.wasm.gz` / `.wasm.br` companions), declared payload archives (`<family>-<payload>.tgz`, such as `python-stdlib.tgz`), notices, corresponding-source tarballs, and a `waffle-program-release/6` catalog straight to `packages.waffleos.dev`. Every program is packed: the build has already done what a page would do before its first start and first `fork`. Large programs that fork have the copies for it in files of their own (`bash.fork.wasm` and `bash.fork-rest.wasm`), which the catalog lists in the program's `copies`, the usual ones first. Each catalog family lists its payloads (name, filename, mount path, and archive descriptor) and any payloads it `requires` from other families.

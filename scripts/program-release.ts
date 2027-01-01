@@ -72,6 +72,7 @@ import {
   RELEASE_OPERATIONS,
   RELEASE_PROGRAMS,
   RELEASE_SCHEMA_VERSION,
+  SHELL_FAMILIES,
   SOURCE_RECEIPT_SCHEMA,
   TAG_STATES,
   validateBaseLicensePolicy,
@@ -887,7 +888,7 @@ function buildLicenseGate(
   const classifications = bundles.map((bundle) =>
     rederiveFamilyLicenseClassification(bundle, spdxByFamily.get(bundle.manifest.family)!),
   )
-  validateBaseLicensePolicy(classifications, BASE_FAMILIES)
+  validateBaseLicensePolicy(classifications)
   return {
     passed: true,
     basePolicy: LICENSE_POLICY.permissive,
@@ -1104,6 +1105,7 @@ export function assembleProgramRelease(options: AssembleReleaseOptions): Assembl
     },
     licenseGate: buildLicenseGate(bundles, spdxByFamily),
     baseFamilies: BASE_FAMILIES,
+    shellFamilies: SHELL_FAMILIES,
     families: releaseFamilies,
   }
   const validatedCatalog = validateReleaseCatalog(rawCatalog, { requireFullSet: isPublish })

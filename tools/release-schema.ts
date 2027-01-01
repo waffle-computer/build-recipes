@@ -168,13 +168,44 @@ export const BROWSER_ENGINES = [
 ] as const
 export type BrowserEngine = (typeof BROWSER_ENGINES)[number]
 
-export const BASE_FAMILIES = [
-  FAMILY.COREUTILS,
-  FAMILY.FINDUTILS,
-  FAMILY.GREP,
-  FAMILY.RIPGREP,
-  FAMILY.SED,
-] as const
+/** Sets of families a release can be installed by. */
+export const FAMILY_GROUP = {
+  /** Permissive licenses only, which the license gate enforces. */
+  BASE: "base",
+  /** What a person and an ordinary script expect of a Unix shell, under any license. */
+  SHELL: "shell",
+} as const
+export type FamilyGroup = (typeof FAMILY_GROUP)[keyof typeof FAMILY_GROUP]
+
+const { BASE, SHELL } = FAMILY_GROUP
+
+/** The groups each family belongs to, if any. Only a family in every release can be in one. */
+export const FAMILY_GROUPS: Readonly<Record<CanonicalFamily, readonly FamilyGroup[]>> = {
+  awk: [SHELL],
+  [FAMILY.BASH]: [SHELL],
+  [FAMILY.BTOP]: [],
+  coreutils: [BASE, SHELL],
+  [FAMILY.DASH]: [],
+  diffutils: [SHELL],
+  [FAMILY.FASTFETCH]: [],
+  findutils: [BASE, SHELL],
+  [FAMILY.GIT_WASI]: [],
+  grep: [BASE, SHELL],
+  [FAMILY.HOSTCTL]: [],
+  [FAMILY.INIT]: [],
+  jq: [],
+  [FAMILY.PYTHON]: [],
+  ripgrep: [BASE],
+  sed: [BASE, SHELL],
+  tar: [SHELL],
+}
+
+function familiesInGroup(group: FamilyGroup): readonly CanonicalFamily[] {
+  return CANONICAL_FAMILIES.filter((family) => FAMILY_GROUPS[family].includes(group))
+}
+
+export const BASE_FAMILIES = familiesInGroup(BASE)
+export const SHELL_FAMILIES = familiesInGroup(SHELL)
 export const COPYLEFT_OPT_IN_FAMILIES = [
   FAMILY.BASH,
   FAMILY.BLENDER,
@@ -508,6 +539,7 @@ export type ProgramReleaseCatalog = {
   readonly wafflify: ReleaseWafflify
   readonly licenseGate: Readonly<Record<string, unknown>>
   readonly baseFamilies: readonly CanonicalFamily[]
+  readonly shellFamilies: readonly CanonicalFamily[]
   readonly families: readonly ReleaseFamily[]
 }
 
@@ -580,6 +612,7 @@ const RELEASE_KEYS = [
   "wafflify",
   "licenseGate",
   "baseFamilies",
+  "shellFamilies",
   "families",
 ] as const
 
@@ -665,20 +698,21 @@ export function expectedAssetBase(tag: string): string {
   return `${REGISTRY_RELEASE_PREFIX}${tag}/`
 }
 
+function assertFamilyGroup(
+  value: unknown,
+  label: string,
+  expected: readonly CanonicalFamily[],
+): void {
+  if (!Array.isArray(value)) throw new Error(`${label} must be an array`)
+  const isExpected =
+    value.length === expected.length && expected.every((family, index) => value[index] === family)
+  if (isExpected) return
+  throw new Error(`${label} must be exactly ${expected.join(", ")}, got ${value.join(", ")}`)
+}
+
 export function validateBaseLicensePolicy(
   classifications: readonly FamilyLicenseClassification[],
-  baseFamilies: readonly string[] = BASE_FAMILIES,
 ): void {
-  if (baseFamilies.length !== BASE_FAMILIES.length) {
-    throw new Error(
-      `baseFamilies must match the fixed ${BASE_FAMILIES.length}-family base set exactly`,
-    )
-  }
-  for (let index = 0; index < BASE_FAMILIES.length; index += 1) {
-    if (baseFamilies[index] !== BASE_FAMILIES[index]) {
-      throw new Error(`baseFamilies mismatch at index ${index}: expected "${BASE_FAMILIES[index]}"`)
-    }
-  }
   const seen = new Set<string>()
   for (const entry of classifications) {
     if (seen.has(entry.family)) throw new Error(`Duplicate license entry for "${entry.family}"`)
@@ -1494,11 +1528,8 @@ export function validateReleaseCatalog(
   if (operation === RELEASE_OPERATIONS.publish) {
     assertPublishInvariants(root.dirty, tagState, licenseGate)
   }
-  if (!Array.isArray(root.baseFamilies)) throw new Error("baseFamilies must be an array")
-  const baseFamilies = root.baseFamilies.map((item, index) =>
-    assertNonEmptyString(item, `baseFamilies[${index}]`),
-  )
-  validateBaseLicensePolicy([], baseFamilies)
+  assertFamilyGroup(root.baseFamilies, "baseFamilies", BASE_FAMILIES)
+  assertFamilyGroup(root.shellFamilies, "shellFamilies", SHELL_FAMILIES)
   if (!Array.isArray(root.families) || root.families.length === 0) {
     throw new Error("families must be a non-empty array")
   }
@@ -1523,6 +1554,7 @@ export function validateReleaseCatalog(
     wafflify,
     licenseGate,
     baseFamilies: BASE_FAMILIES,
+    shellFamilies: SHELL_FAMILIES,
     families,
   }
 }

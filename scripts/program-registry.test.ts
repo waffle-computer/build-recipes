@@ -22,6 +22,7 @@ import {
   RELEASE_OPERATIONS,
   RELEASE_SCHEMA_VERSION,
   REQUIRED_SYMBOL_PROGRAM_IDS,
+  SHELL_FAMILIES,
   requiredTargetsForFamily,
   SOURCE_RECEIPT_SCHEMA,
   TAG_STATES,
@@ -298,6 +299,7 @@ function createSyntheticReleaseDir(
       })),
     },
     baseFamilies: BASE_FAMILIES,
+    shellFamilies: SHELL_FAMILIES,
     families,
   }
 

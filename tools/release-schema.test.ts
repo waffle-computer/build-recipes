@@ -12,6 +12,7 @@ import {
   COPYLEFT_OPT_IN_FAMILIES,
   expandRequiredProviderFamilies,
   FAMILY,
+  FAMILY_GROUPS,
   FAMILY_PAYLOADS,
   FAMILY_PAYLOAD_REQUIRES,
   LICENSE_POLICY,
@@ -23,6 +24,7 @@ import {
   RELEASE_OPERATIONS,
   RELEASE_SCHEMA_VERSION,
   REQUIRED_SYMBOL_PROGRAM_IDS,
+  SHELL_FAMILIES,
   SOURCE_RECEIPT_SCHEMA,
   TAG_STATES,
   THREADED_PROGRAM_IDS,
@@ -286,6 +288,7 @@ function makeFullCatalogFixture() {
     },
     licenseGate: { passed: true },
     baseFamilies: [...BASE_FAMILIES],
+    shellFamilies: [...SHELL_FAMILIES],
     families,
   }
 }
@@ -654,10 +657,33 @@ describe("waffle-program-release/6 schema", () => {
     ).toThrow(/not an approved copyleft opt-in/)
 
     expect(COPYLEFT_OPT_IN_FAMILIES).toContain(FAMILY.BLENDER)
+  })
 
-    expect(() => validateBaseLicensePolicy([], ["coreutils", "findutils"])).toThrow(
-      /fixed 5-family base set/,
-    )
+  test("puts every canonical family in its groups and lists exactly those in the catalog", () => {
+    expect(Object.keys(FAMILY_GROUPS).toSorted()).toEqual([...CANONICAL_FAMILIES])
+    expect(BASE_FAMILIES).toEqual(["coreutils", "findutils", "grep", "ripgrep", "sed"])
+    expect(SHELL_FAMILIES).not.toContain(FAMILY.RIPGREP)
+    expect(SHELL_FAMILIES).toContain(FAMILY.BASH)
+
+    const fixture = makeFullCatalogFixture()
+    const parsed = validateReleaseCatalog(fixture)
+    expect(parsed.baseFamilies).toEqual(BASE_FAMILIES)
+    expect(parsed.shellFamilies).toEqual(SHELL_FAMILIES)
+    for (const group of ["baseFamilies", "shellFamilies"] as const) {
+      const exact = new RegExp(`${group} must be exactly`)
+      const families = fixture[group]
+      const wrong = [
+        families.slice(1),
+        families.toReversed(),
+        families.concat(FAMILY.JQ),
+        [families.join()],
+      ]
+      for (const list of wrong) {
+        expect(() => validateReleaseCatalog({ ...fixture, [group]: list })).toThrow(exact)
+      }
+      const { [group]: _omitted, ...without } = fixture
+      expect(() => validateReleaseCatalog(without)).toThrow(group)
+    }
   })
 
   test("declares blender v5 payloads, python/stdlib requirement, provider closure, and strict validation", () => {
