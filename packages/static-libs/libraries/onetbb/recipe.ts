@@ -146,13 +146,12 @@ export const ONETBB_TESTS: readonly OneTbbTest[] = ONETBB_TEST_PARTS.flat()
 
 /**
  * Programs also built with upstream's reduced thread counts (TBB_TEST_LOW_WORKLOAD), for cases
- * that otherwise start more threads than the runtime gives a process. `wasi-tests.patch` adds
+ * that otherwise start more threads than the runtime gives a process or take minutes. `wasi-tests.patch` adds
  * their CMake targets and makes the threads of a loop start together.
  */
 export const ONETBB_LOW_WORKLOAD_TESTS = [
   "conformance_mutex",
   "test_collaborative_call_once",
-  "test_concurrent_vector",
 ] as const satisfies readonly OneTbbTest[]
 
 export type OneTbbLowWorkloadTest = (typeof ONETBB_LOW_WORKLOAD_TESTS)[number]

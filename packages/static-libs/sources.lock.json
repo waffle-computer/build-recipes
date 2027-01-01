@@ -513,7 +513,7 @@
         },
         {
           "path": "patches/wasi-tests.patch",
-          "sha256": "834ff9ced46c6f367fe009099636cfffea7438174ffd957bf0f35285b57abe27"
+          "sha256": "94798bdbbfea886162d2d856be06b577063aba5745c0475c3f84a77f4f547681"
         },
         {
           "path": "patches/doctest-wasi.patch",
