@@ -1165,19 +1165,7 @@ async function runAssemblyDeterminismAndTamperChecks(): Promise<void> {
     )
 
     // A bundle names its release in its notices, so another release can't take it.
-    const otherTagSha = writeBundleManifest("200", "3", { releaseTag: "programs-v0.0.98" })
-    for (const engine of BROWSER_ENGINES) {
-      writeBrowserReceiptFixture(browsersDir2, engine, {
-        sdkLockSha256,
-        manifestSha256: otherTagSha,
-        runId: "200",
-        runAttempt: "3",
-        version: "131.0.9",
-        artifactId: 2001,
-        artifactName: `family-awk-${sourceCommit}-200-3`,
-        artifactZipDigest: awkZipDigest2,
-      })
-    }
+    writeBundleManifest("200", "3", { releaseTag: "programs-v0.0.98" })
     assert.throws(
       () =>
         assembleProgramRelease({
@@ -1192,7 +1180,7 @@ async function runAssemblyDeterminismAndTamperChecks(): Promise<void> {
           skipTagCheckoutCheck: true,
           sourceCommitOverride: sourceCommit,
         }),
-      /awk was built for release programs-v0\.0\.98, not programs-v0\.0\.99/,
+      /Bundle awk releaseTag "programs-v0\.0\.98" !== expected "programs-v0\.0\.99"/,
     )
 
     // Staged cache restore bundle must be rejected for cold release assembly.
