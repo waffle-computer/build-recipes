@@ -31,13 +31,14 @@ In the folder of the unpacked archive, here for Bash:
 export WASI_SDK_PATH=/path/to/wasi-sdk-35.0-x86_64-linux
 export WASM_OPT=/path/to/binaryen-version_133/bin/wasm-opt
 export WAFFLE_UPSTREAM_ARCHIVE_DIR=$PWD/upstream
+export LC_ALL=C.UTF-8
 bun install --frozen-lockfile --ignore-scripts
 cd packages/bash
 bun run prepare:package
 sha256sum dist/*.wasm
 ```
 
-The sums are those in the manifest. Python has no `prepare:package`; use `prepare:source`, `build` and `notices` there. Blender's steps are in `packages/blender/README.md`.
+The sums are those in the manifest, except for programs that contain the path of the folder they were built in, such as `diff`. Python has no `prepare:package`; use `prepare:source`, `build` and `notices` there. Blender's steps are in `packages/blender/README.md`.
 
 `bun install` downloads the build tools of the recipes from npm at the versions in `bun.lock`. The Waffle SDK comes from there too, or from `deps/` if npm no longer has it.
 
