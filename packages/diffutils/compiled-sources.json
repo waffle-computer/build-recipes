@@ -367,7 +367,8 @@
       "<working directory>/wctype.h": ["lib/wctype.in.h"]
     },
     "written": {
-      "<repository>/packages/diffutils/.build/build/src/version.c": "The version number, written by Make",
+      "<repository>/packages/diffutils/.build/diffutils-gnu-c/src/version.c": "The version number, written by Make",
+      "<repository>/packages/diffutils/.build/diffutils-gnu-fork-c/src/version.c": "The version number, written by Make",
       "<working directory>/paths.h": "The installation directories, written by Make",
       "<working directory>/version.h": "The version number, written by Make"
     }

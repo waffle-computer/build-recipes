@@ -33,7 +33,10 @@ import {
   requiredGatesForFamily,
   type OnboardedFamily,
 } from "./family-spec.ts"
-import { stageThreadedForkFixture } from "./threads/threaded-fork-fixture.ts"
+import {
+  stageOrdinaryContinuationFixture,
+  stageThreadedForkFixture,
+} from "./threads/threaded-fork-fixture.ts"
 import { computeFamilyInputDigest } from "./staged-cache/program-key.ts"
 import { admitProgramArtifacts } from "./program-admission.ts"
 import { collectFamilySpdxClosure, SPDX_COMPONENT_ROLE } from "./program-license-closure.ts"
@@ -47,6 +50,7 @@ import {
 import {
   expectedMediaTypeForFilename,
   FAMILY,
+  ORDINARY_CONTINUATION_PROGRAM_IDS,
   releaseWasmFile,
   WASI_TARGETS,
 } from "./release-schema.ts"
@@ -186,6 +190,15 @@ async function createValidBundle(
           rawWasmPath,
           join(publicDir, "git.wasm"),
           nativePrep("git", []),
+          optimizerExecutable,
+        )
+        continue
+      }
+      if (ORDINARY_CONTINUATION_PROGRAM_IDS.has(program.id)) {
+        stageOrdinaryContinuationFixture(
+          join(root, `${program.id}-raw.wasm`),
+          join(publicDir, `${program.id}.wasm`),
+          nativePrep(program.id),
           optimizerExecutable,
         )
         continue

@@ -1,0 +1,138 @@
+[
+  {
+    "name": "answer \"l\"",
+    "exit": {
+      "status": 1
+    },
+    "screen": "one\t\t\t\tone\r\nleft\t\t\t     |\tright\r\n%l\r\nthree\t\t\t\tthree\r\n",
+    "out": "one\nleft\nthree\n"
+  },
+  {
+    "name": "answer \"1\"",
+    "exit": {
+      "status": 1
+    },
+    "screen": "one\t\t\t\tone\r\nleft\t\t\t     |\tright\r\n%1\r\nthree\t\t\t\tthree\r\n",
+    "out": "one\nleft\nthree\n"
+  },
+  {
+    "name": "answer \"r\"",
+    "exit": {
+      "status": 1
+    },
+    "screen": "one\t\t\t\tone\r\nleft\t\t\t     |\tright\r\n%r\r\nthree\t\t\t\tthree\r\n",
+    "out": "one\nright\nthree\n"
+  },
+  {
+    "name": "answer \"2\"",
+    "exit": {
+      "status": 1
+    },
+    "screen": "one\t\t\t\tone\r\nleft\t\t\t     |\tright\r\n%2\r\nthree\t\t\t\tthree\r\n",
+    "out": "one\nright\nthree\n"
+  },
+  {
+    "name": "answer \"s\\nl\"",
+    "exit": {
+      "status": 1
+    },
+    "screen": "one\t\t\t\tone\r\nleft\t\t\t     |\tright\r\n%s\r\n%l\r\n",
+    "out": "one\nleft\nthree\n"
+  },
+  {
+    "name": "answer \"v\\nr\"",
+    "exit": {
+      "status": 1
+    },
+    "screen": "one\t\t\t\tone\r\nleft\t\t\t     |\tright\r\n%v\r\n%r\r\nthree\t\t\t\tthree\r\n",
+    "out": "one\nright\nthree\n"
+  },
+  {
+    "name": "answer \"e\"",
+    "exit": {
+      "status": 1
+    },
+    "screen": "one\t\t\t\tone\r\nleft\t\t\t     |\tright\r\n%e\r\nthree\t\t\t\tthree\r\n",
+    "out": "one\nedited\nthree\n"
+  },
+  {
+    "name": "answer \"el\"",
+    "exit": {
+      "status": 1
+    },
+    "screen": "one\t\t\t\tone\r\nleft\t\t\t     |\tright\r\n%el\r\nthree\t\t\t\tthree\r\n",
+    "out": "one\nleft\nedited\nthree\n"
+  },
+  {
+    "name": "answer \"e1\"",
+    "exit": {
+      "status": 1
+    },
+    "screen": "one\t\t\t\tone\r\nleft\t\t\t     |\tright\r\n%e1\r\nthree\t\t\t\tthree\r\n",
+    "out": "one\nleft\nedited\nthree\n"
+  },
+  {
+    "name": "answer \"er\"",
+    "exit": {
+      "status": 1
+    },
+    "screen": "one\t\t\t\tone\r\nleft\t\t\t     |\tright\r\n%er\r\nthree\t\t\t\tthree\r\n",
+    "out": "one\nright\nedited\nthree\n"
+  },
+  {
+    "name": "answer \"e2\"",
+    "exit": {
+      "status": 1
+    },
+    "screen": "one\t\t\t\tone\r\nleft\t\t\t     |\tright\r\n%e2\r\nthree\t\t\t\tthree\r\n",
+    "out": "one\nright\nedited\nthree\n"
+  },
+  {
+    "name": "answer \"eb\"",
+    "exit": {
+      "status": 1
+    },
+    "screen": "one\t\t\t\tone\r\nleft\t\t\t     |\tright\r\n%eb\r\nthree\t\t\t\tthree\r\n",
+    "out": "one\nleft\nright\nedited\nthree\n"
+  },
+  {
+    "name": "answer \"ed\"",
+    "exit": {
+      "status": 1
+    },
+    "screen": "one\t\t\t\tone\r\nleft\t\t\t     |\tright\r\n%ed\r\nthree\t\t\t\tthree\r\n",
+    "out": "one\n--- a 2\nleft\n+++ b 2\nright\nedited\nthree\n"
+  },
+  {
+    "name": "answer \"q\"",
+    "exit": {
+      "status": 2
+    },
+    "screen": "one\t\t\t\tone\r\nleft\t\t\t     |\tright\r\n%q\r\n",
+    "out": "one\n"
+  },
+  {
+    "name": "Ctrl-C at the prompt",
+    "exit": {
+      "signal": 2
+    },
+    "screen": "one\t\t\t\tone\r\nleft\t\t\t     |\tright\r\n%^C \r\n",
+    "out": ""
+  },
+  {
+    "name": "Ctrl-C in the editor, then the rest of a long merge",
+    "exit": {
+      "status": 1
+    },
+    "screen": "…354031 bytes, sha256 ee7d6bed1cf4d5b2665c4cb6ec371b5d833426b1e230893a89dd0057178f249b",
+    "out": "…358851 bytes, sha256 3da86725ff1a4b72008db72fa1267ef9c7bf1ee912b35b81375e398495cf7656"
+  },
+  {
+    "name": "Ctrl-\\ in the editor of a long merge",
+    "exit": {
+      "signal": 3
+    },
+    "screen": "line 0 that fills a good par\tline 0 that fills a good par\r\nleft line 1 that fills a goo |\tright line 1 that fills a go\r\n%e\r\nediting\r\n^\\\r\n",
+    "out": ""
+  }
+]

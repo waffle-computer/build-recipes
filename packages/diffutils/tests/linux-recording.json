@@ -367,70 +367,6 @@
       ]
     },
     {
-      "name": "paginate one file and a directory with pr exiting 0",
-      "definition": "dc4a5cdfee456e93d855985505d367d01e1df1f31e17b1ea0b29ce7d56f1ab4d",
-      "run": [
-        {
-          "argv": ["diff", "-l", "a", "b"],
-          "status": 1,
-          "stdout": "-h diff -l a b\n1c1\n< old\n---\n> new\n",
-          "stderr": ""
-        },
-        {
-          "argv": ["diff", "-l", "-r", "left", "right"],
-          "status": 1,
-          "stdout": "-h diff -l -r left/a right/a\n1c1\n< old\n---\n> new\n-h diff -l -r \"left/second file\" \"right/second file\"\n1c1\n< 1\n---\n> 2\n",
-          "stderr": ""
-        }
-      ],
-      "files": [
-        ["a", "file 644 time 1767323045000000000 \"old\\n\""],
-        ["b", "file 644 time 1767323045000000000 \"new\\n\""],
-        ["left", "directory 755 time 1767323045000000000"],
-        ["left/a", "file 644 time 1767323045000000000 \"old\\n\""],
-        ["left/second file", "file 644 time 1767323045000000000 \"1\\n\""],
-        [
-          "pr",
-          "file 755 time 1767323045000000000 \"#!/bin/sh\\nprintf '%s %s\\\\n' \\\"$1\\\" \\\"$2\\\"\\nwhile IFS= read -r line; do printf '%s\\\\n' \\\"$line\\\"; done\\nexit 0\\n\""
-        ],
-        ["right", "directory 755 time 1767323045000000000"],
-        ["right/a", "file 644 time 1767323045000000000 \"new\\n\""],
-        ["right/second file", "file 644 time 1767323045000000000 \"2\\n\""]
-      ]
-    },
-    {
-      "name": "paginate one file and a directory with pr exiting 3",
-      "definition": "d13e53dd3f8adef4ba501d17b113c4e19d43bc8acf3c696e349d614bbf82b563",
-      "run": [
-        {
-          "argv": ["diff", "-l", "a", "b"],
-          "status": 2,
-          "stdout": "-h diff -l a b\n1c1\n< old\n---\n> new\n",
-          "stderr": "diff: subsidiary program 'pr' failed (exit status 3)\n"
-        },
-        {
-          "argv": ["diff", "-l", "-r", "left", "right"],
-          "status": 2,
-          "stdout": "-h diff -l -r left/a right/a\n1c1\n< old\n---\n> new\n",
-          "stderr": "diff: subsidiary program 'pr' failed (exit status 3)\n"
-        }
-      ],
-      "files": [
-        ["a", "file 644 time 1767323045000000000 \"old\\n\""],
-        ["b", "file 644 time 1767323045000000000 \"new\\n\""],
-        ["left", "directory 755 time 1767323045000000000"],
-        ["left/a", "file 644 time 1767323045000000000 \"old\\n\""],
-        ["left/second file", "file 644 time 1767323045000000000 \"1\\n\""],
-        [
-          "pr",
-          "file 755 time 1767323045000000000 \"#!/bin/sh\\nprintf '%s %s\\\\n' \\\"$1\\\" \\\"$2\\\"\\nwhile IFS= read -r line; do printf '%s\\\\n' \\\"$line\\\"; done\\nexit 3\\n\""
-        ],
-        ["right", "directory 755 time 1767323045000000000"],
-        ["right/a", "file 644 time 1767323045000000000 \"new\\n\""],
-        ["right/second file", "file 644 time 1767323045000000000 \"2\\n\""]
-      ]
-    },
-    {
       "name": "three-way comparisons, clean merge and ed scripts",
       "definition": "99cb6b7deaf3b409b91b19b51e78d45614998df374127d4ae4f9a15204dc7d6f",
       "run": [
@@ -593,6 +529,136 @@
         ["base", "file 644 time 1767323045000000000 \"first\\ncommon\\nlast\\n\""],
         ["mine", "file 644 time 1767323045000000000 \"mine\\ncommon\\nlast\\n\""],
         ["other's file", "file 644 time 1767323045000000000 \"first\\ncommon\\nother\\n\""]
+      ]
+    },
+    {
+      "name": "no diff on the search path",
+      "definition": "6d0cd88fc997273d08d2fe1990bfcc4452f128aab77b04f5d97fd561192e1730",
+      "run": [
+        {
+          "argv": ["diff3", "mine", "base", "other"],
+          "status": 2,
+          "stdout": "",
+          "stderr": "diff3: subsidiary program 'diff' not found\n"
+        },
+        {
+          "argv": ["sdiff", "-o", "out", "mine", "other"],
+          "status": 2,
+          "stdout": "",
+          "stderr": "sdiff: subsidiary program 'diff' not found\n"
+        }
+      ],
+      "files": [
+        ["base", "file 644 time 1767323045000000000 \"first\\ncommon\\nlast\\n\""],
+        ["mine", "file 644 time 1767323045000000000 \"mine\\ncommon\\nlast\\n\""],
+        ["other", "file 644 time 1767323045000000000 \"first\\ncommon\\nother\\n\""],
+        ["out", "file 644 \"\""]
+      ]
+    },
+    {
+      "name": "paginate one file and a directory with pr exiting 0",
+      "definition": "dc4a5cdfee456e93d855985505d367d01e1df1f31e17b1ea0b29ce7d56f1ab4d",
+      "run": [
+        {
+          "argv": ["diff", "-l", "a", "b"],
+          "status": 1,
+          "stdout": "-h diff -l a b\n1c1\n< old\n---\n> new\n",
+          "stderr": ""
+        },
+        {
+          "argv": ["diff", "-l", "-r", "left", "right"],
+          "status": 1,
+          "stdout": "-h diff -l -r left/a right/a\n1c1\n< old\n---\n> new\n-h diff -l -r \"left/second file\" \"right/second file\"\n1c1\n< 1\n---\n> 2\n",
+          "stderr": ""
+        }
+      ],
+      "files": [
+        ["a", "file 644 time 1767323045000000000 \"old\\n\""],
+        ["b", "file 644 time 1767323045000000000 \"new\\n\""],
+        ["left", "directory 755 time 1767323045000000000"],
+        ["left/a", "file 644 time 1767323045000000000 \"old\\n\""],
+        ["left/second file", "file 644 time 1767323045000000000 \"1\\n\""],
+        [
+          "pr",
+          "file 755 time 1767323045000000000 \"#!/bin/sh\\nprintf '%s %s\\\\n' \\\"$1\\\" \\\"$2\\\"\\nwhile IFS= read -r line; do printf '%s\\\\n' \\\"$line\\\"; done\\nexit 0\\n\""
+        ],
+        ["right", "directory 755 time 1767323045000000000"],
+        ["right/a", "file 644 time 1767323045000000000 \"new\\n\""],
+        ["right/second file", "file 644 time 1767323045000000000 \"2\\n\""]
+      ]
+    },
+    {
+      "name": "paginate one file and a directory with pr exiting 3",
+      "definition": "d13e53dd3f8adef4ba501d17b113c4e19d43bc8acf3c696e349d614bbf82b563",
+      "run": [
+        {
+          "argv": ["diff", "-l", "a", "b"],
+          "status": 2,
+          "stdout": "-h diff -l a b\n1c1\n< old\n---\n> new\n",
+          "stderr": "diff: subsidiary program 'pr' failed (exit status 3)\n"
+        },
+        {
+          "argv": ["diff", "-l", "-r", "left", "right"],
+          "status": 2,
+          "stdout": "-h diff -l -r left/a right/a\n1c1\n< old\n---\n> new\n",
+          "stderr": "diff: subsidiary program 'pr' failed (exit status 3)\n"
+        }
+      ],
+      "files": [
+        ["a", "file 644 time 1767323045000000000 \"old\\n\""],
+        ["b", "file 644 time 1767323045000000000 \"new\\n\""],
+        ["left", "directory 755 time 1767323045000000000"],
+        ["left/a", "file 644 time 1767323045000000000 \"old\\n\""],
+        ["left/second file", "file 644 time 1767323045000000000 \"1\\n\""],
+        [
+          "pr",
+          "file 755 time 1767323045000000000 \"#!/bin/sh\\nprintf '%s %s\\\\n' \\\"$1\\\" \\\"$2\\\"\\nwhile IFS= read -r line; do printf '%s\\\\n' \\\"$line\\\"; done\\nexit 3\\n\""
+        ],
+        ["right", "directory 755 time 1767323045000000000"],
+        ["right/a", "file 644 time 1767323045000000000 \"new\\n\""],
+        ["right/second file", "file 644 time 1767323045000000000 \"2\\n\""]
+      ]
+    },
+    {
+      "name": "a file name that is not valid UTF-8",
+      "definition": "bfa0e897524cb2c244841a36e20fa5bc97ba168ab8c601ab52cf089a1b619328",
+      "run": [
+        {
+          "argv": ["sh", "-c", "diff3 -m mine* base conflict"],
+          "status": 1,
+          "stdout": "<<<<<<< mineÿ\nmine\n||||||| base\nfirst\n=======\ntheir first\n>>>>>>> conflict\ncommon\nother\n",
+          "stderr": ""
+        },
+        {
+          "argv": ["sh", "-c", "diff3 -A mine* base conflict"],
+          "status": 1,
+          "stdout": "3c\nother\n.\n1a\n||||||| base\nfirst\n=======\ntheir first\n>>>>>>> conflict\n.\n0a\n<<<<<<< mineÿ\n.\n",
+          "stderr": ""
+        },
+        {
+          "argv": ["sh", "-c", "sdiff -w 35 mine* conflict"],
+          "status": 1,
+          "stdout": "mine\t      |\ttheir first\ncommon\t\tcommon\nlast\t      |\tother\n",
+          "stderr": ""
+        },
+        {
+          "argv": ["sh", "-c", "printf 'r\\nl\\n' | sdiff -w 35 -o out mine* conflict"],
+          "status": 1,
+          "stdout": "mine\t      |\ttheir first\n%common\t\tcommon\nlast\t      |\tother\n%",
+          "stderr": ""
+        },
+        {
+          "argv": ["sh", "-c", "diff3 mine* absent* base"],
+          "status": 2,
+          "stdout": "",
+          "stderr": "diff: 'absent*': No such file or directory\ndiff3: subsidiary program 'diff' failed (exit status 2)\n"
+        }
+      ],
+      "files": [
+        ["base", "file 644 time 1767323045000000000 \"first\\ncommon\\nlast\\n\""],
+        ["conflict", "file 644 time 1767323045000000000 \"their first\\ncommon\\nother\\n\""],
+        ["mineÿ", "file 644 time 1767323045000000000 \"mine\\ncommon\\nlast\\n\""],
+        ["out", "file 644 \"their first\\ncommon\\nlast\\n\""]
       ]
     }
   ]

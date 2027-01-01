@@ -4,12 +4,7 @@ import { WASI_THREADS_TARGET, wasiTarget, type WasiTarget } from "@waffle-os/run
 import type { OfflineRawRebuildCallback } from "../tools/offline/family-offline-proof.ts"
 import type { OnboardedFamily } from "../tools/family-spec.ts"
 import { findLinkedRoute, LINKED_ARTIFACTS } from "../tools/linked-artifacts.ts"
-import {
-  BLENDER_LINKED_ROUTE_ID,
-  DIFFUTILS_PROGRAM_IDS,
-  FAMILY,
-  type KnownFamily,
-} from "../tools/release-schema.ts"
+import { BLENDER_LINKED_ROUTE_ID, FAMILY, type KnownFamily } from "../tools/release-schema.ts"
 
 export const REPO_ROOT = resolve(import.meta.dirname, "..")
 export interface GateCommand {
@@ -532,10 +527,14 @@ export function buildFamilySpecs(): Readonly<Record<OnboardedFamily, FamilyProdu
           cwd: pkgDir("diffutils"),
         },
       ],
-      rawRoutes: DIFFUTILS_PROGRAM_IDS.map((name) => ({
-        routeId: "diffutils-gnu-c",
-        wasmPath: resolve(pkgDir(FAMILY.DIFFUTILS), ".build/build/src", name),
-      })),
+      rawRoutes: LINKED_ARTIFACTS.filter(
+        ({ packageName }) => packageName === FAMILY.DIFFUTILS,
+      ).flatMap(({ id, commands }) =>
+        commands.map((name) => ({
+          routeId: id,
+          wasmPath: resolve(pkgDir(FAMILY.DIFFUTILS), ".build/raw", name),
+        })),
+      ),
     },
     findutils: {
       family: "findutils",

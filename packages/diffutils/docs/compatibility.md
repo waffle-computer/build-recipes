@@ -8,10 +8,12 @@ The Waffle acceptance test runs the same corpus through the optional on-demand c
 
 The Linux recording in `tests/linux-recording.json` also checks dates with fixed file times, binary input, directory ordering, color and pagination. The terminal cases interrupt a colored line and check that `diff` resets the color before it exits by signal. Pagination cases run when the catalog includes Dash.
 
+`tests/sdiff-recording.json` has the merges of `sdiff -o` in a terminal: every answer at the prompt, and Ctrl-C and Ctrl-\ while the editor of a long merge runs. Both recordings come from the native build of `scripts/build-native-oracle.ts`, which uses `fork`.
+
 ## Scope and known differences
 
 - `--paginate` runs `pr -h HEADER` through `/bin/sh`. Install `pr` separately. A nonzero pager status gives exit 2. If the pager is missing or stops reading early, `diff` can receive SIGPIPE before it sees the status.
-- `diff3` and `sdiff -o` run `diff` through `/bin/sh`. Without `-o`, `sdiff` executes `diff` directly. Install an editor for interactive editing.
+- With `LC_ALL=C.UTF-8`, `diff -c` prints a date as `Fri Jan  1 00:33:20 2027`, as in the `C` locale. Linux prints `2027-01-01 00:33:20.901000001 +0000`. The C library reports `C` for the time category of `C.UTF-8`.
 - Folders list their files in byte order in every locale, because the C library's `strcoll` compares bytes. Linux gives the same order in `C` and `C.UTF-8`, and a different one in locales such as `en_US.UTF-8`.
 
 ## Recheck

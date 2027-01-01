@@ -18,6 +18,28 @@ export const sideBySide: readonly LinuxCase[] = [
     ],
   },
 ]
+
+/** A name that isn't valid UTF-8 can't be an argument here, so the shell finds it. */
+const oddName = Uint8Array.of(...new TextEncoder().encode("mine"), 0xff)
+const sh = (script: string): LinuxCommand => ({ argv: ["sh", "-c", script] })
+export const oddNames: readonly LinuxCase[] = [
+  {
+    name: "a file name that is not valid UTF-8",
+    files: [
+      [oddName, mine],
+      ["base", base],
+      ["conflict", conflict],
+    ],
+    run: [
+      sh("diff3 -m mine* base conflict"),
+      sh("diff3 -A mine* base conflict"),
+      sh("sdiff -w 35 mine* conflict"),
+      sh("printf 'r\\nl\\n' | sdiff -w 35 -o out mine* conflict"),
+      sh("diff3 mine* absent* base"),
+    ],
+  },
+]
+
 export const merges: readonly LinuxCase[] = [
   {
     name: "three-way comparisons, clean merge and ed scripts",
@@ -58,6 +80,14 @@ export const merges: readonly LinuxCase[] = [
       { argv: ["diff3", "-m", "mine", "-", "other's file"], stdin: base },
       { argv: ["diff3", "-m", "mine", "base", "-"], stdin: other },
       { argv: ["diff3", "-", "base", "other's file"], stdin: mine },
+    ],
+  },
+  {
+    name: "no diff on the search path",
+    files: { mine, base, other },
+    run: [
+      { argv: ["diff3", "mine", "base", "other"], env: { PATH: "." } },
+      { argv: ["sdiff", "-o", "out", "mine", "other"], env: { PATH: "." } },
     ],
   },
 ]

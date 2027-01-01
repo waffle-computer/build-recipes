@@ -5,6 +5,7 @@ import { FAMILY } from "../../../tools/release-schema.ts"
 import lock from "../sources.lock.json" with { type: "json" }
 import { direct, shell } from "./linux-cases.ts"
 import recording from "./linux-recording.json" with { type: "json" }
+import { sessions } from "./sdiff-sessions.ts"
 import { pagerErrors, terminalColors } from "./terminal.ts"
 
 const family = FAMILY.DIFFUTILS
@@ -21,7 +22,7 @@ export const ownCases: readonly FamilyAcceptanceCase[] = [
 export const diffutilsAcceptanceCases = ownCases.concat([
   {
     family,
-    name: "sdiff interactive merge commands and SIGINT",
+    name: `sdiff merges in a terminal as on Linux, ${sessions.length} sessions`,
     needs: [FAMILY.DASH],
     run: interactiveMerge,
   },

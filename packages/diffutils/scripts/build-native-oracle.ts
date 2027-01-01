@@ -16,7 +16,7 @@ import { DIFFUTILS_PROGRAM_IDS } from "../../../tools/release-schema.ts"
 import { readOrDownloadPinnedArchive } from "../../../tools/offline/archive-download.ts"
 import { configureOptions, sourceLock, upstreamArchive, workspaceRoot } from "./build-config.ts"
 
-const recipeIdentity = "gnu-diffutils-native-oracle-v3"
+const recipeIdentity = "gnu-diffutils-native-oracle-v4"
 const nativeOracleRoot = resolve(
   process.env.NATIVE_ORACLE_ROOT ?? resolve(workspaceRoot, ".build/diffutils-native-oracle"),
 )
@@ -126,10 +126,8 @@ async function buildNativeOracle(compiler: CompilerIdentity): Promise<void> {
   try {
     writeFileSync(archive, await readOrDownloadPinnedArchive(upstreamArchive))
     run("tar", ["-xJf", archive, "--strip-components=1", "-C", source], workspaceRoot)
-    // Select the guest's popen path and GNU error implementation. glibc's
-    // error prints the full executable path where Gnulib prints the basename.
+    // Gnulib's error prints the program's name as in the guest. glibc's prints its whole path.
     const options = configureOptions.concat([
-      "ac_cv_func_fork_works=no",
       "ac_cv_func_error=no",
       "ac_cv_header_error_h=no",
       "ac_cv_have_decl_error_at_line=no",

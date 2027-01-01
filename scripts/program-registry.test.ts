@@ -16,6 +16,7 @@ import {
   FAMILY,
   LICENSE_POLICY,
   MEDIA_TYPES,
+  ORDINARY_CONTINUATION_PROGRAM_IDS,
   payloadFilename,
   PYTHON_CONTRACT,
   PYTHON_STDLIB_PAYLOAD,
@@ -92,7 +93,7 @@ interface SyntheticReleaseFixture {
 function syntheticPreparedReceipt(id: string): Readonly<Record<string, unknown>> {
   if (id === FAMILY.BTOP) return { profile: "supervised-thread", fork: null }
   if (id === "git") return { profile: "supervised-thread", fork: "continuation" }
-  if (id === "dash" || id === "bash" || id === "init") {
+  if (ORDINARY_CONTINUATION_PROGRAM_IDS.has(id)) {
     return { profile: "ordinary", fork: "continuation" }
   }
   return { profile: "shared" }

@@ -157,7 +157,7 @@ export const familySnapshotSpecs: Readonly<Record<StagedProgramFamily, FamilySna
   diffutils: {
     family: "diffutils",
     packageDir: "packages/diffutils",
-    rawDir: "packages/diffutils/.build/build/src",
+    rawDir: "packages/diffutils/.build/raw",
     rawPrograms: DIFFUTILS_PROGRAM_IDS.map((name) => ({ name, rawFile: name })),
     usesLocales: false,
     excludedDistFiles: ["dist/THIRD_PARTY_NOTICES.txt"],
