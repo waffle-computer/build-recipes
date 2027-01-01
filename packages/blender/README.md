@@ -30,6 +30,15 @@ NumPy isn't bundled. The FBX and glTF add-ons need it, so they are left out too,
 add-on for translators, which needs `ctypes`. The Python packages that Blender's own scripts import
 are pinned in `sources.lock.json`.
 
+## LibTIFF and Berkeley
+
+Blender includes LibTIFF's LZW codec. This product includes software developed by the University of California, Berkeley.
+The [LibTIFF notices](../static-libs/libraries/libtiff/compiled-notices.txt) reproduce the original terms in `libtiff/tif_lzw.c`.
+
+The University [withdrew the numbered advertising clause in 1999](https://www.freebsd.org/copyright/license/).
+The letter does not clearly cover the older [BSD-4.3TAHOE wording](https://spdx.org/licenses/BSD-4.3TAHOE.html)
+in that file. Whether those terms are compatible with the GPL remains open.
+
 ## Memory and threads
 
 The program starts with 1 GiB of memory. The heaviest background session measured ran 20 threads at

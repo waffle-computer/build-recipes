@@ -9,6 +9,11 @@ import {
   assertPositiveSafeInt,
   parseStrictJson,
 } from "../json-strict.ts"
+import {
+  combineComponentLicenses,
+  evaluateSpdxExpression,
+  LICENSE_POLICY,
+} from "../program-spdx.ts"
 import type { PinnedArchive, PinnedSource } from "../pinned-source.ts"
 import {
   BLENDER_STATIC_LIBRARIES,
@@ -354,4 +359,11 @@ export function blenderComponentDeclarations(
 /** Everything linked into or shipped with Blender, with the license its own lock declares. */
 export function blenderComponents(root: string = DEFAULT_REPO_ROOT): readonly LicensedComponent[] {
   return blenderComponentDeclarations(root).map(({ name, spdx }) => ({ name, spdx }))
+}
+
+export function blenderLicenseClosure(root: string = DEFAULT_REPO_ROOT) {
+  const components = blenderComponents(root).map(({ name, spdx }) =>
+    evaluateSpdxExpression(spdx, LICENSE_POLICY.COPYLEFT_OPT_IN, `blender upstream ${name}`, name),
+  )
+  return combineComponentLicenses(components)
 }
