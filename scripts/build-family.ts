@@ -506,6 +506,11 @@ async function main(): Promise<void> {
     throw new Error("--skip-build is forbidden under GITHUB_ACTIONS=true")
   }
 
+  assert.ok(
+    !process.env.WAFFLE_DEV_SYSROOT,
+    "Unset WAFFLE_DEV_SYSROOT: a family bundle is built from the pinned C library",
+  )
+
   const targetBundleDir = args.bundleDir ?? resolve(REPO_ROOT, ".build", "bundles", args.family)
   assertSafeBundleTargetDirectory(targetBundleDir)
 
