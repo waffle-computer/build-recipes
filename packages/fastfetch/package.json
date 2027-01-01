@@ -19,5 +19,5 @@
     "test:wasi": "bun test tests/fastfetch-wasi.test.ts",
     "typecheck": "tsc -p ."
   },
-  "waffleHostInterface": 10
+  "waffleHostInterface": 11
 }

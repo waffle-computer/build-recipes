@@ -113,8 +113,9 @@ const IMPOSSIBLE_FILES = [
     bytes: emptyInterlacedPng(2 ** 16, 2 ** 16),
     error: /Cannot allocate enough memory for 65536x65536 image/,
   },
-  // All the channels are read before four are kept. They need 4 GiB and 5,832,704 bytes.
-  { format: "psd", bytes: multichannelPsb(300_000, 64, 56), error: /could not allocate a buffer/ },
+  // All the channels are read before four are kept. They need 4 GiB and 2,965,504 bytes. The reader
+  // first seeks to where they would end, and Waffle's largest file has 4 GiB and 4,222,976 bytes.
+  { format: "psd", bytes: multichannelPsb(299_800, 64, 56), error: /could not allocate a buffer/ },
 ]
 
 const TILE_SIZE = 8192
