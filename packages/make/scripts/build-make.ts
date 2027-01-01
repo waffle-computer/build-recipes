@@ -15,7 +15,6 @@ import {
   PROGRAM_MAX_MEMORY_BYTES,
   runtimeBuildInputs,
   stageProgram,
-  wasiBuildEnvironment,
   wasiSysrootCommand,
 } from "@waffle-os/runtime/tooling"
 import {
@@ -49,7 +48,7 @@ function compile(
     cwd: build,
     stdio: "inherit",
     env: {
-      ...wasiBuildEnvironment(recipe, `.build/${family}`, linkOptions),
+      ...process.env,
       CC: config.linker,
       AR: join(config.sdk, "bin/llvm-ar"),
       RANLIB: join(config.sdk, "bin/llvm-ranlib"),
