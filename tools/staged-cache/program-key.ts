@@ -251,6 +251,9 @@ const sharedRustInputs: readonly string[] = SHARED_RUST_ROOT_FILES.concat(
   SHARED_RUST_CRATE_DIRS,
 )
 
+/** How the recipes of Rust SDK families set up the SDK and call Cargo, outside of their packages. */
+const rustSdkInputs: readonly string[] = ["tools/rust-sdk.ts", "tools/rust-sdk-library.ts"]
+
 export const familyKeySpecs: Readonly<Record<StagedProgramFamily, FamilyKeySpec>> = {
   awk: {
     family: "awk",
@@ -500,9 +503,10 @@ export const familyKeySpecs: Readonly<Record<StagedProgramFamily, FamilyKeySpec>
     needsLocales: false,
     needsPythonDriver: false,
     requiredAnchors: ["setup-tools", "program-sdk", "program-optimizer", "wasi-libc-cache"],
-    trackedInputPaths: sharedBaseInputs.concat([
+    trackedInputPaths: sharedBaseInputs.concat(rustSdkInputs, [
       ".github/actions/wasi-sdk",
       "tools/pinned-source.ts",
+      "tools/release-schema.ts",
       `packages/${FAMILY.XAN}`,
     ]),
   },
