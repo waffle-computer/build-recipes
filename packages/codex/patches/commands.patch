@@ -1,0 +1,493 @@
+diff --git a/codex-rs/core/src/lib.rs b/codex-rs/core/src/lib.rs
+index 7e40e5a..0dc7311 100644
+--- a/codex-rs/core/src/lib.rs
++++ b/codex-rs/core/src/lib.rs
+@@ -4,6 +4,7 @@
+ // user-visible output must go through the appropriate abstraction (e.g.,
+ // the TUI or the tracing stack).
+ #![deny(clippy::print_stdout, clippy::print_stderr)]
++#![cfg_attr(target_os = "waffle", feature(process_setsid))]
+ 
+ mod apply_patch;
+ mod apps;
+diff --git a/codex-rs/core/src/spawn.rs b/codex-rs/core/src/spawn.rs
+index 1279e50..3da4272 100644
+--- a/codex-rs/core/src/spawn.rs
++++ b/codex-rs/core/src/spawn.rs
+@@ -109,7 +109,13 @@ pub(crate) async fn spawn_child_async(request: SpawnChildRequest<'_>) -> std::io
+     // any child processes that were spawned as part of a `"shell"` tool call
+     // to also be terminated.
+ 
+-    #[cfg(unix)]
++    // The only step that Waffle needs here is one that spawn knows, so nothing forks.
++    #[cfg(target_os = "waffle")]
++    if matches!(stdio_policy, StdioPolicy::RedirectForShellTool) {
++        std::os::unix::process::CommandExt::setsid(cmd.as_std_mut(), true);
++    }
++
++    #[cfg(all(unix, not(target_os = "waffle")))]
+     unsafe {
+         let detach_from_tty = matches!(stdio_policy, StdioPolicy::RedirectForShellTool);
+         #[cfg(target_os = "linux")]
+diff --git a/codex-rs/utils/pty/src/child.rs b/codex-rs/utils/pty/src/child.rs
+index ef36d4c..82c6f3b 100644
+--- a/codex-rs/utils/pty/src/child.rs
++++ b/codex-rs/utils/pty/src/child.rs
+@@ -11,7 +11,7 @@ use tokio::process::ChildStderr;
+ use tokio::process::ChildStdin;
+ use tokio::process::ChildStdout;
+ 
+-#[cfg(any(target_os = "macos", target_os = "linux"))]
++#[cfg(any(target_os = "macos", target_os = "linux", target_os = "waffle"))]
+ #[path = "posix_child.rs"]
+ pub(super) mod posix;
+ 
+@@ -34,7 +34,7 @@ pub(super) enum ChildKind {
+         child: Option<tokio::process::Child>,
+         reaper: std::sync::mpsc::Sender<reaper::ChildToReap>,
+     },
+-    #[cfg(any(target_os = "macos", target_os = "linux"))]
++    #[cfg(any(target_os = "macos", target_os = "linux", target_os = "waffle"))]
+     Native(posix::NativeChild),
+ }
+ 
+@@ -46,7 +46,7 @@ impl Child {
+             ChildKind::TokioReapOnly { child, .. } => {
+                 child.as_ref().and_then(tokio::process::Child::id)
+             }
+-            #[cfg(any(target_os = "macos", target_os = "linux"))]
++            #[cfg(any(target_os = "macos", target_os = "linux", target_os = "waffle"))]
+             ChildKind::Native(child) => child.id(),
+         }
+     }
+@@ -77,7 +77,7 @@ impl Child {
+                     .wait()
+                     .await
+             }
+-            #[cfg(any(target_os = "macos", target_os = "linux"))]
++            #[cfg(any(target_os = "macos", target_os = "linux", target_os = "waffle"))]
+             ChildKind::Native(child) => child.wait().await,
+         }
+     }
+@@ -127,7 +127,7 @@ impl Child {
+                     .kill()
+                     .await
+             }
+-            #[cfg(any(target_os = "macos", target_os = "linux"))]
++            #[cfg(any(target_os = "macos", target_os = "linux", target_os = "waffle"))]
+             ChildKind::Native(child) => child.kill().await,
+         }
+     }
+diff --git a/codex-rs/utils/pty/src/child_command.rs b/codex-rs/utils/pty/src/child_command.rs
+index 7ae08e4..b177a27 100644
+--- a/codex-rs/utils/pty/src/child_command.rs
++++ b/codex-rs/utils/pty/src/child_command.rs
+@@ -91,6 +91,9 @@ pub struct Command {
+     pub(crate) stderr_file: Option<std::os::fd::OwnedFd>,
+     #[cfg(unix)]
+     pub(crate) arg0: Option<OsString>,
++    /// Terminal that becomes the child's stdio and controls its new session.
++    #[cfg(target_os = "waffle")]
++    pub(crate) terminal: Option<std::ffi::CString>,
+ }
+ 
+ impl Command {
+@@ -111,7 +114,11 @@ impl Command {
+             saw_nul: program.as_encoded_bytes().contains(&0),
+             process_mode: ProcessMode::Inherit,
+             descriptor_policy: DescriptorPolicy::Inherit,
++            #[cfg(not(target_os = "waffle"))]
+             fallback: SpawnFallback::Compatible,
++            // Spawn says everything that a command asks for, so its errors are the real ones.
++            #[cfg(target_os = "waffle")]
++            fallback: SpawnFallback::ReturnError,
+             stdin: ChildStdin::Piped,
+             drop_policy: ChildDropPolicy::KillAndReap,
+             #[cfg(unix)]
+@@ -124,6 +131,8 @@ impl Command {
+             stderr_file: None,
+             #[cfg(unix)]
+             arg0: None,
++            #[cfg(target_os = "waffle")]
++            terminal: None,
+         }
+     }
+ 
+@@ -273,6 +282,7 @@ impl Command {
+     }
+ 
+     /// Launch with native platform settings and the existing compatibility fallback.
++    #[cfg_attr(target_os = "waffle", allow(unreachable_code))]
+     pub fn spawn(mut self) -> io::Result<Child> {
+         #[cfg(unix)]
+         self.validate()?;
+@@ -280,6 +290,10 @@ impl Command {
+         if let ProcessMode::NewGroup = self.process_mode {
+             self.inner.process_group(/*pgroup*/ 0);
+         }
++        // The code below would fork, and a fork copies the whole memory on Waffle.
++        #[cfg(target_os = "waffle")]
++        return crate::child::posix::NativeChild::spawn(&self)?
++            .ok_or_else(|| std::io::ErrorKind::Unsupported.into());
+         #[cfg(any(target_os = "macos", target_os = "linux"))]
+         {
+             let command = self.inner.as_std();
+diff --git a/codex-rs/utils/pty/src/child_reaper.rs b/codex-rs/utils/pty/src/child_reaper.rs
+index 46f25ad..f9a2def 100644
+--- a/codex-rs/utils/pty/src/child_reaper.rs
++++ b/codex-rs/utils/pty/src/child_reaper.rs
+@@ -5,7 +5,7 @@
+ //! ownership until reaped, so one live child cannot delay cleanup of another.
+ 
+ use std::io;
+-#[cfg(any(target_os = "macos", target_os = "linux"))]
++#[cfg(any(target_os = "macos", target_os = "linux", target_os = "waffle"))]
+ use std::ptr;
+ use std::sync::Mutex;
+ use std::sync::PoisonError;
+@@ -14,7 +14,7 @@ use std::time::Duration;
+ 
+ /// Exclusive ownership transferred by a child handle after its caller drops it.
+ pub(crate) enum ChildToReap {
+-    #[cfg(any(target_os = "macos", target_os = "linux"))]
++    #[cfg(any(target_os = "macos", target_os = "linux", target_os = "waffle"))]
+     Native(libc::pid_t),
+     Tokio(tokio::process::Child),
+ }
+@@ -47,7 +47,7 @@ pub(crate) fn sender() -> io::Result<mpsc::Sender<ChildToReap>> {
+                 // Amortize scans across bursts without starving reaping when drops continue.
+                 pending.extend(receiver.try_iter().take(REAP_BATCH_SIZE - 1));
+                 pending.retain_mut(|child| match child {
+-                    #[cfg(any(target_os = "macos", target_os = "linux"))]
++                    #[cfg(any(target_os = "macos", target_os = "linux", target_os = "waffle"))]
+                     ChildToReap::Native(pid) => {
+                         // SAFETY: Drop transferred exclusive ownership of this PID.
+                         let result = unsafe { libc::waitpid(*pid, ptr::null_mut(), libc::WNOHANG) };
+diff --git a/codex-rs/utils/pty/src/posix_child.rs b/codex-rs/utils/pty/src/posix_child.rs
+index 0605225..9c5cd75 100644
+--- a/codex-rs/utils/pty/src/posix_child.rs
++++ b/codex-rs/utils/pty/src/posix_child.rs
+@@ -29,7 +29,7 @@ use crate::child_command::ChildDropPolicy;
+ 
+ use crate::child::reaper;
+ 
+-#[cfg(target_os = "linux")]
++#[cfg(any(target_os = "linux", target_os = "waffle"))]
+ use libc::POSIX_SPAWN_SETSID;
+ // Apple exposes this extension in spawn.h, but libc does not yet bind it.
+ #[cfg(target_os = "macos")]
+@@ -134,6 +134,8 @@ impl NativeChild {
+         };
+         #[cfg(any(target_os = "macos", target_env = "musl"))]
+         let addchdir = posix_spawn_file_actions_addchdir_np;
++        #[cfg(target_os = "waffle")]
++        let addchdir = libc::posix_spawn_file_actions_addchdir_np;
+ 
+         // Subscribe before spawning so a child that exits immediately cannot be missed.
+         let sigchld = signal(SignalKind::child())?;
+@@ -195,7 +197,7 @@ impl NativeChild {
+             for target in &request.inherited_fds {
+                 #[cfg(target_os = "macos")]
+                 let result = posix_spawn_file_actions_addinherit_np(&mut actions.0, *target);
+-                #[cfg(target_os = "linux")]
++                #[cfg(any(target_os = "linux", target_os = "waffle"))]
+                 let result =
+                     libc::posix_spawn_file_actions_adddup2(&mut actions.0, *target, *target);
+                 // macOS file actions can reject valid high descriptors below
+@@ -205,6 +207,14 @@ impl NativeChild {
+                 }
+                 cvt(result)?;
+             }
++            #[cfg(target_os = "waffle")]
++            if request.descriptor_policy == crate::DescriptorPolicy::Explicit {
++                close_other_fds(&mut actions, &request.inherited_fds)?;
++            }
++            #[cfg(target_os = "waffle")]
++            if let Some(terminal) = &request.terminal {
++                open_terminal(&mut actions, terminal)?;
++            }
+             let group_flags = match request.process_mode {
+                 crate::ProcessMode::Inherit => 0,
+                 crate::ProcessMode::NewGroup => {
+@@ -225,8 +235,14 @@ impl NativeChild {
+                 crate::DescriptorPolicy::Inherit => 0,
+                 crate::DescriptorPolicy::Explicit => libc::POSIX_SPAWN_CLOEXEC_DEFAULT,
+             };
+-            #[cfg(target_os = "linux")]
++            #[cfg(any(target_os = "linux", target_os = "waffle"))]
+             let descriptor_flags = 0;
++            #[cfg(target_os = "waffle")]
++            let group_flags = if request.terminal.is_some() {
++                group_flags | reset_terminal_signals(&mut attrs, &mut defaults)?
++            } else {
++                group_flags
++            };
+             let result = libc::posix_spawnattr_setflags(
+                 &mut attrs.0,
+                 (group_flags | descriptor_flags | libc::POSIX_SPAWN_SETSIGDEF) as _,
+@@ -236,7 +252,22 @@ impl NativeChild {
+                 return Ok(None);
+             }
+             cvt(result)?;
++            #[cfg(target_os = "waffle")]
++            let child_path = child_path(command)?;
+             let mut spawn = |executable: &CString| {
++                #[cfg(target_os = "waffle")]
++                return libc::__waffle_spawnp_with_path(
++                    &mut pid,
++                    executable.as_ptr(),
++                    &actions.0,
++                    &attrs.0,
++                    argv.as_ptr(),
++                    envp.as_ptr(),
++                    child_path
++                        .as_ref()
++                        .map_or(ptr::null(), |path| path.as_ptr()),
++                );
++                #[cfg(not(target_os = "waffle"))]
+                 libc::posix_spawn(
+                     &mut pid,
+                     executable.as_ptr(),
+@@ -246,7 +277,7 @@ impl NativeChild {
+                     envp.as_ptr(),
+                 )
+             };
+-            if !search_path {
++            if !search_path || cfg!(target_os = "waffle") {
+                 spawn(&program)
+             } else {
+                 // posix_spawnp searches the parent's PATH, not envp. Search the
+@@ -459,6 +490,99 @@ unsafe extern "C" {
+ }
+ struct Attributes(libc::posix_spawnattr_t);
+ 
++/// Closes all descriptors above stdio in the child, except `kept` and the root folder.
++/// Every process starts with that one, and a program from another WASI toolchain
++/// can't open a file without it.
++#[cfg(target_os = "waffle")]
++fn close_other_fds(actions: &mut FileActions, kept: &[libc::c_int]) -> io::Result<()> {
++    let mut kept = kept.to_vec();
++    kept.extend((libc::STDERR_FILENO + 1..).take_while(|fd| is_root_folder(*fd)));
++    kept.sort_unstable();
++    let mut next = libc::STDERR_FILENO + 1;
++    for fd in kept {
++        for other in next..fd {
++            // SAFETY: `actions` was initialized. Closing a closed descriptor is no error.
++            cvt(unsafe { libc::posix_spawn_file_actions_addclose(&mut actions.0, other) })?;
++        }
++        next = next.max(fd + 1);
++    }
++    // SAFETY: `actions` was initialized.
++    cvt(unsafe { libc::posix_spawn_file_actions_addclosefrom_np(&mut actions.0, next) })
++}
++
++/// Whether the host opened this descriptor for the process, as it does for `/`.
++#[cfg(target_os = "waffle")]
++fn is_root_folder(fd: libc::c_int) -> bool {
++    unsafe extern "C" {
++        fn __wasi_fd_prestat_get(fd: libc::c_int, about: *mut [u32; 2]) -> u16;
++    }
++    let mut about = [0; 2];
++    // SAFETY: `about` has the size and alignment of `__wasi_prestat_t`.
++    unsafe { __wasi_fd_prestat_get(fd, &mut about) == 0 }
++}
++
++/// The `PATH` that the child gets. An empty one is not the same as none.
++#[cfg(target_os = "waffle")]
++fn child_path(command: &std::process::Command) -> io::Result<Option<CString>> {
++    command
++        .get_envs()
++        .find(|(key, _)| *key == "PATH")
++        .and_then(|(_, value)| value)
++        .map(c_string)
++        .transpose()
++}
++
++/// Opens the terminal as the child's stdio. The child leads a new session without a
++/// terminal by then, so the first one that it opens without `O_NOCTTY` controls it.
++/// A terminal that another session holds opens too, but then `/dev/tty` doesn't, and
++/// the start fails.
++#[cfg(target_os = "waffle")]
++fn open_terminal(actions: &mut FileActions, terminal: &CString) -> io::Result<()> {
++    // SAFETY: `actions` was initialized and copies the path.
++    unsafe {
++        for (target, path) in [
++            (libc::STDIN_FILENO, terminal.as_c_str()),
++            (libc::STDOUT_FILENO, c"/dev/tty"),
++        ] {
++            cvt(libc::posix_spawn_file_actions_addopen(
++                &mut actions.0,
++                target,
++                path.as_ptr(),
++                libc::O_RDWR,
++                /*mode*/ 0,
++            ))?;
++        }
++        for output in [libc::STDOUT_FILENO, libc::STDERR_FILENO] {
++            cvt(libc::posix_spawn_file_actions_adddup2(
++                &mut actions.0,
++                libc::STDIN_FILENO,
++                output,
++            ))?;
++        }
++    }
++    Ok(())
++}
++
++/// Says to spawn what `pty::configure_child_terminal` does after a fork.
++/// Returns the flags for the session and the empty signal mask.
++#[cfg(target_os = "waffle")]
++fn reset_terminal_signals(
++    attrs: &mut Attributes,
++    defaults: &mut libc::sigset_t,
++) -> io::Result<libc::c_int> {
++    // SAFETY: Both objects were initialized, and an all-zero set is a valid empty one.
++    unsafe {
++        for signal in crate::pty::TERMINAL_SIGNALS {
++            cvt_errno(libc::sigaddset(defaults, signal))?;
++        }
++        cvt(libc::posix_spawnattr_setsigdefault(&mut attrs.0, defaults))?;
++        let mut mask = std::mem::zeroed();
++        cvt_errno(libc::sigemptyset(&mut mask))?;
++        cvt(libc::posix_spawnattr_setsigmask(&mut attrs.0, &mask))?;
++    }
++    Ok(POSIX_SPAWN_SETSID | libc::POSIX_SPAWN_SETSIGMASK)
++}
++
+ impl Drop for FileActions {
+     fn drop(&mut self) {
+         // SAFETY: This object was initialized by posix_spawn_file_actions_init.
+diff --git a/codex-rs/utils/pty/src/pty.rs b/codex-rs/utils/pty/src/pty.rs
+index 47d330e..bc6ddf9 100644
+--- a/codex-rs/utils/pty/src/pty.rs
++++ b/codex-rs/utils/pty/src/pty.rs
+@@ -10,14 +10,14 @@ use std::os::fd::AsRawFd;
+ use std::os::fd::FromRawFd;
+ #[cfg(unix)]
+ use std::os::fd::RawFd;
+-#[cfg(all(unix, not(target_os = "linux")))]
++#[cfg(all(unix, not(any(target_os = "linux", target_os = "waffle"))))]
+ use std::os::unix::process::CommandExt;
+ use std::path::Path;
+ #[cfg(unix)]
+ use std::path::PathBuf;
+-#[cfg(all(unix, not(target_os = "linux")))]
++#[cfg(all(unix, not(any(target_os = "linux", target_os = "waffle"))))]
+ use std::process::Command as StdCommand;
+-#[cfg(all(unix, not(target_os = "linux")))]
++#[cfg(all(unix, not(any(target_os = "linux", target_os = "waffle"))))]
+ use std::process::Stdio;
+ use std::sync::Arc;
+ use std::sync::OnceLock;
+@@ -336,7 +336,7 @@ async fn spawn_process_unix(
+         builder.env_clear();
+         builder.get_shell()
+     });
+-    #[cfg(target_os = "linux")]
++    #[cfg(any(target_os = "linux", target_os = "waffle"))]
+     let mut child = {
+         let mut command = crate::Command::new(program);
+         if let Some(shell) = &default_shell {
+@@ -354,6 +354,12 @@ async fn spawn_process_unix(
+         command.arg0(arg0);
+         command.stdout_file = Some(slave.try_clone()?.into());
+         command.stderr_file = Some(slave.try_clone()?.into());
++        #[cfg(target_os = "waffle")]
++        {
++            command.terminal = Some(terminal_path(&slave)?);
++            command.spawn()?
++        }
++        #[cfg(target_os = "linux")]
+         match crate::spawn_helper::spawn(&command, crate::spawn_helper::Setup::Pty).await? {
+             Some(child) => child,
+             None => {
+@@ -364,7 +370,7 @@ async fn spawn_process_unix(
+             }
+         }
+     };
+-    #[cfg(not(target_os = "linux"))]
++    #[cfg(not(any(target_os = "linux", target_os = "waffle")))]
+     let mut child = {
+         let mut command = StdCommand::new(program);
+         command.arg0(arg0);
+@@ -389,11 +395,11 @@ async fn spawn_process_unix(
+         command.spawn()?
+     };
+     drop(slave);
+-    #[cfg(target_os = "linux")]
++    #[cfg(any(target_os = "linux", target_os = "waffle"))]
+     let process_group_id = child
+         .id()
+         .ok_or_else(|| std::io::Error::other("missing child pid"))?;
+-    #[cfg(not(target_os = "linux"))]
++    #[cfg(not(any(target_os = "linux", target_os = "waffle")))]
+     let process_group_id = child.id();
+ 
+     let (writer_tx, writer_rx) = mpsc::channel::<Vec<u8>>(128);
+@@ -415,9 +421,9 @@ async fn spawn_process_unix(
+         let _ = wait_exit_code.set(code);
+         let _ = exit_tx.send(code);
+     };
+-    #[cfg(target_os = "linux")]
++    #[cfg(any(target_os = "linux", target_os = "waffle"))]
+     let wait_handle = tokio::spawn(async move { on_exit(child.wait().await) });
+-    #[cfg(not(target_os = "linux"))]
++    #[cfg(not(any(target_os = "linux", target_os = "waffle")))]
+     let wait_handle = tokio::task::spawn_blocking(move || on_exit(child.wait()));
+ 
+     let handles = PtyHandles { master };
+@@ -473,6 +479,18 @@ fn open_unix_pty(size: TerminalSize) -> Result<(File, File)> {
+     Ok(unsafe { (File::from_raw_fd(master), File::from_raw_fd(slave)) })
+ }
+ 
++#[cfg(target_os = "waffle")]
++fn terminal_path(terminal: &File) -> std::io::Result<std::ffi::CString> {
++    let mut path = [0; libc::PATH_MAX as usize];
++    // SAFETY: The buffer is writable for its whole length.
++    let error = unsafe { libc::ttyname_r(terminal.as_raw_fd(), path.as_mut_ptr(), path.len()) };
++    if error != 0 {
++        return Err(std::io::Error::from_raw_os_error(error));
++    }
++    // SAFETY: Success leaves a string that ends inside the buffer.
++    Ok(unsafe { std::ffi::CStr::from_ptr(path.as_ptr()) }.to_owned())
++}
++
+ #[cfg(unix)]
+ fn set_cloexec(fd: RawFd) -> std::io::Result<()> {
+     let flags = unsafe { libc::fcntl(fd, libc::F_GETFD) };
+@@ -604,21 +622,25 @@ pub(crate) fn close_inherited_fds_except(preserved_fds: &[RawFd]) {
+     }
+ }
+ 
++/// Signals that a PTY target starts with at their default action.
++#[cfg(unix)]
++pub(crate) const TERMINAL_SIGNALS: [libc::c_int; 6] = [
++    libc::SIGCHLD,
++    libc::SIGHUP,
++    libc::SIGINT,
++    libc::SIGQUIT,
++    libc::SIGTERM,
++    libc::SIGALRM,
++];
++
+ /// Establish the controlling terminal and signal state before a PTY target exec.
+ /// This also runs in the legacy pre-exec callback, so it must stay async-signal-safe.
+-#[cfg(unix)]
++#[cfg(all(unix, not(target_os = "waffle")))]
+ pub(crate) fn configure_child_terminal() -> std::io::Result<()> {
+     // SAFETY: These operations only change the calling child's signal/session state.
+     unsafe {
+-        for signo in &[
+-            libc::SIGCHLD,
+-            libc::SIGHUP,
+-            libc::SIGINT,
+-            libc::SIGQUIT,
+-            libc::SIGTERM,
+-            libc::SIGALRM,
+-        ] {
+-            libc::signal(*signo, libc::SIG_DFL);
++        for signo in TERMINAL_SIGNALS {
++            libc::signal(signo, libc::SIG_DFL);
+         }
+ 
+         let empty_set: libc::sigset_t = std::mem::zeroed();

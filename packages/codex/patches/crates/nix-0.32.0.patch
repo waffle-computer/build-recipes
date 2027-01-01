@@ -1,0 +1,1490 @@
+--- a/src/dir.rs
++++ b/src/dir.rs
+@@ -294,7 +294,7 @@
+     fn from_raw(de: &libc::dirent) -> Self {
+         cfg_if! {
+             if #[cfg(any(target_os = "aix",
+-                         target_os = "emscripten",
++                         any(target_os = "emscripten", target_os = "waffle"),
+                          target_os = "fuchsia",
+                          target_os = "haiku",
+                          target_os = "hurd",
+--- a/src/env.rs
++++ b/src/env.rs
+@@ -44,7 +44,7 @@
+                      target_os = "fuchsia",
+                      target_os = "wasi",
+                      target_env = "uclibc",
+-                     target_os = "emscripten"))] {
++                     any(target_os = "emscripten", target_os = "waffle")))] {
+             let ret = unsafe { libc::clearenv() };
+         } else {
+             use std::env;
+--- a/src/errno.rs
++++ b/src/errno.rs
+@@ -30,7 +30,7 @@
+         }
+     } else if #[cfg(any(target_os = "linux",
+                         target_os = "redox",
+-                        target_os = "dragonfly",
++                        target_os = "dragonfly", target_os = "waffle",
+                         target_os = "fuchsia",
+                         target_os = "hurd",
+                         target_os = "emscripten"))] {
+@@ -214,6 +214,7 @@
+         EACCES => "Permission denied",
+         EFAULT => "Bad address",
+         #[cfg(not(target_os = "haiku"))]
++        #[cfg(not(target_os = "waffle"))]
+         ENOTBLK => "Block device required",
+         EBUSY => "Device or resource busy",
+         EEXIST => "File exists",
+@@ -251,10 +252,13 @@
+         ENOPROTOOPT => "Protocol not available",
+         EPROTONOSUPPORT => "Protocol not supported",
+         #[cfg(not(target_os = "haiku"))]
++        #[cfg(not(target_os = "waffle"))]
+         ESOCKTNOSUPPORT => "Socket type not supported",
+         #[cfg(not(target_os = "haiku"))]
++        #[cfg(not(target_os = "waffle"))]
+         EPFNOSUPPORT => "Protocol family not supported",
+         #[cfg(not(target_os = "haiku"))]
++        #[cfg(not(target_os = "waffle"))]
+         EAFNOSUPPORT => "Address family not supported by protocol",
+         EADDRINUSE => "Address already in use",
+         EADDRNOTAVAIL => "Cannot assign requested address",
+@@ -266,11 +270,14 @@
+         ENOBUFS => "No buffer space available",
+         EISCONN => "Transport endpoint is already connected",
+         ENOTCONN => "Transport endpoint is not connected",
++        #[cfg(not(target_os = "waffle"))]
+         ESHUTDOWN => "Cannot send after transport endpoint shutdown",
+         #[cfg(not(target_os = "haiku"))]
++        #[cfg(not(target_os = "waffle"))]
+         ETOOMANYREFS => "Too many references: cannot splice",
+         ETIMEDOUT => "Connection timed out",
+         ECONNREFUSED => "Connection refused",
++        #[cfg(not(target_os = "waffle"))]
+         EHOSTDOWN => "Host is down",
+         EHOSTUNREACH => "No route to host",
+ 
+@@ -282,6 +289,7 @@
+             target_os = "emscripten",
+             target_os = "cygwin",
+         ))]
++        #[cfg(not(target_os = "waffle"))]
+         ECHRNG => "Channel number out of range",
+ 
+         #[cfg(any(
+@@ -292,6 +300,7 @@
+             target_os = "emscripten",
+             target_os = "cygwin",
+         ))]
++        #[cfg(not(target_os = "waffle"))]
+         EL2NSYNC => "Level 2 not synchronized",
+ 
+         #[cfg(any(
+@@ -302,6 +311,7 @@
+             target_os = "emscripten",
+             target_os = "cygwin",
+         ))]
++        #[cfg(not(target_os = "waffle"))]
+         EL3HLT => "Level 3 halted",
+ 
+         #[cfg(any(
+@@ -312,6 +322,7 @@
+             target_os = "emscripten",
+             target_os = "cygwin",
+         ))]
++        #[cfg(not(target_os = "waffle"))]
+         EL3RST => "Level 3 reset",
+ 
+         #[cfg(any(
+@@ -322,6 +333,7 @@
+             target_os = "emscripten",
+             target_os = "cygwin",
+         ))]
++        #[cfg(not(target_os = "waffle"))]
+         ELNRNG => "Link number out of range",
+ 
+         #[cfg(any(
+@@ -332,6 +344,7 @@
+             target_os = "emscripten",
+             target_os = "cygwin",
+         ))]
++        #[cfg(not(target_os = "waffle"))]
+         EUNATCH => "Protocol driver not attached",
+ 
+         #[cfg(any(
+@@ -342,6 +355,7 @@
+             target_os = "emscripten",
+             target_os = "cygwin",
+         ))]
++        #[cfg(not(target_os = "waffle"))]
+         ENOCSI => "No CSI structure available",
+ 
+         #[cfg(any(
+@@ -352,6 +366,7 @@
+             target_os = "emscripten",
+             target_os = "cygwin",
+         ))]
++        #[cfg(not(target_os = "waffle"))]
+         EL2HLT => "Level 2 halted",
+ 
+         #[cfg(any(
+@@ -361,6 +376,7 @@
+             target_os = "emscripten",
+             target_os = "cygwin",
+         ))]
++        #[cfg(not(target_os = "waffle"))]
+         EBADE => "Invalid exchange",
+ 
+         #[cfg(any(
+@@ -370,6 +386,7 @@
+             target_os = "emscripten",
+             target_os = "cygwin",
+         ))]
++        #[cfg(not(target_os = "waffle"))]
+         EBADR => "Invalid request descriptor",
+ 
+         #[cfg(any(
+@@ -379,6 +396,7 @@
+             target_os = "emscripten",
+             target_os = "cygwin",
+         ))]
++        #[cfg(not(target_os = "waffle"))]
+         EXFULL => "Exchange full",
+ 
+         #[cfg(any(
+@@ -388,6 +406,7 @@
+             target_os = "emscripten",
+             target_os = "cygwin",
+         ))]
++        #[cfg(not(target_os = "waffle"))]
+         ENOANO => "No anode",
+ 
+         #[cfg(any(
+@@ -397,6 +416,7 @@
+             target_os = "emscripten",
+             target_os = "cygwin",
+         ))]
++        #[cfg(not(target_os = "waffle"))]
+         EBADRQC => "Invalid request code",
+ 
+         #[cfg(any(
+@@ -406,6 +426,7 @@
+             target_os = "emscripten",
+             target_os = "cygwin",
+         ))]
++        #[cfg(not(target_os = "waffle"))]
+         EBADSLT => "Invalid slot",
+ 
+         #[cfg(any(
+@@ -415,6 +436,7 @@
+             target_os = "emscripten",
+             target_os = "cygwin",
+         ))]
++        #[cfg(not(target_os = "waffle"))]
+         EBFONT => "Bad font file format",
+ 
+         #[cfg(any(
+@@ -425,6 +447,7 @@
+             target_os = "emscripten",
+             target_os = "cygwin",
+         ))]
++        #[cfg(not(target_os = "waffle"))]
+         ENOSTR => "Device not a stream",
+ 
+         #[cfg(any(
+@@ -435,6 +458,7 @@
+             target_os = "emscripten",
+             target_os = "cygwin",
+         ))]
++        #[cfg(not(target_os = "waffle"))]
+         ENODATA => "No data available",
+ 
+         #[cfg(any(
+@@ -445,6 +469,7 @@
+             target_os = "emscripten",
+             target_os = "cygwin",
+         ))]
++        #[cfg(not(target_os = "waffle"))]
+         ETIME => "Timer expired",
+ 
+         #[cfg(any(
+@@ -455,6 +480,7 @@
+             target_os = "emscripten",
+             target_os = "cygwin",
+         ))]
++        #[cfg(not(target_os = "waffle"))]
+         ENOSR => "Out of streams resources",
+ 
+         #[cfg(any(
+@@ -464,6 +490,7 @@
+             target_os = "emscripten",
+             target_os = "cygwin",
+         ))]
++        #[cfg(not(target_os = "waffle"))]
+         ENONET => "Machine is not on the network",
+ 
+         #[cfg(any(
+@@ -473,6 +500,7 @@
+             target_os = "emscripten",
+             target_os = "cygwin",
+         ))]
++        #[cfg(not(target_os = "waffle"))]
+         ENOPKG => "Package not installed",
+ 
+         #[cfg(any(
+@@ -483,6 +511,7 @@
+             target_os = "emscripten",
+             target_os = "cygwin",
+         ))]
++        #[cfg(not(target_os = "waffle"))]
+         EREMOTE => "Object is remote",
+ 
+         #[cfg(any(
+@@ -501,6 +530,7 @@
+             target_os = "emscripten",
+             target_os = "cygwin",
+         ))]
++        #[cfg(not(target_os = "waffle"))]
+         EADV => "Advertise error",
+ 
+         #[cfg(any(
+@@ -510,6 +540,7 @@
+             target_os = "emscripten",
+             target_os = "cygwin",
+         ))]
++        #[cfg(not(target_os = "waffle"))]
+         ESRMNT => "Srmount error",
+ 
+         #[cfg(any(
+@@ -519,6 +550,7 @@
+             target_os = "emscripten",
+             target_os = "cygwin",
+         ))]
++        #[cfg(not(target_os = "waffle"))]
+         ECOMM => "Communication error on send",
+ 
+         #[cfg(any(
+@@ -546,6 +578,7 @@
+             target_os = "emscripten",
+             target_os = "cygwin",
+         ))]
++        #[cfg(not(target_os = "waffle"))]
+         EDOTDOT => "RFS specific error",
+ 
+         #[cfg(any(
+@@ -578,6 +611,7 @@
+             target_os = "emscripten",
+             target_os = "cygwin",
+         ))]
++        #[cfg(not(target_os = "waffle"))]
+         ENOTUNIQ => "Name not unique on network",
+ 
+         #[cfg(any(
+@@ -587,6 +621,7 @@
+             target_os = "emscripten",
+             target_os = "cygwin",
+         ))]
++        #[cfg(not(target_os = "waffle"))]
+         EBADFD => "File descriptor in bad state",
+ 
+         #[cfg(any(
+@@ -596,6 +631,7 @@
+             target_os = "emscripten",
+             target_os = "cygwin",
+         ))]
++        #[cfg(not(target_os = "waffle"))]
+         EREMCHG => "Remote address changed",
+ 
+         #[cfg(any(
+@@ -605,6 +641,7 @@
+             target_os = "emscripten",
+             target_os = "cygwin",
+         ))]
++        #[cfg(not(target_os = "waffle"))]
+         ELIBACC => "Can not access a needed shared library",
+ 
+         #[cfg(any(
+@@ -614,6 +651,7 @@
+             target_os = "emscripten",
+             target_os = "cygwin",
+         ))]
++        #[cfg(not(target_os = "waffle"))]
+         ELIBBAD => "Accessing a corrupted shared library",
+ 
+         #[cfg(any(
+@@ -623,6 +661,7 @@
+             target_os = "emscripten",
+             target_os = "cygwin",
+         ))]
++        #[cfg(not(target_os = "waffle"))]
+         ELIBSCN => ".lib section in a.out corrupted",
+ 
+         #[cfg(any(
+@@ -632,6 +671,7 @@
+             target_os = "emscripten",
+             target_os = "cygwin",
+         ))]
++        #[cfg(not(target_os = "waffle"))]
+         ELIBMAX => "Attempting to link in too many shared libraries",
+ 
+         #[cfg(any(
+@@ -642,6 +682,7 @@
+             target_os = "emscripten",
+             target_os = "cygwin",
+         ))]
++        #[cfg(not(target_os = "waffle"))]
+         ELIBEXEC => "Cannot exec a shared library directly",
+ 
+         #[cfg(any(
+@@ -662,6 +703,7 @@
+             target_os = "fuchsia",
+             target_os = "emscripten",
+         ))]
++        #[cfg(not(target_os = "waffle"))]
+         ERESTART => "Interrupted system call should be restarted",
+ 
+         #[cfg(any(
+@@ -671,6 +713,7 @@
+             target_os = "emscripten",
+             target_os = "cygwin",
+         ))]
++        #[cfg(not(target_os = "waffle"))]
+         ESTRPIPE => "Streams pipe error",
+ 
+         #[cfg(any(
+@@ -680,6 +723,7 @@
+             target_os = "emscripten",
+             target_os = "cygwin",
+         ))]
++        #[cfg(not(target_os = "waffle"))]
+         EUSERS => "Too many users",
+ 
+         #[cfg(any(
+@@ -706,6 +750,7 @@
+             target_os = "fuchsia",
+             target_os = "emscripten",
+         ))]
++        #[cfg(not(target_os = "waffle"))]
+         EUCLEAN => "Structure needs cleaning",
+ 
+         #[cfg(any(
+@@ -713,6 +758,7 @@
+             target_os = "fuchsia",
+             target_os = "emscripten",
+         ))]
++        #[cfg(not(target_os = "waffle"))]
+         ENOTNAM => "Not a XENIX named type file",
+ 
+         #[cfg(any(
+@@ -720,6 +766,7 @@
+             target_os = "fuchsia",
+             target_os = "emscripten",
+         ))]
++        #[cfg(not(target_os = "waffle"))]
+         ENAVAIL => "No XENIX semaphores available",
+ 
+         #[cfg(any(
+@@ -727,6 +774,7 @@
+             target_os = "fuchsia",
+             target_os = "emscripten",
+         ))]
++        #[cfg(not(target_os = "waffle"))]
+         EISNAM => "Is a named type file",
+ 
+         #[cfg(any(
+@@ -734,6 +782,7 @@
+             target_os = "fuchsia",
+             target_os = "emscripten",
+         ))]
++        #[cfg(not(target_os = "waffle"))]
+         EREMOTEIO => "Remote I/O error",
+ 
+         #[cfg(any(
+@@ -752,6 +801,7 @@
+             target_os = "emscripten",
+             target_os = "cygwin",
+         ))]
++        #[cfg(not(target_os = "waffle"))]
+         ENOMEDIUM => "No medium found",
+ 
+         #[cfg(any(
+@@ -760,6 +810,7 @@
+             target_os = "openbsd",
+             target_os = "emscripten",
+         ))]
++        #[cfg(not(target_os = "waffle"))]
+         EMEDIUMTYPE => "Wrong medium type",
+ 
+         #[cfg(any(
+@@ -777,6 +828,7 @@
+             target_os = "fuchsia",
+             target_os = "emscripten",
+         ))]
++        #[cfg(not(target_os = "waffle"))]
+         ENOKEY => "Required key not available",
+ 
+         #[cfg(any(
+@@ -784,6 +836,7 @@
+             target_os = "fuchsia",
+             target_os = "emscripten",
+         ))]
++        #[cfg(not(target_os = "waffle"))]
+         EKEYEXPIRED => "Key has expired",
+ 
+         #[cfg(any(
+@@ -791,6 +844,7 @@
+             target_os = "fuchsia",
+             target_os = "emscripten",
+         ))]
++        #[cfg(not(target_os = "waffle"))]
+         EKEYREVOKED => "Key has been revoked",
+ 
+         #[cfg(any(
+@@ -798,6 +852,7 @@
+             target_os = "fuchsia",
+             target_os = "emscripten",
+         ))]
++        #[cfg(not(target_os = "waffle"))]
+         EKEYREJECTED => "Key was rejected by service",
+ 
+         #[cfg(any(
+@@ -830,6 +885,7 @@
+             target_os = "fuchsia",
+             target_os = "emscripten",
+         ))]
++        #[cfg(not(target_os = "waffle"))]
+         ERFKILL => "Operation not possible due to RF-kill",
+ 
+         #[cfg(any(
+@@ -837,9 +893,11 @@
+             target_os = "fuchsia",
+             target_os = "emscripten",
+         ))]
++        #[cfg(not(target_os = "waffle"))]
+         EHWPOISON => "Memory page has hardware error",
+ 
+         #[cfg(freebsdlike)]
++        #[cfg(not(target_os = "waffle"))]
+         EDOOFUS => "Programming error",
+ 
+         #[cfg(any(
+@@ -862,9 +920,11 @@
+         ENOTCAPABLE => "Capabilities insufficient",
+ 
+         #[cfg(target_os = "freebsd")]
++        #[cfg(not(target_os = "waffle"))]
+         ECAPMODE => "Not permitted in capability mode",
+ 
+         #[cfg(any(bsd, target_os = "hurd"))]
++        #[cfg(not(target_os = "waffle"))]
+         ENEEDAUTH => "Need authenticator",
+ 
+         #[cfg(any(bsd, target_os = "redox", solarish))]
+@@ -881,6 +941,7 @@
+         EILSEQ => "Illegal byte sequence",
+ 
+         #[cfg(any(bsd, target_os = "haiku"))]
++        #[cfg(not(target_os = "waffle"))]
+         ENOATTR => "Attribute not found",
+ 
+         #[cfg(any(
+@@ -926,6 +987,7 @@
+             target_os = "hurd",
+             target_os = "cygwin"
+         ))]
++        #[cfg(not(target_os = "waffle"))]
+         EPROCLIM => "Too many processes",
+ 
+         #[cfg(any(
+@@ -934,6 +996,7 @@
+             target_os = "hurd",
+             target_os = "redox"
+         ))]
++        #[cfg(not(target_os = "waffle"))]
+         EUSERS => "Too many users",
+ 
+         #[cfg(any(
+@@ -956,27 +1019,35 @@
+         ESTALE => "Stale NFS file handle",
+ 
+         #[cfg(any(bsd, target_os = "aix", target_os = "redox"))]
++        #[cfg(not(target_os = "waffle"))]
+         EREMOTE => "Too many levels of remote in path",
+ 
+         #[cfg(any(bsd, target_os = "hurd"))]
++        #[cfg(not(target_os = "waffle"))]
+         EBADRPC => "RPC struct is bad",
+ 
+         #[cfg(any(bsd, target_os = "hurd"))]
++        #[cfg(not(target_os = "waffle"))]
+         ERPCMISMATCH => "RPC version wrong",
+ 
+         #[cfg(any(bsd, target_os = "hurd"))]
++        #[cfg(not(target_os = "waffle"))]
+         EPROGUNAVAIL => "RPC prog. not avail",
+ 
+         #[cfg(any(bsd, target_os = "hurd"))]
++        #[cfg(not(target_os = "waffle"))]
+         EPROGMISMATCH => "Program version wrong",
+ 
+         #[cfg(any(bsd, target_os = "hurd"))]
++        #[cfg(not(target_os = "waffle"))]
+         EPROCUNAVAIL => "Bad procedure for program",
+ 
+         #[cfg(any(bsd, target_os = "hurd", target_os = "cygwin"))]
++        #[cfg(not(target_os = "waffle"))]
+         EFTYPE => "Inappropriate file type or format",
+ 
+         #[cfg(any(bsd, target_os = "hurd"))]
++        #[cfg(not(target_os = "waffle"))]
+         EAUTH => "Authentication error",
+ 
+         #[cfg(any(
+@@ -988,21 +1059,27 @@
+         ECANCELED => "Operation canceled",
+ 
+         #[cfg(apple_targets)]
++        #[cfg(not(target_os = "waffle"))]
+         EPWROFF => "Device power is off",
+ 
+         #[cfg(apple_targets)]
++        #[cfg(not(target_os = "waffle"))]
+         EDEVERR => "Device error, e.g. paper out",
+ 
+         #[cfg(apple_targets)]
++        #[cfg(not(target_os = "waffle"))]
+         EBADEXEC => "Bad executable",
+ 
+         #[cfg(apple_targets)]
++        #[cfg(not(target_os = "waffle"))]
+         EBADARCH => "Bad CPU type in executable",
+ 
+         #[cfg(apple_targets)]
++        #[cfg(not(target_os = "waffle"))]
+         ESHLIBVERS => "Shared library version mismatch",
+ 
+         #[cfg(apple_targets)]
++        #[cfg(not(target_os = "waffle"))]
+         EBADMACHO => "Malformed Macho file",
+ 
+         #[cfg(any(apple_targets, target_os = "netbsd", target_os = "haiku"))]
+@@ -1014,6 +1091,7 @@
+             target_os = "netbsd",
+             target_os = "redox"
+         ))]
++        #[cfg(not(target_os = "waffle"))]
+         ENODATA => "No message available on STREAM",
+ 
+         #[cfg(any(apple_targets, target_os = "netbsd", target_os = "haiku"))]
+@@ -1025,6 +1103,7 @@
+             target_os = "netbsd",
+             target_os = "redox"
+         ))]
++        #[cfg(not(target_os = "waffle"))]
+         ENOSR => "No STREAM resources",
+ 
+         #[cfg(any(
+@@ -1033,6 +1112,7 @@
+             target_os = "netbsd",
+             target_os = "redox"
+         ))]
++        #[cfg(not(target_os = "waffle"))]
+         ENOSTR => "Not a STREAM",
+ 
+         #[cfg(any(
+@@ -1041,49 +1121,90 @@
+             target_os = "netbsd",
+             target_os = "redox"
+         ))]
++        #[cfg(not(target_os = "waffle"))]
+         ETIME => "STREAM ioctl timeout",
+ 
+         #[cfg(any(apple_targets, solarish, target_os = "aix"))]
+         EOPNOTSUPP => "Operation not supported on socket",
+ 
+         #[cfg(apple_targets)]
++        #[cfg(not(target_os = "waffle"))]
+         ENOPOLICY => "No such policy registered",
+ 
+         #[cfg(apple_targets)]
++        #[cfg(not(target_os = "waffle"))]
+         EQFULL => "Interface output queue is full",
+ 
+         #[cfg(any(target_os = "openbsd", target_os = "hurd"))]
+         EOPNOTSUPP => "Operation not supported",
+ 
+         #[cfg(target_os = "openbsd")]
++        #[cfg(not(target_os = "waffle"))]
+         EIPSEC => "IPsec processing failure",
+ 
+         #[cfg(target_os = "dragonfly")]
++        #[cfg(not(target_os = "waffle"))]
+         EASYNC => "Async",
+ 
+         #[cfg(any(solarish, target_os = "cygwin"))]
++        #[cfg(not(target_os = "waffle"))]
+         EDEADLOCK => "Resource deadlock would occur",
+ 
+         #[cfg(solarish)]
++        #[cfg(not(target_os = "waffle"))]
+         ELOCKUNMAPPED => "Locked lock was unmapped",
+ 
+         #[cfg(solarish)]
++        #[cfg(not(target_os = "waffle"))]
+         ENOTACTIVE => "Facility is not active",
+ 
+         #[cfg(target_os = "hurd")]
++        #[cfg(not(target_os = "waffle"))]
+         EBACKGROUND => "Inappropriate operation for background process",
+ 
+         #[cfg(target_os = "hurd")]
++        #[cfg(not(target_os = "waffle"))]
+         EDIED => "Translator died",
+ 
+         #[cfg(target_os = "hurd")]
++        #[cfg(not(target_os = "waffle"))]
+         EGREGIOUS => "You really blew it this time",
+ 
+         #[cfg(target_os = "hurd")]
++        #[cfg(not(target_os = "waffle"))]
+         EIEIO => "Computer bought the farm",
+ 
+         #[cfg(target_os = "hurd")]
++        #[cfg(not(target_os = "waffle"))]
+         EGRATUITOUS => "Gratuitous error",
++        #[cfg(target_os = "waffle")]
++        ENOTSUP => "Operation not supported",
++        #[cfg(target_os = "waffle")]
++        EDQUOT => "Quota exceeded",
++        #[cfg(target_os = "waffle")]
++        ESTALE => "Stale file handle",
++        #[cfg(target_os = "waffle")]
++        EOVERFLOW => "Value too large for defined data type",
++        #[cfg(target_os = "waffle")]
++        ECANCELED => "Operation canceled",
++        #[cfg(target_os = "waffle")]
++        EILSEQ => "Illegal byte sequence",
++        #[cfg(target_os = "waffle")]
++        EBADMSG => "Not a data message",
++        #[cfg(target_os = "waffle")]
++        EMULTIHOP => "Multihop attempted",
++        #[cfg(target_os = "waffle")]
++        ENOLINK => "Link has been severed",
++        #[cfg(target_os = "waffle")]
++        EPROTO => "Protocol error",
++        #[cfg(target_os = "waffle")]
++        EAFNOSUPPORT => "Address family not supported by protocol",
++        #[cfg(target_os = "waffle")]
++        EOWNERDEAD => "Owner died",
++        #[cfg(target_os = "waffle")]
++        ENOTCAPABLE => "Not permitted for this file descriptor",
++        #[cfg(target_os = "waffle")]
++        ENOTRECOVERABLE => "State not recoverable",
+     }
+ }
+ 
+@@ -3138,6 +3259,186 @@
+             _ => UnknownErrno,
+         }
+     }
++}
++
++#[cfg(target_os = "waffle")]
++mod consts {
++    #[derive(Clone, Copy, Debug, Eq, PartialEq)]
++    #[repr(i32)]
++    #[non_exhaustive]
++    pub enum Errno {
++        UnknownErrno = 0,
++        EPERM = libc::EPERM,
++        ENOENT = libc::ENOENT,
++        ESRCH = libc::ESRCH,
++        EINTR = libc::EINTR,
++        EIO = libc::EIO,
++        ENXIO = libc::ENXIO,
++        E2BIG = libc::E2BIG,
++        ENOEXEC = libc::ENOEXEC,
++        EBADF = libc::EBADF,
++        ECHILD = libc::ECHILD,
++        EDEADLK = libc::EDEADLK,
++        ENOMEM = libc::ENOMEM,
++        EACCES = libc::EACCES,
++        EFAULT = libc::EFAULT,
++        EBUSY = libc::EBUSY,
++        EEXIST = libc::EEXIST,
++        EXDEV = libc::EXDEV,
++        ENODEV = libc::ENODEV,
++        ENOTDIR = libc::ENOTDIR,
++        EISDIR = libc::EISDIR,
++        EINVAL = libc::EINVAL,
++        ENFILE = libc::ENFILE,
++        EMFILE = libc::EMFILE,
++        ENOTTY = libc::ENOTTY,
++        ETXTBSY = libc::ETXTBSY,
++        EFBIG = libc::EFBIG,
++        ENOSPC = libc::ENOSPC,
++        ESPIPE = libc::ESPIPE,
++        EROFS = libc::EROFS,
++        EMLINK = libc::EMLINK,
++        EPIPE = libc::EPIPE,
++        EDOM = libc::EDOM,
++        ERANGE = libc::ERANGE,
++        EAGAIN = libc::EAGAIN,
++        EINPROGRESS = libc::EINPROGRESS,
++        EALREADY = libc::EALREADY,
++        ENOTSOCK = libc::ENOTSOCK,
++        EDESTADDRREQ = libc::EDESTADDRREQ,
++        EMSGSIZE = libc::EMSGSIZE,
++        EPROTOTYPE = libc::EPROTOTYPE,
++        ENOPROTOOPT = libc::ENOPROTOOPT,
++        EPROTONOSUPPORT = libc::EPROTONOSUPPORT,
++        ENOTSUP = libc::ENOTSUP,
++        EADDRINUSE = libc::EADDRINUSE,
++        EADDRNOTAVAIL = libc::EADDRNOTAVAIL,
++        ENETDOWN = libc::ENETDOWN,
++        ENETUNREACH = libc::ENETUNREACH,
++        ENETRESET = libc::ENETRESET,
++        ECONNABORTED = libc::ECONNABORTED,
++        ECONNRESET = libc::ECONNRESET,
++        ENOBUFS = libc::ENOBUFS,
++        EISCONN = libc::EISCONN,
++        ENOTCONN = libc::ENOTCONN,
++        ETIMEDOUT = libc::ETIMEDOUT,
++        ECONNREFUSED = libc::ECONNREFUSED,
++        ELOOP = libc::ELOOP,
++        ENAMETOOLONG = libc::ENAMETOOLONG,
++        EHOSTUNREACH = libc::EHOSTUNREACH,
++        ENOTEMPTY = libc::ENOTEMPTY,
++        EDQUOT = libc::EDQUOT,
++        ESTALE = libc::ESTALE,
++        ENOLCK = libc::ENOLCK,
++        ENOSYS = libc::ENOSYS,
++        EIDRM = libc::EIDRM,
++        ENOMSG = libc::ENOMSG,
++        EOVERFLOW = libc::EOVERFLOW,
++        ECANCELED = libc::ECANCELED,
++        EILSEQ = libc::EILSEQ,
++        EBADMSG = libc::EBADMSG,
++        EMULTIHOP = libc::EMULTIHOP,
++        ENOLINK = libc::ENOLINK,
++        EPROTO = libc::EPROTO,
++        ENOTRECOVERABLE = libc::ENOTRECOVERABLE,
++        EOWNERDEAD = libc::EOWNERDEAD,
++        ENOTCAPABLE = libc::ENOTCAPABLE,
++        EAFNOSUPPORT = libc::EAFNOSUPPORT,
++    }
++
++    impl Errno {
++        pub const EWOULDBLOCK: Errno = Errno::EAGAIN;
++        pub const EDEADLOCK: Errno = Errno::EDEADLK;
++        pub const EOPNOTSUPP: Errno = Errno::ENOTSUP;
++    }
++
++    #[deprecated(
++        since = "0.28.0",
++        note = "please use `Errno::from_raw()` instead"
++    )]
++    pub const fn from_i32(e: i32) -> Errno {
++        use self::Errno::*;
++
++        match e {
++            libc::EPERM => EPERM,
++            libc::ENOENT => ENOENT,
++            libc::ESRCH => ESRCH,
++            libc::EINTR => EINTR,
++            libc::EIO => EIO,
++            libc::ENXIO => ENXIO,
++            libc::E2BIG => E2BIG,
++            libc::ENOEXEC => ENOEXEC,
++            libc::EBADF => EBADF,
++            libc::ECHILD => ECHILD,
++            libc::EDEADLK => EDEADLK,
++            libc::ENOMEM => ENOMEM,
++            libc::EACCES => EACCES,
++            libc::EFAULT => EFAULT,
++            libc::EBUSY => EBUSY,
++            libc::EEXIST => EEXIST,
++            libc::EXDEV => EXDEV,
++            libc::ENODEV => ENODEV,
++            libc::ENOTDIR => ENOTDIR,
++            libc::EISDIR => EISDIR,
++            libc::EINVAL => EINVAL,
++            libc::ENFILE => ENFILE,
++            libc::EMFILE => EMFILE,
++            libc::ENOTTY => ENOTTY,
++            libc::ETXTBSY => ETXTBSY,
++            libc::EFBIG => EFBIG,
++            libc::ENOSPC => ENOSPC,
++            libc::ESPIPE => ESPIPE,
++            libc::EROFS => EROFS,
++            libc::EMLINK => EMLINK,
++            libc::EPIPE => EPIPE,
++            libc::EDOM => EDOM,
++            libc::ERANGE => ERANGE,
++            libc::EAGAIN => EAGAIN,
++            libc::EINPROGRESS => EINPROGRESS,
++            libc::EALREADY => EALREADY,
++            libc::ENOTSOCK => ENOTSOCK,
++            libc::EDESTADDRREQ => EDESTADDRREQ,
++            libc::EMSGSIZE => EMSGSIZE,
++            libc::EPROTOTYPE => EPROTOTYPE,
++            libc::ENOPROTOOPT => ENOPROTOOPT,
++            libc::EPROTONOSUPPORT => EPROTONOSUPPORT,
++            libc::ENOTSUP => ENOTSUP,
++            libc::EADDRINUSE => EADDRINUSE,
++            libc::EADDRNOTAVAIL => EADDRNOTAVAIL,
++            libc::ENETDOWN => ENETDOWN,
++            libc::ENETUNREACH => ENETUNREACH,
++            libc::ENETRESET => ENETRESET,
++            libc::ECONNABORTED => ECONNABORTED,
++            libc::ECONNRESET => ECONNRESET,
++            libc::ENOBUFS => ENOBUFS,
++            libc::EISCONN => EISCONN,
++            libc::ENOTCONN => ENOTCONN,
++            libc::ETIMEDOUT => ETIMEDOUT,
++            libc::ECONNREFUSED => ECONNREFUSED,
++            libc::ELOOP => ELOOP,
++            libc::ENAMETOOLONG => ENAMETOOLONG,
++            libc::EHOSTUNREACH => EHOSTUNREACH,
++            libc::ENOTEMPTY => ENOTEMPTY,
++            libc::EDQUOT => EDQUOT,
++            libc::ESTALE => ESTALE,
++            libc::ENOLCK => ENOLCK,
++            libc::ENOSYS => ENOSYS,
++            libc::EIDRM => EIDRM,
++            libc::ENOMSG => ENOMSG,
++            libc::EOVERFLOW => EOVERFLOW,
++            libc::ECANCELED => ECANCELED,
++            libc::EILSEQ => EILSEQ,
++            libc::EBADMSG => EBADMSG,
++            libc::EMULTIHOP => EMULTIHOP,
++            libc::ENOLINK => ENOLINK,
++            libc::EPROTO => EPROTO,
++            libc::ENOTRECOVERABLE => ENOTRECOVERABLE,
++            libc::EOWNERDEAD => EOWNERDEAD,
++            libc::ENOTCAPABLE => ENOTCAPABLE,
++            libc::EAFNOSUPPORT => EAFNOSUPPORT,
++            _ => UnknownErrno,
++        }
++    }
+ }
+ 
+ #[cfg(target_os = "aix")]
+--- a/src/fcntl.rs
++++ b/src/fcntl.rs
+@@ -32,7 +32,7 @@
+ 
+ #[cfg(any(
+     linux_android,
+-    target_os = "emscripten",
++    any(target_os = "emscripten", target_os = "waffle"),
+     target_os = "fuchsia",
+     target_os = "wasi",
+     target_env = "uclibc",
+@@ -131,6 +131,7 @@
+             target_os = "haiku",
+             target_os = "cygwin"
+         )))]
++        #[cfg(not(target_os = "waffle"))]
+         O_ASYNC;
+         /// Closes the file descriptor once an `execve` call is made.
+         ///
+@@ -175,6 +176,7 @@
+         O_NOCTTY;
+         /// Same as `O_NONBLOCK`.
+         #[cfg(not(any(target_os = "redox", target_os = "haiku", target_os = "cygwin")))]
++        #[cfg(not(target_os = "waffle"))]
+         O_NDELAY;
+         /// `open()` will fail if the given path is a symbolic link.
+         O_NOFOLLOW;
+@@ -207,7 +209,7 @@
+             target_os = "netbsd",
+             target_os = "freebsd",
+             target_os = "fuchsia",
+-            target_os = "emscripten",
++            any(target_os = "emscripten", target_os = "waffle"),
+             target_os = "aix",
+             target_os = "wasi"
+         ))]
+@@ -1546,7 +1548,7 @@
+ 
+ #[cfg(any(
+     linux_android,
+-    target_os = "emscripten",
++    any(target_os = "emscripten", target_os = "waffle"),
+     target_os = "fuchsia",
+     target_os = "wasi",
+     target_env = "uclibc",
+@@ -1612,7 +1614,7 @@
+ #[cfg(any(
+     linux_android,
+     freebsdlike,
+-    target_os = "emscripten",
++    any(target_os = "emscripten", target_os = "waffle"),
+     target_os = "fuchsia",
+     target_os = "wasi",
+ ))]
+--- a/src/features.rs
++++ b/src/features.rs
+@@ -115,7 +115,7 @@
+ #[cfg(any(
+     target_os = "aix",
+     apple_targets,
+-    target_os = "fuchsia",
++    any(target_os = "fuchsia", target_os = "waffle"),
+     target_os = "haiku",
+     target_os = "solaris"
+ ))]
+--- a/src/ifaddrs.rs
++++ b/src/ifaddrs.rs
+@@ -33,7 +33,7 @@
+ }
+ 
+ cfg_if! {
+-    if #[cfg(any(linux_android, target_os = "emscripten", target_os = "fuchsia", target_os = "hurd"))] {
++    if #[cfg(any(linux_android, any(target_os = "emscripten", target_os = "waffle"), target_os = "fuchsia", target_os = "hurd"))] {
+         fn get_ifu_from_sockaddr(info: &libc::ifaddrs) -> *const libc::sockaddr {
+             info.ifa_ifu
+         }
+--- a/src/lib.rs
++++ b/src/lib.rs
+@@ -49,6 +49,8 @@
+ #![allow(clippy::too_long_first_doc_paragraph)]
+ #![recursion_limit = "500"]
+ #![deny(unused)]
++// Some helpers serve only options that other systems have.
++#![cfg_attr(target_os = "waffle", allow(dead_code))]
+ #![deny(unexpected_cfgs)]
+ #![allow(unused_macros)]
+ #![cfg_attr(
+--- a/src/poll.rs
++++ b/src/poll.rs
+@@ -147,9 +147,11 @@
+         POLLWRNORM;
+         /// Priority band data can be read (generally unused on Linux).
+         #[cfg(not(target_os = "redox"))]
++        #[cfg(not(target_os = "waffle"))]
+         POLLRDBAND;
+         /// Priority data may be written.
+         #[cfg(not(target_os = "redox"))]
++        #[cfg(not(target_os = "waffle"))]
+         POLLWRBAND;
+         /// Error condition (only returned in
+         /// [`PollFd::revents`](struct.PollFd.html#method.revents);
+--- a/src/sys/signal.rs
++++ b/src/sys/signal.rs
+@@ -14,7 +14,8 @@
+     target_os = "fuchsia",
+     target_os = "hurd",
+     target_os = "openbsd",
+-    target_os = "redox"
++    target_os = "redox",
++    target_os = "waffle"
+ )))]
+ #[cfg(any(feature = "aio", feature = "signal"))]
+ pub use self::sigevent::*;
+@@ -61,7 +62,7 @@
+         /// Software termination signal from kill
+         SIGTERM,
+         /// Stack fault (obsolete)
+-        #[cfg(all(any(linux_android, target_os = "emscripten",
++        #[cfg(all(any(linux_android, any(target_os = "emscripten", target_os = "waffle"),
+                       target_os = "fuchsia"),
+                   not(any(target_arch = "mips",
+                           target_arch = "mips32r6",
+@@ -97,18 +98,18 @@
+         /// Input/output possible signal
+         #[cfg(not(target_os = "haiku"))]
+         SIGIO,
+-        #[cfg(any(linux_android, target_os = "emscripten",
++        #[cfg(any(linux_android, any(target_os = "emscripten", target_os = "waffle"),
+                   target_os = "fuchsia", target_os = "aix"))]
+         /// Power failure imminent.
+         SIGPWR,
+         /// Bad system call
+         SIGSYS,
+-        #[cfg(not(any(linux_android, target_os = "emscripten",
++        #[cfg(not(any(linux_android, any(target_os = "emscripten", target_os = "waffle"),
+                       target_os = "fuchsia",
+                       target_os = "redox", target_os = "haiku")))]
+         /// Emulator trap
+         SIGEMT,
+-        #[cfg(not(any(linux_android, target_os = "emscripten",
++        #[cfg(not(any(linux_android, any(target_os = "emscripten", target_os = "waffle"),
+                       target_os = "fuchsia", target_os = "redox",
+                       target_os = "haiku", target_os = "aix",
+                       target_os = "solaris", target_os = "cygwin")))]
+@@ -141,7 +142,7 @@
+             #[cfg(all(
+                 any(
+                     linux_android,
+-                    target_os = "emscripten",
++                    any(target_os = "emscripten", target_os = "waffle"),
+                     target_os = "fuchsia",
+                 ),
+                 not(any(
+@@ -170,14 +171,14 @@
+             "SIGIO" => Signal::SIGIO,
+             #[cfg(any(
+                 linux_android,
+-                target_os = "emscripten",
++                any(target_os = "emscripten", target_os = "waffle"),
+                 target_os = "fuchsia",
+             ))]
+             "SIGPWR" => Signal::SIGPWR,
+             "SIGSYS" => Signal::SIGSYS,
+             #[cfg(not(any(
+                 linux_android,
+-                target_os = "emscripten",
++                any(target_os = "emscripten", target_os = "waffle"),
+                 target_os = "fuchsia",
+                 target_os = "redox",
+                 target_os = "haiku"
+@@ -185,7 +186,7 @@
+             "SIGEMT" => Signal::SIGEMT,
+             #[cfg(not(any(
+                 linux_android,
+-                target_os = "emscripten",
++                any(target_os = "emscripten", target_os = "waffle"),
+                 target_os = "fuchsia",
+                 target_os = "redox",
+                 target_os = "aix",
+@@ -226,7 +227,7 @@
+             #[cfg(all(
+                 any(
+                     linux_android,
+-                    target_os = "emscripten",
++                    any(target_os = "emscripten", target_os = "waffle"),
+                     target_os = "fuchsia",
+                 ),
+                 not(any(
+@@ -255,7 +256,7 @@
+             Signal::SIGIO => "SIGIO",
+             #[cfg(any(
+                 linux_android,
+-                target_os = "emscripten",
++                any(target_os = "emscripten", target_os = "waffle"),
+                 target_os = "fuchsia",
+                 target_os = "aix",
+             ))]
+@@ -263,7 +264,7 @@
+             Signal::SIGSYS => "SIGSYS",
+             #[cfg(not(any(
+                 linux_android,
+-                target_os = "emscripten",
++                any(target_os = "emscripten", target_os = "waffle"),
+                 target_os = "fuchsia",
+                 target_os = "redox",
+                 target_os = "haiku"
+@@ -271,7 +272,7 @@
+             Signal::SIGEMT => "SIGEMT",
+             #[cfg(not(any(
+                 linux_android,
+-                target_os = "emscripten",
++                any(target_os = "emscripten", target_os = "waffle"),
+                 target_os = "fuchsia",
+                 target_os = "redox",
+                 target_os = "aix",
+@@ -318,7 +319,7 @@
+     SIGPROF, SIGWINCH, SIGSYS,
+ ];
+ #[cfg(all(
+-    any(linux_android, target_os = "emscripten", target_os = "fuchsia"),
++    any(linux_android, any(target_os = "emscripten", target_os = "waffle"), target_os = "fuchsia"),
+     not(any(
+         target_arch = "mips",
+         target_arch = "mips32r6",
+@@ -336,7 +337,7 @@
+     SIGVTALRM, SIGPROF, SIGWINCH, SIGIO, SIGPWR, SIGSYS,
+ ];
+ #[cfg(all(
+-    any(linux_android, target_os = "emscripten", target_os = "fuchsia"),
++    any(linux_android, any(target_os = "emscripten", target_os = "waffle"), target_os = "fuchsia"),
+     any(
+         target_arch = "mips",
+         target_arch = "mips32r6",
+@@ -372,7 +373,7 @@
+ #[cfg(not(any(
+     linux_android,
+     target_os = "fuchsia",
+-    target_os = "emscripten",
++    any(target_os = "emscripten", target_os = "waffle"),
+     target_os = "aix",
+     target_os = "redox",
+     target_os = "haiku",
+@@ -1205,7 +1206,8 @@
+     target_os = "fuchsia",
+     target_os = "hurd",
+     target_os = "openbsd",
+-    target_os = "redox"
++    target_os = "redox",
++    target_os = "waffle"
+ )))]
+ mod sigevent {
+     feature! {
+--- a/src/sys/socket/addr.rs
++++ b/src/sys/socket/addr.rs
+@@ -66,7 +66,7 @@
+     #[cfg(linux_android)]
+     Netlink = libc::AF_NETLINK,
+     /// Kernel interface for interacting with the routing table
+-    #[cfg(not(any(linux_android, target_os = "redox", target_os = "cygwin")))]
++    #[cfg(not(any(linux_android, any(target_os = "redox", target_os = "waffle"), target_os = "cygwin")))]
+     Route = libc::PF_ROUTE,
+     /// Low level packet interface (see [`packet(7)`](https://man7.org/linux/man-pages/man7/packet.7.html))
+     #[cfg(any(linux_android, solarish, target_os = "fuchsia"))]
+@@ -78,10 +78,10 @@
+     #[cfg(linux_android)]
+     Ax25 = libc::AF_AX25,
+     /// IPX - Novell protocols
+-    #[cfg(not(any(target_os = "aix", target_os = "redox", target_os = "cygwin")))]
++    #[cfg(not(any(target_os = "aix", any(target_os = "redox", target_os = "waffle"), target_os = "cygwin")))]
+     Ipx = libc::AF_IPX,
+     /// AppleTalk
+-    #[cfg(not(target_os = "redox"))]
++    #[cfg(not(any(target_os = "redox", target_os = "waffle")))]
+     AppleTalk = libc::AF_APPLETALK,
+     /// AX.25 packet layer protocol.
+     /// (see [netrom(4)](https://www.unix.com/man-page/linux/4/netrom/))
+@@ -105,7 +105,7 @@
+     #[cfg(linux_android)]
+     Rose = libc::AF_ROSE,
+     /// DECet protocol sockets.
+-    #[cfg(not(any(target_os = "haiku", target_os = "redox")))]
++    #[cfg(not(any(target_os = "haiku", any(target_os = "redox", target_os = "waffle"))))]
+     Decnet = libc::AF_DECnet,
+     /// Reserved for "802.2LLC project"; never used.
+     #[cfg(linux_android)]
+@@ -130,7 +130,7 @@
+     #[cfg(linux_android)]
+     Rds = libc::AF_RDS,
+     /// IBM SNA
+-    #[cfg(not(any(target_os = "haiku", target_os = "redox")))]
++    #[cfg(not(any(target_os = "haiku", any(target_os = "redox", target_os = "waffle"))))]
+     Sna = libc::AF_SNA,
+     /// Socket interface over IrDA
+     #[cfg(linux_android)]
+@@ -163,7 +163,7 @@
+         solarish,
+         apple_targets,
+         target_os = "hurd",
+-        target_os = "redox",
++        any(target_os = "redox", target_os = "waffle"),
+         target_os = "cygwin",
+     )))]
+     Bluetooth = libc::AF_BLUETOOTH,
+@@ -180,7 +180,7 @@
+         solarish,
+         target_os = "haiku",
+         target_os = "hurd",
+-        target_os = "redox",
++        any(target_os = "redox", target_os = "waffle"),
+         target_os = "cygwin",
+     )))]
+     Isdn = libc::AF_ISDN,
+@@ -265,7 +265,7 @@
+             libc::AF_NETLINK => Some(AddressFamily::Netlink),
+             #[cfg(apple_targets)]
+             libc::AF_SYSTEM => Some(AddressFamily::System),
+-            #[cfg(not(any(linux_android, target_os = "redox", target_os = "cygwin")))]
++            #[cfg(not(any(linux_android, any(target_os = "redox", target_os = "waffle"), target_os = "cygwin")))]
+             libc::PF_ROUTE => Some(AddressFamily::Route),
+             #[cfg(linux_android)]
+             libc::AF_PACKET => Some(AddressFamily::Packet),
+@@ -447,7 +447,7 @@
+             if #[cfg(any(linux_android,
+                      target_os = "fuchsia",
+                      solarish,
+-                     target_os = "redox",
++                     any(target_os = "redox", target_os = "waffle"),
+                      target_os = "cygwin",
+                 ))]
+             {
+@@ -512,7 +512,7 @@
+             if #[cfg(any(linux_android,
+                      target_os = "fuchsia",
+                      solarish,
+-                     target_os = "redox",
++                     any(target_os = "redox", target_os = "waffle"),
+                      target_os = "cygwin",
+                 ))]
+             {
+@@ -530,7 +530,7 @@
+         linux_android,
+         target_os = "fuchsia",
+         solarish,
+-        target_os = "redox",
++        any(target_os = "redox", target_os = "waffle"),
+         target_os = "cygwin",
+     ))]
+     fn len(&self) -> libc::socklen_t {
+@@ -560,7 +560,7 @@
+             if #[cfg(any(linux_android,
+                          target_os = "fuchsia",
+                          solarish,
+-                         target_os = "redox",
++                         any(target_os = "redox", target_os = "waffle"),
+                          target_os = "cygwin",
+                 ))] {
+                 let su_len = len.unwrap_or(
+@@ -591,7 +591,7 @@
+             if #[cfg(any(linux_android,
+                          target_os = "fuchsia",
+                          solarish,
+-                         target_os = "redox",
++                         any(target_os = "redox", target_os = "waffle"),
+                 ))] {
+                 self.sun_len = new_length as u8;
+             }
+@@ -836,6 +836,7 @@
+             sin_addr: libc::in_addr {
+                 s_addr: u32::from_ne_bytes([a, b, c, d]),
+             },
++            #[cfg(not(target_os = "waffle"))]
+             sin_zero: unsafe { mem::zeroed() },
+         })
+     }
+@@ -1128,7 +1129,7 @@
+     alg: AlgAddr,
+     #[cfg(all(
+         feature = "net",
+-        not(any(target_os = "hurd", target_os = "redox", target_os = "cygwin"))
++        not(any(target_os = "hurd", any(target_os = "redox", target_os = "waffle"), target_os = "cygwin"))
+     ))]
+     #[cfg_attr(docsrs, doc(cfg(feature = "net")))]
+     dl: LinkAddr,
+@@ -2197,7 +2198,7 @@
+         }
+     }
+ 
+-    #[cfg(not(any(target_os = "hurd", target_os = "redox", target_os = "cygwin")))]
++    #[cfg(not(any(target_os = "hurd", any(target_os = "redox", target_os = "waffle"), target_os = "cygwin")))]
+     #[allow(clippy::cast_ptr_alignment)]
+     mod link {
+         #[cfg(any(apple_targets, solarish))]
+--- a/src/sys/socket/mod.rs
++++ b/src/sys/socket/mod.rs
+@@ -4,18 +4,18 @@
+ #[cfg(any(target_os = "freebsd", linux_android))]
+ #[cfg(feature = "uio")]
+ use crate::sys::time::TimeSpec;
+-#[cfg(not(target_os = "redox"))]
++#[cfg(not(any(target_os = "redox", target_os = "waffle")))]
+ #[cfg(feature = "uio")]
+ use crate::sys::time::TimeVal;
+ use crate::{errno::Errno, Result};
+ use cfg_if::cfg_if;
+ use libc::{self, c_int, size_t, socklen_t};
+-#[cfg(all(feature = "uio", not(target_os = "redox")))]
++#[cfg(all(feature = "uio", not(any(target_os = "redox", target_os = "waffle"))))]
+ use libc::{
+     c_void, iovec, CMSG_DATA, CMSG_FIRSTHDR, CMSG_LEN, CMSG_NXTHDR, CMSG_SPACE,
+     MSG_CTRUNC,
+ };
+-#[cfg(not(target_os = "redox"))]
++#[cfg(not(any(target_os = "redox", target_os = "waffle")))]
+ use std::io::{IoSlice, IoSliceMut};
+ #[cfg(feature = "net")]
+ use std::net;
+@@ -43,7 +43,7 @@
+     solarish,
+     target_os = "haiku",
+     target_os = "hurd",
+-    target_os = "redox",
++    any(target_os = "redox", target_os = "waffle"),
+     target_os = "cygwin",
+ )))]
+ #[cfg(feature = "net")]
+@@ -53,7 +53,7 @@
+     solarish,
+     target_os = "haiku",
+     target_os = "hurd",
+-    target_os = "redox",
++    any(target_os = "redox", target_os = "waffle"),
+     target_os = "cygwin",
+ ))]
+ #[cfg(feature = "net")]
+@@ -70,7 +70,7 @@
+ #[cfg(any(linux_android, apple_targets))]
+ pub use crate::sys::socket::addr::vsock::VsockAddr;
+ 
+-#[cfg(all(feature = "uio", not(target_os = "redox")))]
++#[cfg(all(feature = "uio", not(any(target_os = "redox", target_os = "waffle"))))]
+ pub use libc::{cmsghdr, msghdr};
+ pub use libc::{sa_family_t, sockaddr, sockaddr_storage, sockaddr_un};
+ #[cfg(feature = "net")]
+@@ -98,11 +98,11 @@
+     /// entire packet with each input system call.
+     SeqPacket = libc::SOCK_SEQPACKET,
+     /// Provides raw network protocol access.
+-    #[cfg(not(target_os = "redox"))]
++    #[cfg(not(any(target_os = "redox", target_os = "waffle")))]
+     Raw = libc::SOCK_RAW,
+     /// Provides a reliable datagram layer that does not
+     /// guarantee ordering.
+-    #[cfg(not(any(target_os = "haiku", target_os = "redox")))]
++    #[cfg(not(any(target_os = "haiku", any(target_os = "redox", target_os = "waffle"))))]
+     Rdm = libc::SOCK_RDM,
+ }
+ // The TryFrom impl could've been derived using libc_enum!.  But for
+@@ -116,9 +116,9 @@
+             libc::SOCK_STREAM => Ok(Self::Stream),
+             libc::SOCK_DGRAM => Ok(Self::Datagram),
+             libc::SOCK_SEQPACKET => Ok(Self::SeqPacket),
+-            #[cfg(not(target_os = "redox"))]
++            #[cfg(not(any(target_os = "redox", target_os = "waffle")))]
+             libc::SOCK_RAW => Ok(Self::Raw),
+-            #[cfg(not(any(target_os = "haiku", target_os = "redox")))]
++            #[cfg(not(any(target_os = "haiku", any(target_os = "redox", target_os = "waffle"))))]
+             libc::SOCK_RDM => Ok(Self::Rdm),
+             _ => Err(Errno::EINVAL),
+         }
+@@ -643,7 +643,7 @@
+ }
+ }
+ 
+-#[cfg(not(target_os = "redox"))]
++#[cfg(not(any(target_os = "redox", target_os = "waffle")))]
+ feature! {
+ #![feature = "uio"]
+ 
+--- a/src/unistd.rs
++++ b/src/unistd.rs
+@@ -13,7 +13,7 @@
+     solarish,
+     netbsdlike,
+     target_os = "emscripten",
+-    target_os = "fuchsia",
++    any(target_os = "fuchsia", target_os = "waffle"),
+     target_os = "hurd",
+     target_os = "redox",
+     target_os = "cygwin",
+@@ -285,6 +285,7 @@
+ ///
+ /// [async-signal-safe]: https://man7.org/linux/man-pages/man7/signal-safety.7.html
+ #[inline]
++#[cfg(not(target_os = "waffle"))]
+ pub unsafe fn fork() -> Result<ForkResult> {
+     use self::ForkResult::*;
+     let res = unsafe { libc::fork() };
+@@ -669,7 +670,7 @@
+     netbsdlike,
+     solarish,
+     target_os = "freebsd",
+-    target_os = "fuchsia",
++    any(target_os = "fuchsia", target_os = "waffle"),
+     target_os = "hurd",
+     target_os = "linux"
+ ))]
+@@ -708,7 +709,7 @@
+     netbsdlike,
+     solarish,
+     target_os = "freebsd",
+-    target_os = "fuchsia",
++    any(target_os = "fuchsia", target_os = "waffle"),
+     target_os = "hurd",
+     target_os = "linux"
+ ))]
+@@ -1673,7 +1674,7 @@
+ 
+ /// Change a process's root directory
+ #[inline]
+-#[cfg(not(target_os = "fuchsia"))]
++#[cfg(not(any(target_os = "fuchsia", target_os = "waffle")))]
+ pub fn chroot<P: ?Sized + NixPath>(path: &P) -> Result<()> {
+     let res =
+         path.with_nix_path(|cstr| unsafe { libc::chroot(cstr.as_ptr()) })?;
+@@ -1733,7 +1734,7 @@
+     apple_targets,
+     target_os = "freebsd",
+     target_os = "emscripten",
+-    target_os = "fuchsia",
++    any(target_os = "fuchsia", target_os = "waffle"),
+     target_os = "aix",
+     target_os = "hurd",
+ ))]
+@@ -3531,7 +3532,7 @@
+         linux_android,
+         solarish,
+         target_os = "aix",
+-        target_os = "fuchsia",
++        any(target_os = "fuchsia", target_os = "waffle"),
+         target_os = "haiku",
+         target_os = "hurd",
+         target_os = "emscripten",
+@@ -3543,7 +3544,7 @@
+         linux_android,
+         solarish,
+         target_os = "aix",
+-        target_os = "fuchsia",
++        any(target_os = "fuchsia", target_os = "waffle"),
+         target_os = "haiku",
+         target_os = "hurd",
+         target_os = "emscripten",
+@@ -3555,7 +3556,7 @@
+         linux_android,
+         solarish,
+         target_os = "aix",
+-        target_os = "fuchsia",
++        any(target_os = "fuchsia", target_os = "waffle"),
+         target_os = "haiku",
+         target_os = "hurd",
+         target_os = "emscripten",
+@@ -3610,7 +3611,7 @@
+                     linux_android,
+                     solarish,
+                     target_os = "aix",
+-                    target_os = "fuchsia",
++                    any(target_os = "fuchsia", target_os = "waffle"),
+                     target_os = "haiku",
+                     target_os = "hurd",
+                     target_os = "emscripten",
+@@ -3622,7 +3623,7 @@
+                     linux_android,
+                     solarish,
+                     target_os = "aix",
+-                    target_os = "fuchsia",
++                    any(target_os = "fuchsia", target_os = "waffle"),
+                     target_os = "haiku",
+                     target_os = "hurd",
+                     target_os = "emscripten",
+@@ -3633,7 +3634,7 @@
+                     linux_android,
+                     solarish,
+                     target_os = "aix",
+-                    target_os = "fuchsia",
++                    any(target_os = "fuchsia", target_os = "waffle"),
+                     target_os = "haiku",
+                     target_os = "hurd",
+                     target_os = "emscripten",
+@@ -3676,7 +3677,7 @@
+                 linux_android,
+                 solarish,
+                 target_os = "aix",
+-                target_os = "fuchsia",
++                any(target_os = "fuchsia", target_os = "waffle"),
+                 target_os = "haiku",
+                 target_os = "hurd",
+                 target_os = "emscripten",
+@@ -3687,7 +3688,7 @@
+                 linux_android,
+                 solarish,
+                 target_os = "aix",
+-                target_os = "fuchsia",
++                any(target_os = "fuchsia", target_os = "waffle"),
+                 target_os = "haiku",
+                 target_os = "hurd",
+                 target_os = "emscripten",
+@@ -3698,7 +3699,7 @@
+                 linux_android,
+                 solarish,
+                 target_os = "aix",
+-                target_os = "fuchsia",
++                any(target_os = "fuchsia", target_os = "waffle"),
+                 target_os = "haiku",
+                 target_os = "hurd",
+                 target_os = "emscripten",

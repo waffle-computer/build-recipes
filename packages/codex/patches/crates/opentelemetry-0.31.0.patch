@@ -1,0 +1,19 @@
+--- a/src/lib.rs
++++ b/src/lib.rs
+@@ -287,14 +287,14 @@
+     #[doc(hidden)]
+     #[cfg(any(
+         not(target_arch = "wasm32"),
+-        all(target_arch = "wasm32", target_os = "wasi")
++        all(target_arch = "wasm32", any(target_os = "wasi", target_os = "waffle"))
+     ))]
+     pub fn now() -> SystemTime {
+         SystemTime::now()
+     }
+ 
+     #[doc(hidden)]
+-    #[cfg(all(target_arch = "wasm32", not(target_os = "wasi")))]
++    #[cfg(all(target_arch = "wasm32", not(any(target_os = "wasi", target_os = "waffle"))))]
+     pub fn now() -> SystemTime {
+         SystemTime::UNIX_EPOCH + std::time::Duration::from_millis(js_sys::Date::now() as u64)
+     }

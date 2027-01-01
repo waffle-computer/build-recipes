@@ -12,6 +12,7 @@
         "@shaulavo/standards": "0.2.24",
         "@types/bun": "^1.4.3",
         "@types/node": "^25.0.0",
+        "@xterm/headless": "6.0.0",
         "oxc-parser": "0.161.0",
         "playwright": "1.65.2",
         "typescript": "^7.0.2",
@@ -293,6 +294,8 @@
     "@typescript/typescript-win32-x64": ["@typescript/typescript-win32-x64@7.0.2", "", { "os": "win32", "cpu": "x64" }, "sha512-0BQ3HkAHHlKLSp1qRvf3SUhGpGsDuhB/jgFw75guyqbxJqEaS0Cw/VFO8i2nHglJUzQCRtMMR/IBAKE3ETMC4g=="],
 
     "@waffle-os/runtime": ["@waffle-os/runtime@0.0.214", "", { "peerDependencies": { "playwright": "^1.66.1" }, "optionalPeers": ["playwright"] }, "sha512-S4gdsx5e8rteqMRCJbjOiziQDtYOxaqL9/b8hh2Am1My2lvch42MSlAhlMaHxsjifJwclUb8tG4MO8NBQpN2NA=="],
+
+    "@xterm/headless": ["@xterm/headless@6.0.0", "", {}, "sha512-5Yj1QINYCyzrZtf8OFIHi47iQtI+0qYFPHmouEfG8dHNxbZ9Tb9YGSuLcsEwj9Z+OL75GJqPyJbyoFer80a2Hw=="],
 
     "aws4fetch": ["aws4fetch@1.0.20", "", {}, "sha512-/djoAN709iY65ETD6LKCtyyEI04XIBP5xVvfmNxsEP0uJB5tyaGBztSryRr4HqMStr9R06PisQE7m9zDTXKu6g=="],
 

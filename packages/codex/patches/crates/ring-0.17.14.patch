@@ -1,0 +1,11 @@
+--- a/src/rand.rs
++++ b/src/rand.rs
+@@ -137,7 +137,7 @@
+     target_os = "linux",
+     target_os = "netbsd",
+     target_os = "openbsd",
+-    target_os = "redox",
++    any(target_os = "redox", target_os = "waffle"),
+     target_os = "solaris",
+     target_os = "vita",
+     target_os = "windows",

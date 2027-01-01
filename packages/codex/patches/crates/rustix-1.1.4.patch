@@ -1,0 +1,1980 @@
+--- a/Cargo.toml
++++ b/Cargo.toml
+@@ -285,7 +285,7 @@
+     "cfg(wasi_ext)",
+     "cfg(wasip2)",
+     'cfg(target_arch, values("xtensa"))',
+-    'cfg(target_os, values("cygwin"))',
++    'cfg(target_os, values("cygwin", "waffle"))',
+ ]
+ 
+ [hints]
+--- a/src/backend/libc/conv.rs
++++ b/src/backend/libc/conv.rs
+@@ -79,7 +79,7 @@
+ #[cfg(any(
+     linux_kernel,
+     all(target_os = "illumos", feature = "event"),
+-    all(target_os = "redox", feature = "event")
++    all(any(target_os = "redox", target_os = "waffle"), feature = "event")
+ ))]
+ #[inline]
+ pub(super) fn ret_u32(raw: c::c_int) -> io::Result<u32> {
+--- a/src/backend/libc/event/mod.rs
++++ b/src/backend/libc/event/mod.rs
+@@ -5,5 +5,5 @@
+ #[cfg_attr(windows, path = "windows_syscalls.rs")]
+ pub(crate) mod syscalls;
+ 
+-#[cfg(any(linux_kernel, target_os = "illumos", target_os = "redox"))]
++#[cfg(any(linux_kernel, target_os = "illumos", any(target_os = "redox", target_os = "waffle")))]
+ pub mod epoll;
+--- a/src/backend/libc/event/poll_fd.rs
++++ b/src/backend/libc/event/poll_fd.rs
+@@ -18,7 +18,7 @@
+         /// `POLLIN`
+         const IN = c::POLLIN;
+         /// `POLLPRI`
+-        #[cfg(not(target_os = "wasi"))]
++        #[cfg(not(any(target_os = "wasi", target_os = "waffle")))]
+         const PRI = c::POLLPRI;
+         /// `POLLOUT`
+         const OUT = c::POLLOUT;
+@@ -28,10 +28,10 @@
+         #[cfg(not(target_os = "l4re"))]
+         const WRNORM = c::POLLWRNORM;
+         /// `POLLRDBAND`
+-        #[cfg(not(any(target_os = "l4re", target_os = "wasi")))]
++        #[cfg(not(any(target_os = "l4re", any(target_os = "wasi", target_os = "waffle"))))]
+         const RDBAND = c::POLLRDBAND;
+         /// `POLLWRBAND`
+-        #[cfg(not(any(target_os = "l4re", target_os = "wasi")))]
++        #[cfg(not(any(target_os = "l4re", any(target_os = "wasi", target_os = "waffle"))))]
+         const WRBAND = c::POLLWRBAND;
+         /// `POLLERR`
+         const ERR = c::POLLERR;
+--- a/src/backend/libc/event/syscalls.rs
++++ b/src/backend/libc/event/syscalls.rs
+@@ -1,10 +1,10 @@
+ //! libc syscalls supporting `rustix::event`.
+ 
+ use crate::backend::c;
+-#[cfg(any(linux_kernel, solarish, target_os = "redox"))]
++#[cfg(any(linux_kernel, solarish, any(target_os = "redox", target_os = "waffle")))]
+ use crate::backend::conv::ret;
+ use crate::backend::conv::ret_c_int;
+-#[cfg(any(linux_kernel, target_os = "illumos", target_os = "redox"))]
++#[cfg(any(linux_kernel, target_os = "illumos", any(target_os = "redox", target_os = "waffle")))]
+ use crate::backend::conv::ret_u32;
+ #[cfg(bsd)]
+ use crate::event::kqueue::Event;
+@@ -21,7 +21,7 @@
+ use crate::event::FdSetElement;
+ use crate::event::{PollFd, Timespec};
+ use crate::io;
+-#[cfg(any(linux_kernel, target_os = "illumos", target_os = "redox"))]
++#[cfg(any(linux_kernel, target_os = "illumos", any(target_os = "redox", target_os = "waffle")))]
+ use crate::utils::as_ptr;
+ #[cfg(solarish)]
+ use core::mem::MaybeUninit;
+@@ -35,9 +35,9 @@
+     target_os = "wasi"
+ ))]
+ use core::ptr::null;
+-#[cfg(any(bsd, linux_kernel, solarish, target_os = "redox", target_os = "wasi"))]
++#[cfg(any(bsd, linux_kernel, solarish, any(target_os = "redox", target_os = "waffle"), target_os = "wasi"))]
+ use core::ptr::null_mut;
+-#[cfg(any(bsd, linux_kernel, solarish, target_os = "redox"))]
++#[cfg(any(bsd, linux_kernel, solarish, any(target_os = "redox", target_os = "waffle")))]
+ use {crate::backend::conv::borrowed_fd, crate::fd::BorrowedFd};
+ #[cfg(any(
+     bsd,
+@@ -46,7 +46,7 @@
+     target_os = "freebsd",
+     target_os = "illumos",
+     target_os = "espidf",
+-    target_os = "redox"
++    any(target_os = "redox", target_os = "waffle")
+ ))]
+ use {crate::backend::conv::ret_owned_fd, crate::fd::OwnedFd};
+ 
+@@ -485,7 +485,7 @@
+     unsafe { ret(c::port_send(borrowed_fd(port), events, userdata)) }
+ }
+ 
+-#[cfg(not(any(target_os = "redox", target_os = "wasi")))]
++#[cfg(not(any(any(target_os = "redox", target_os = "waffle"), target_os = "wasi")))]
+ pub(crate) fn pause() {
+     let r = unsafe { c::pause() };
+     let errno = libc_errno::errno().0;
+@@ -494,13 +494,13 @@
+ }
+ 
+ #[inline]
+-#[cfg(any(linux_kernel, target_os = "illumos", target_os = "redox"))]
++#[cfg(any(linux_kernel, target_os = "illumos", any(target_os = "redox", target_os = "waffle")))]
+ pub(crate) fn epoll_create(flags: super::epoll::CreateFlags) -> io::Result<OwnedFd> {
+     unsafe { ret_owned_fd(c::epoll_create1(bitflags_bits!(flags))) }
+ }
+ 
+ #[inline]
+-#[cfg(any(linux_kernel, target_os = "illumos", target_os = "redox"))]
++#[cfg(any(linux_kernel, target_os = "illumos", any(target_os = "redox", target_os = "waffle")))]
+ pub(crate) fn epoll_add(
+     epoll: BorrowedFd<'_>,
+     source: BorrowedFd<'_>,
+@@ -521,7 +521,7 @@
+ }
+ 
+ #[inline]
+-#[cfg(any(linux_kernel, target_os = "illumos", target_os = "redox"))]
++#[cfg(any(linux_kernel, target_os = "illumos", any(target_os = "redox", target_os = "waffle")))]
+ pub(crate) fn epoll_mod(
+     epoll: BorrowedFd<'_>,
+     source: BorrowedFd<'_>,
+@@ -539,7 +539,7 @@
+ }
+ 
+ #[inline]
+-#[cfg(any(linux_kernel, target_os = "illumos", target_os = "redox"))]
++#[cfg(any(linux_kernel, target_os = "illumos", any(target_os = "redox", target_os = "waffle")))]
+ pub(crate) fn epoll_del(epoll: BorrowedFd<'_>, source: BorrowedFd<'_>) -> io::Result<()> {
+     unsafe {
+         ret(c::epoll_ctl(
+@@ -552,7 +552,7 @@
+ }
+ 
+ #[inline]
+-#[cfg(any(linux_kernel, target_os = "illumos", target_os = "redox"))]
++#[cfg(any(linux_kernel, target_os = "illumos", any(target_os = "redox", target_os = "waffle")))]
+ pub(crate) unsafe fn epoll_wait(
+     epoll: BorrowedFd<'_>,
+     events: (*mut crate::event::epoll::Event, usize),
+--- a/src/backend/libc/fs/types.rs
++++ b/src/backend/libc/fs/types.rs
+@@ -304,6 +304,7 @@
+             netbsdlike,
+             solarish,
+             target_os = "emscripten",
++            target_os = "waffle",
+             target_os = "wasi",
+         ))]
+         const RSYNC = bitcast!(c::O_RSYNC);
+@@ -322,6 +323,7 @@
+             target_os = "freebsd",
+             target_os = "fuchsia",
+             target_os = "redox",
++            target_os = "waffle",
+         ))]
+         const PATH = bitcast!(c::O_PATH);
+ 
+@@ -380,6 +382,7 @@
+             target_os = "espidf",
+             target_os = "haiku",
+             target_os = "horizon",
++            target_os = "waffle",
+             target_os = "wasi",
+             target_os = "vita",
+             solarish
+@@ -783,6 +786,7 @@
+             target_os = "aix",
+             target_os = "haiku",
+             target_os = "hurd",
++            target_os = "waffle",
+             target_os = "wasi",
+         )))]
+         const KEEP_SIZE = bitcast!(c::FALLOC_FL_KEEP_SIZE);
+@@ -793,6 +797,7 @@
+             target_os = "aix",
+             target_os = "haiku",
+             target_os = "hurd",
++            target_os = "waffle",
+             target_os = "wasi",
+         )))]
+         const PUNCH_HOLE = bitcast!(c::FALLOC_FL_PUNCH_HOLE);
+@@ -808,6 +813,7 @@
+             target_os = "hurd",
+             target_os = "l4re",
+             target_os = "linux",
++            target_os = "waffle",
+             target_os = "wasi",
+         )))]
+         const NO_HIDE_STALE = bitcast!(c::FALLOC_FL_NO_HIDE_STALE);
+@@ -819,6 +825,7 @@
+             target_os = "haiku",
+             target_os = "hurd",
+             target_os = "emscripten",
++            target_os = "waffle",
+             target_os = "wasi",
+         )))]
+         const COLLAPSE_RANGE = bitcast!(c::FALLOC_FL_COLLAPSE_RANGE);
+@@ -830,6 +837,7 @@
+             target_os = "haiku",
+             target_os = "hurd",
+             target_os = "emscripten",
++            target_os = "waffle",
+             target_os = "wasi",
+         )))]
+         const ZERO_RANGE = bitcast!(c::FALLOC_FL_ZERO_RANGE);
+@@ -841,6 +849,7 @@
+             target_os = "haiku",
+             target_os = "hurd",
+             target_os = "emscripten",
++            target_os = "waffle",
+             target_os = "wasi",
+         )))]
+         const INSERT_RANGE = bitcast!(c::FALLOC_FL_INSERT_RANGE);
+@@ -852,6 +861,7 @@
+             target_os = "haiku",
+             target_os = "hurd",
+             target_os = "emscripten",
++            target_os = "waffle",
+             target_os = "wasi",
+         )))]
+         const UNSHARE_RANGE = bitcast!(c::FALLOC_FL_UNSHARE_RANGE);
+@@ -868,11 +878,11 @@
+     #[derive(Copy, Clone, Eq, PartialEq, Hash, Debug)]
+     pub struct StatVfsMountFlags: u64 {
+         /// `ST_MANDLOCK`
+-        #[cfg(any(linux_kernel, target_os = "emscripten", target_os = "fuchsia"))]
++        #[cfg(any(linux_kernel, target_os = "emscripten", target_os = "fuchsia", target_os = "waffle"))]
+         const MANDLOCK = c::ST_MANDLOCK as u64;
+ 
+         /// `ST_NOATIME`
+-        #[cfg(any(linux_kernel, target_os = "emscripten", target_os = "fuchsia"))]
++        #[cfg(any(linux_kernel, target_os = "emscripten", target_os = "fuchsia", target_os = "waffle"))]
+         const NOATIME = c::ST_NOATIME as u64;
+ 
+         /// `ST_NODEV`
+@@ -880,16 +890,17 @@
+             linux_kernel,
+             target_os = "aix",
+             target_os = "emscripten",
+-            target_os = "fuchsia"
++            target_os = "fuchsia",
++            target_os = "waffle"
+         ))]
+         const NODEV = c::ST_NODEV as u64;
+ 
+         /// `ST_NODIRATIME`
+-        #[cfg(any(linux_kernel, target_os = "emscripten", target_os = "fuchsia"))]
++        #[cfg(any(linux_kernel, target_os = "emscripten", target_os = "fuchsia", target_os = "waffle"))]
+         const NODIRATIME = c::ST_NODIRATIME as u64;
+ 
+         /// `ST_NOEXEC`
+-        #[cfg(any(linux_kernel, target_os = "emscripten", target_os = "fuchsia"))]
++        #[cfg(any(linux_kernel, target_os = "emscripten", target_os = "fuchsia", target_os = "waffle"))]
+         const NOEXEC = c::ST_NOEXEC as u64;
+ 
+         /// `ST_NOSUID`
+@@ -901,11 +912,11 @@
+         const RDONLY = c::ST_RDONLY as u64;
+ 
+         /// `ST_RELATIME`
+-        #[cfg(any(target_os = "android", all(target_os = "linux", target_env = "gnu")))]
++        #[cfg(any(target_os = "android", target_os = "waffle", all(target_os = "linux", target_env = "gnu")))]
+         const RELATIME = c::ST_RELATIME as u64;
+ 
+         /// `ST_SYNCHRONOUS`
+-        #[cfg(any(linux_kernel, target_os = "emscripten", target_os = "fuchsia"))]
++        #[cfg(any(linux_kernel, target_os = "emscripten", target_os = "fuchsia", target_os = "waffle"))]
+         const SYNCHRONOUS = c::ST_SYNCHRONOUS as u64;
+ 
+         /// <https://docs.rs/bitflags/*/bitflags/#externally-defined-flags>
+--- a/src/backend/libc/io/errno.rs
++++ b/src/backend/libc/io/errno.rs
+@@ -55,6 +55,7 @@
+         target_os = "hurd",
+         target_os = "l4re",
+         target_os = "vita",
++        target_os = "waffle",
+         target_os = "wasi",
+     )))]
+     pub const ADV: Self = Self(c::EADV);
+@@ -80,6 +81,7 @@
+         target_os = "hurd",
+         target_os = "l4re",
+         target_os = "vita",
++        target_os = "waffle",
+         target_os = "wasi",
+     )))]
+     pub const BADE: Self = Self(c::EBADE);
+@@ -96,6 +98,7 @@
+         target_os = "hurd",
+         target_os = "l4re",
+         target_os = "vita",
++        target_os = "waffle",
+         target_os = "wasi",
+     )))]
+     pub const BADFD: Self = Self(c::EBADFD);
+@@ -113,6 +116,7 @@
+         target_os = "hurd",
+         target_os = "l4re",
+         target_os = "vita",
++        target_os = "waffle",
+         target_os = "wasi",
+     )))]
+     pub const BADR: Self = Self(c::EBADR);
+@@ -130,6 +134,7 @@
+         target_os = "hurd",
+         target_os = "l4re",
+         target_os = "vita",
++        target_os = "waffle",
+         target_os = "wasi",
+     )))]
+     pub const BADRQC: Self = Self(c::EBADRQC);
+@@ -144,6 +149,7 @@
+         target_os = "hurd",
+         target_os = "l4re",
+         target_os = "vita",
++        target_os = "waffle",
+         target_os = "wasi",
+     )))]
+     pub const BADSLT: Self = Self(c::EBADSLT);
+@@ -158,6 +164,7 @@
+         target_os = "hurd",
+         target_os = "l4re",
+         target_os = "vita",
++        target_os = "waffle",
+         target_os = "wasi",
+     )))]
+     pub const BFONT: Self = Self(c::EBFONT);
+@@ -183,6 +190,7 @@
+         target_os = "hurd",
+         target_os = "l4re",
+         target_os = "vita",
++        target_os = "waffle",
+         target_os = "wasi"
+     )))]
+     pub const CHRNG: Self = Self(c::ECHRNG);
+@@ -197,6 +205,7 @@
+         target_os = "hurd",
+         target_os = "l4re",
+         target_os = "vita",
++        target_os = "waffle",
+         target_os = "wasi",
+     )))]
+     pub const COMM: Self = Self(c::ECOMM);
+@@ -220,6 +229,7 @@
+         target_os = "horizon",
+         target_os = "hurd",
+         target_os = "vita",
++        target_os = "waffle",
+         target_os = "wasi",
+     )))]
+     pub const DEADLOCK: Self = Self(c::EDEADLOCK);
+@@ -248,6 +258,7 @@
+         target_os = "l4re",
+         target_os = "nto",
+         target_os = "vita",
++        target_os = "waffle",
+         target_os = "wasi",
+     )))]
+     pub const DOTDOT: Self = Self(c::EDOTDOT);
+@@ -265,7 +276,7 @@
+     #[cfg(any(bsd, target_env = "newlib"))]
+     pub const FTYPE: Self = Self(c::EFTYPE);
+     /// `EHOSTDOWN`
+-    #[cfg(not(any(target_os = "l4re", target_os = "wasi")))]
++    #[cfg(not(any(target_os = "l4re", target_os = "waffle", target_os = "wasi")))]
+     pub const HOSTDOWN: Self = Self(c::EHOSTDOWN);
+     /// `EHOSTUNREACH`
+     pub const HOSTUNREACH: Self = Self(c::EHOSTUNREACH);
+@@ -285,6 +296,7 @@
+         target_os = "nto",
+         target_os = "redox",
+         target_os = "vita",
++        target_os = "waffle",
+         target_os = "wasi",
+     )))]
+     pub const HWPOISON: Self = Self(c::EHWPOISON);
+@@ -335,6 +347,7 @@
+         target_os = "l4re",
+         target_os = "nto",
+         target_os = "vita",
++        target_os = "waffle",
+         target_os = "wasi",
+     )))]
+     pub const ISNAM: Self = Self(c::EISNAM);
+@@ -352,6 +365,7 @@
+         target_os = "l4re",
+         target_os = "nto",
+         target_os = "vita",
++        target_os = "waffle",
+         target_os = "wasi",
+     )))]
+     pub const KEYEXPIRED: Self = Self(c::EKEYEXPIRED);
+@@ -369,6 +383,7 @@
+         target_os = "l4re",
+         target_os = "nto",
+         target_os = "vita",
++        target_os = "waffle",
+         target_os = "wasi",
+     )))]
+     pub const KEYREJECTED: Self = Self(c::EKEYREJECTED);
+@@ -386,6 +401,7 @@
+         target_os = "l4re",
+         target_os = "nto",
+         target_os = "vita",
++        target_os = "waffle",
+         target_os = "wasi",
+     )))]
+     pub const KEYREVOKED: Self = Self(c::EKEYREVOKED);
+@@ -399,6 +415,7 @@
+         target_os = "hurd",
+         target_os = "l4re",
+         target_os = "vita",
++        target_os = "waffle",
+         target_os = "wasi"
+     )))]
+     pub const L2HLT: Self = Self(c::EL2HLT);
+@@ -412,6 +429,7 @@
+         target_os = "hurd",
+         target_os = "l4re",
+         target_os = "vita",
++        target_os = "waffle",
+         target_os = "wasi"
+     )))]
+     pub const L2NSYNC: Self = Self(c::EL2NSYNC);
+@@ -425,6 +443,7 @@
+         target_os = "hurd",
+         target_os = "l4re",
+         target_os = "vita",
++        target_os = "waffle",
+         target_os = "wasi"
+     )))]
+     pub const L3HLT: Self = Self(c::EL3HLT);
+@@ -438,6 +457,7 @@
+         target_os = "hurd",
+         target_os = "l4re",
+         target_os = "vita",
++        target_os = "waffle",
+         target_os = "wasi"
+     )))]
+     pub const L3RST: Self = Self(c::EL3RST);
+@@ -452,6 +472,7 @@
+         target_os = "hurd",
+         target_os = "l4re",
+         target_os = "vita",
++        target_os = "waffle",
+         target_os = "wasi",
+     )))]
+     pub const LIBACC: Self = Self(c::ELIBACC);
+@@ -466,6 +487,7 @@
+         target_os = "hurd",
+         target_os = "l4re",
+         target_os = "vita",
++        target_os = "waffle",
+         target_os = "wasi",
+     )))]
+     pub const LIBBAD: Self = Self(c::ELIBBAD);
+@@ -479,6 +501,7 @@
+         target_os = "horizon",
+         target_os = "l4re",
+         target_os = "vita",
++        target_os = "waffle",
+         target_os = "wasi",
+     )))]
+     pub const LIBEXEC: Self = Self(c::ELIBEXEC);
+@@ -493,6 +516,7 @@
+         target_os = "hurd",
+         target_os = "l4re",
+         target_os = "vita",
++        target_os = "waffle",
+         target_os = "wasi",
+     )))]
+     pub const LIBMAX: Self = Self(c::ELIBMAX);
+@@ -507,6 +531,7 @@
+         target_os = "hurd",
+         target_os = "l4re",
+         target_os = "vita",
++        target_os = "waffle",
+         target_os = "wasi",
+     )))]
+     pub const LIBSCN: Self = Self(c::ELIBSCN);
+@@ -520,6 +545,7 @@
+         target_os = "hurd",
+         target_os = "l4re",
+         target_os = "vita",
++        target_os = "waffle",
+         target_os = "wasi"
+     )))]
+     pub const LNRNG: Self = Self(c::ELNRNG);
+@@ -539,6 +565,7 @@
+         target_os = "l4re",
+         target_os = "nto",
+         target_os = "vita",
++        target_os = "waffle",
+         target_os = "wasi",
+     )))]
+     pub const MEDIUMTYPE: Self = Self(c::EMEDIUMTYPE);
+@@ -569,6 +596,7 @@
+         target_os = "l4re",
+         target_os = "nto",
+         target_os = "vita",
++        target_os = "waffle",
+         target_os = "wasi",
+     )))]
+     pub const NAVAIL: Self = Self(c::ENAVAIL);
+@@ -596,6 +624,7 @@
+         target_os = "hurd",
+         target_os = "l4re",
+         target_os = "vita",
++        target_os = "waffle",
+         target_os = "wasi",
+     )))]
+     pub const NOANO: Self = Self(c::ENOANO);
+@@ -615,6 +644,7 @@
+         target_os = "hurd",
+         target_os = "l4re",
+         target_os = "vita",
++        target_os = "waffle",
+         target_os = "wasi"
+     )))]
+     pub const NOCSI: Self = Self(c::ENOCSI);
+@@ -624,6 +654,7 @@
+         windows,
+         target_os = "haiku",
+         target_os = "openbsd",
++        target_os = "waffle",
+         target_os = "wasi",
+     )))]
+     pub const NODATA: Self = Self(c::ENODATA);
+@@ -650,6 +681,7 @@
+         target_os = "l4re",
+         target_os = "nto",
+         target_os = "vita",
++        target_os = "waffle",
+         target_os = "wasi",
+     )))]
+     pub const NOKEY: Self = Self(c::ENOKEY);
+@@ -672,6 +704,7 @@
+         target_os = "l4re",
+         target_os = "nto",
+         target_os = "vita",
++        target_os = "waffle",
+         target_os = "wasi",
+     )))]
+     pub const NOMEDIUM: Self = Self(c::ENOMEDIUM);
+@@ -695,6 +728,7 @@
+         target_os = "hurd",
+         target_os = "l4re",
+         target_os = "vita",
++        target_os = "waffle",
+         target_os = "wasi",
+     )))]
+     pub const NONET: Self = Self(c::ENONET);
+@@ -709,6 +743,7 @@
+         target_os = "hurd",
+         target_os = "l4re",
+         target_os = "vita",
++        target_os = "waffle",
+         target_os = "wasi",
+     )))]
+     pub const NOPKG: Self = Self(c::ENOPKG);
+@@ -725,6 +760,7 @@
+         target_os = "haiku",
+         target_os = "l4re",
+         target_os = "openbsd",
++        target_os = "waffle",
+         target_os = "wasi",
+     )))]
+     pub const NOSR: Self = Self(c::ENOSR);
+@@ -735,6 +771,7 @@
+         target_os = "haiku",
+         target_os = "l4re",
+         target_os = "openbsd",
++        target_os = "waffle",
+         target_os = "wasi",
+     )))]
+     pub const NOSTR: Self = Self(c::ENOSTR);
+@@ -748,11 +785,12 @@
+         target_os = "haiku",
+         target_os = "horizon",
+         target_os = "vita",
++        target_os = "waffle",
+         target_os = "wasi"
+     )))]
+     pub const NOTBLK: Self = Self(c::ENOTBLK);
+     /// `ENOTCAPABLE`
+-    #[cfg(any(target_os = "freebsd", target_os = "wasi"))]
++    #[cfg(any(target_os = "freebsd", target_os = "waffle", target_os = "wasi"))]
+     pub const NOTCAPABLE: Self = Self(c::ENOTCAPABLE);
+     /// `ENOTCONN`
+     pub const NOTCONN: Self = Self(c::ENOTCONN);
+@@ -775,6 +813,7 @@
+         target_os = "l4re",
+         target_os = "nto",
+         target_os = "vita",
++        target_os = "waffle",
+         target_os = "wasi",
+     )))]
+     pub const NOTNAM: Self = Self(c::ENOTNAM);
+@@ -807,6 +846,7 @@
+         target_os = "hurd",
+         target_os = "l4re",
+         target_os = "vita",
++        target_os = "waffle",
+         target_os = "wasi",
+     )))]
+     pub const NOTUNIQ: Self = Self(c::ENOTUNIQ);
+@@ -831,7 +871,7 @@
+     #[cfg(not(windows))]
+     pub const PERM: Self = Self(c::EPERM);
+     /// `EPFNOSUPPORT`
+-    #[cfg(not(any(target_os = "l4re", target_os = "wasi")))]
++    #[cfg(not(any(target_os = "l4re", target_os = "waffle", target_os = "wasi")))]
+     pub const PFNOSUPPORT: Self = Self(c::EPFNOSUPPORT);
+     /// `EPIPE`
+     #[cfg(not(windows))]
+@@ -877,6 +917,7 @@
+         target_os = "hurd",
+         target_os = "l4re",
+         target_os = "vita",
++        target_os = "waffle",
+         target_os = "wasi",
+     )))]
+     pub const REMCHG: Self = Self(c::EREMCHG);
+@@ -887,6 +928,7 @@
+         target_os = "horizon",
+         target_os = "l4re",
+         target_os = "vita",
++        target_os = "waffle",
+         target_os = "wasi"
+     )))]
+     pub const REMOTE: Self = Self(c::EREMOTE);
+@@ -904,6 +946,7 @@
+         target_os = "l4re",
+         target_os = "nto",
+         target_os = "vita",
++        target_os = "waffle",
+         target_os = "wasi",
+     )))]
+     pub const REMOTEIO: Self = Self(c::EREMOTEIO);
+@@ -918,6 +961,7 @@
+         target_os = "hurd",
+         target_os = "l4re",
+         target_os = "vita",
++        target_os = "waffle",
+         target_os = "wasi",
+     )))]
+     pub const RESTART: Self = Self(c::ERESTART);
+@@ -937,6 +981,7 @@
+         target_os = "nto",
+         target_os = "redox",
+         target_os = "vita",
++        target_os = "waffle",
+         target_os = "wasi",
+     )))]
+     pub const RFKILL: Self = Self(c::ERFKILL);
+@@ -952,6 +997,7 @@
+         target_os = "horizon",
+         target_os = "l4re",
+         target_os = "vita",
++        target_os = "waffle",
+         target_os = "wasi"
+     )))]
+     pub const SHUTDOWN: Self = Self(c::ESHUTDOWN);
+@@ -962,6 +1008,7 @@
+         target_os = "horizon",
+         target_os = "l4re",
+         target_os = "vita",
++        target_os = "waffle",
+         target_os = "wasi"
+     )))]
+     pub const SOCKTNOSUPPORT: Self = Self(c::ESOCKTNOSUPPORT);
+@@ -982,6 +1029,7 @@
+         target_os = "hurd",
+         target_os = "l4re",
+         target_os = "vita",
++        target_os = "waffle",
+         target_os = "wasi",
+     )))]
+     pub const SRMNT: Self = Self(c::ESRMNT);
+@@ -998,6 +1046,7 @@
+         target_os = "hurd",
+         target_os = "l4re",
+         target_os = "vita",
++        target_os = "waffle",
+         target_os = "wasi",
+     )))]
+     pub const STRPIPE: Self = Self(c::ESTRPIPE);
+@@ -1007,6 +1056,7 @@
+         windows,
+         target_os = "l4re",
+         target_os = "openbsd",
++        target_os = "waffle",
+         target_os = "wasi"
+     )))]
+     pub const TIME: Self = Self(c::ETIME);
+@@ -1017,7 +1067,7 @@
+     #[doc(alias = "2BIG")]
+     pub const TOOBIG: Self = Self(c::E2BIG);
+     /// `ETOOMANYREFS`
+-    #[cfg(not(any(target_os = "haiku", target_os = "l4re", target_os = "wasi")))]
++    #[cfg(not(any(target_os = "haiku", target_os = "l4re", target_os = "waffle", target_os = "wasi")))]
+     pub const TOOMANYREFS: Self = Self(c::ETOOMANYREFS);
+     /// `ETXTBSY`
+     #[cfg(not(windows))]
+@@ -1036,6 +1086,7 @@
+         target_os = "l4re",
+         target_os = "nto",
+         target_os = "vita",
++        target_os = "waffle",
+         target_os = "wasi",
+     )))]
+     pub const UCLEAN: Self = Self(c::EUCLEAN);
+@@ -1049,6 +1100,7 @@
+         target_os = "hurd",
+         target_os = "l4re",
+         target_os = "vita",
++        target_os = "waffle",
+         target_os = "wasi"
+     )))]
+     pub const UNATCH: Self = Self(c::EUNATCH);
+@@ -1059,6 +1111,7 @@
+         target_os = "horizon",
+         target_os = "l4re",
+         target_os = "vita",
++        target_os = "waffle",
+         target_os = "wasi"
+     )))]
+     pub const USERS: Self = Self(c::EUSERS);
+@@ -1078,6 +1131,7 @@
+         target_os = "hurd",
+         target_os = "l4re",
+         target_os = "vita",
++        target_os = "waffle",
+         target_os = "wasi",
+     )))]
+     pub const XFULL: Self = Self(c::EXFULL);
+--- a/src/backend/libc/net/msghdr.rs
++++ b/src/backend/libc/net/msghdr.rs
+@@ -54,7 +54,7 @@
+     target_env = "musl",
+     target_os = "aix",
+     target_os = "cygwin",
+-    target_os = "emscripten",
++    any(target_os = "emscripten", target_os = "waffle"),
+     target_os = "fuchsia",
+     target_os = "haiku",
+     target_os = "hurd",
+@@ -73,7 +73,7 @@
+     target_env = "musl",
+     target_os = "aix",
+     target_os = "cygwin",
+-    target_os = "emscripten",
++    any(target_os = "emscripten", target_os = "waffle"),
+     target_os = "espidf",
+     target_os = "fuchsia",
+     target_os = "haiku",
+--- a/src/backend/libc/net/read_sockaddr.rs
++++ b/src/backend/libc/net/read_sockaddr.rs
+@@ -87,8 +87,10 @@
+             target_os = "vita"
+         )))]
+         sa_family: 0_u16,
+-        #[cfg(not(any(target_os = "haiku", target_os = "horizon")))]
++        #[cfg(not(any(target_os = "haiku", target_os = "horizon", target_os = "waffle")))]
+         sa_data: [0; 14],
++        #[cfg(target_os = "waffle")]
++        sa_data: [0; 0],
+         #[cfg(target_os = "horizon")]
+         sa_data: [0; 26],
+         #[cfg(target_os = "haiku")]
+--- a/src/backend/libc/net/send_recv.rs
++++ b/src/backend/libc/net/send_recv.rs
+@@ -25,14 +25,17 @@
+             target_os = "redox",
+             target_os = "vita",
+         )))]
++        #[cfg(not(target_os = "waffle"))]
+         const CONFIRM = bitcast!(c::MSG_CONFIRM);
+         /// `MSG_DONTROUTE`
++        #[cfg(not(target_os = "waffle"))]
+         const DONTROUTE = bitcast!(c::MSG_DONTROUTE);
+         /// `MSG_DONTWAIT`
+         #[cfg(not(windows))]
+         const DONTWAIT = bitcast!(c::MSG_DONTWAIT);
+         /// `MSG_EOR`
+         #[cfg(not(any(windows, target_os = "horizon")))]
++        #[cfg(not(target_os = "waffle"))]
+         const EOR = bitcast!(c::MSG_EOR);
+         /// `MSG_MORE`
+         #[cfg(not(any(
+@@ -47,11 +50,13 @@
+             target_os = "redox",
+             target_os = "vita",
+         )))]
++        #[cfg(not(target_os = "waffle"))]
+         const MORE = bitcast!(c::MSG_MORE);
+         #[cfg(not(any(apple, windows, target_os = "redox", target_os = "vita")))]
+         /// `MSG_NOSIGNAL`
+         const NOSIGNAL = bitcast!(c::MSG_NOSIGNAL);
+         /// `MSG_OOB`
++        #[cfg(not(target_os = "waffle"))]
+         const OOB = bitcast!(c::MSG_OOB);
+ 
+         /// <https://docs.rs/bitflags/*/bitflags/#externally-defined-flags>
+@@ -100,8 +105,10 @@
+             target_os = "redox",
+             target_os = "vita",
+         )))]
++        #[cfg(not(target_os = "waffle"))]
+         const ERRQUEUE = bitcast!(c::MSG_ERRQUEUE);
+         /// `MSG_OOB`
++        #[cfg(not(target_os = "waffle"))]
+         const OOB = bitcast!(c::MSG_OOB);
+         /// `MSG_PEEK`
+         const PEEK = bitcast!(c::MSG_PEEK);
+@@ -129,9 +136,11 @@
+     #[derive(Copy, Clone, Eq, PartialEq, Hash, Debug)]
+     pub struct ReturnFlags: u32 {
+         /// `MSG_OOB`
++        #[cfg(not(target_os = "waffle"))]
+         const OOB = bitcast!(c::MSG_OOB);
+         /// `MSG_EOR`
+         #[cfg(not(any(windows, target_os = "horizon")))]
++        #[cfg(not(target_os = "waffle"))]
+         const EOR = bitcast!(c::MSG_EOR);
+         /// `MSG_TRUNC`
+         #[cfg(not(target_os = "horizon"))]
+@@ -145,6 +154,7 @@
+         const CMSG_CLOEXEC = bitcast!(c::MSG_CMSG_CLOEXEC);
+         /// `MSG_ERRQUEUE`
+         #[cfg(linux_kernel)]
++        #[cfg(not(target_os = "waffle"))]
+         const ERRQUEUE = bitcast!(c::MSG_ERRQUEUE);
+ 
+         /// <https://docs.rs/bitflags/*/bitflags/#externally-defined-flags>
+--- a/src/backend/libc/net/sockopt.rs
++++ b/src/backend/libc/net/sockopt.rs
+@@ -409,23 +409,27 @@
+ }
+ 
+ #[inline]
++#[cfg(not(target_os = "waffle"))]
+ pub(crate) fn set_socket_oobinline(fd: BorrowedFd<'_>, value: bool) -> io::Result<()> {
+     setsockopt(fd, c::SOL_SOCKET, c::SO_OOBINLINE, from_bool(value))
+ }
+ 
+ #[inline]
++#[cfg(not(target_os = "waffle"))]
+ pub(crate) fn socket_oobinline(fd: BorrowedFd<'_>) -> io::Result<bool> {
+     getsockopt(fd, c::SOL_SOCKET, c::SO_OOBINLINE).map(to_bool)
+ }
+ 
+ #[cfg(not(any(solarish, windows, target_os = "cygwin")))]
+ #[inline]
++#[cfg(not(target_os = "waffle"))]
+ pub(crate) fn set_socket_reuseport(fd: BorrowedFd<'_>, value: bool) -> io::Result<()> {
+     setsockopt(fd, c::SOL_SOCKET, c::SO_REUSEPORT, from_bool(value))
+ }
+ 
+ #[cfg(not(any(solarish, windows, target_os = "cygwin")))]
+ #[inline]
++#[cfg(not(target_os = "waffle"))]
+ pub(crate) fn socket_reuseport(fd: BorrowedFd<'_>) -> io::Result<bool> {
+     getsockopt(fd, c::SOL_SOCKET, c::SO_REUSEPORT).map(to_bool)
+ }
+--- a/src/backend/libc/net/write_sockaddr.rs
++++ b/src/backend/libc/net/write_sockaddr.rs
+@@ -20,7 +20,7 @@
+         sin_family: c::AF_INET as _,
+         sin_port: u16::to_be(v4.port()),
+         sin_addr: in_addr_new(u32::from_ne_bytes(v4.ip().octets())),
+-        #[cfg(not(any(target_os = "haiku", target_os = "vita")))]
++        #[cfg(not(any(target_os = "haiku", target_os = "vita", target_os = "waffle")))]
+         sin_zero: [0; 8_usize],
+         #[cfg(target_os = "haiku")]
+         sin_zero: [0; 24_usize],
+--- a/src/backend/libc/pipe/types.rs
++++ b/src/backend/libc/pipe/types.rs
+@@ -26,6 +26,7 @@
+             target_os = "openbsd",
+             target_os = "redox",
+             target_os = "vita",
++            target_os = "waffle",
+         )))]
+         const DIRECT = bitcast!(c::O_DIRECT);
+         /// `O_NONBLOCK`
+--- a/src/backend/libc/process/syscalls.rs
++++ b/src/backend/libc/process/syscalls.rs
+@@ -92,6 +92,7 @@
+ 
+ #[cfg(feature = "fs")]
+ #[cfg(not(any(target_os = "fuchsia", target_os = "wasi")))]
++#[cfg(not(target_os = "waffle"))]
+ pub(crate) fn chroot(path: &CStr) -> io::Result<()> {
+     unsafe { ret(c::chroot(c_str(path))) }
+ }
+@@ -146,6 +147,7 @@
+ 
+ #[cfg(not(any(target_os = "fuchsia", target_os = "vita", target_os = "wasi")))]
+ #[inline]
++#[cfg(not(target_os = "waffle"))]
+ pub(crate) fn nice(inc: i32) -> io::Result<i32> {
+     libc_errno::set_errno(libc_errno::Errno(0));
+     let r = unsafe { c::nice(inc) };
+--- a/src/backend/libc/pty/syscalls.rs
++++ b/src/backend/libc/pty/syscalls.rs
+@@ -11,7 +11,8 @@
+         linux_like,
+         target_os = "freebsd",
+         target_os = "fuchsia",
+-        target_os = "illumos"
++        target_os = "illumos",
++        target_os = "waffle"
+     )
+ ))]
+ use {
+@@ -37,7 +38,8 @@
+         linux_like,
+         target_os = "freebsd",
+         target_os = "fuchsia",
+-        target_os = "illumos"
++        target_os = "illumos",
++        target_os = "waffle"
+     )
+ ))]
+ #[inline]
+@@ -50,7 +52,7 @@
+ 
+     loop {
+         // On platforms with `ptsname_r`, use it.
+-        #[cfg(any(linux_like, target_os = "fuchsia", target_os = "illumos"))]
++        #[cfg(any(linux_like, target_os = "fuchsia", target_os = "illumos", target_os = "waffle"))]
+         let r = unsafe { c::ptsname_r(borrowed_fd(fd), buffer.as_mut_ptr().cast(), buffer.len()) };
+ 
+         // FreeBSD 12 doesn't have `ptsname_r`.
+--- a/src/backend/libc/system/syscalls.rs
++++ b/src/backend/libc/system/syscalls.rs
+@@ -55,6 +55,7 @@
+     target_os = "vita",
+     target_os = "wasi"
+ )))]
++#[cfg(not(target_os = "waffle"))]
+ pub(crate) fn sethostname(name: &[u8]) -> io::Result<()> {
+     unsafe {
+         ret(c::sethostname(
+@@ -77,6 +78,7 @@
+     target_os = "vita",
+     target_os = "wasi",
+ )))]
++#[cfg(not(target_os = "waffle"))]
+ pub(crate) fn setdomainname(name: &[u8]) -> io::Result<()> {
+     unsafe {
+         ret(c::setdomainname(
+@@ -88,6 +90,7 @@
+ 
+ // <https://github.com/rust-lang/libc/pull/4212>
+ #[cfg(target_os = "android")]
++#[cfg(not(target_os = "waffle"))]
+ pub(crate) fn setdomainname(name: &[u8]) -> io::Result<()> {
+     syscall! {
+         fn setdomainname(
+--- a/src/backend/libc/termios/syscalls.rs
++++ b/src/backend/libc/termios/syscalls.rs
+@@ -105,6 +105,18 @@
+         // `c::termios`, so we can cast the pointer.
+         ret(c::tcgetattr(borrowed_fd(fd), result.as_mut_ptr().cast()))?;
+ 
++        // `CBAUDEX` alone stands for no speed, so `input_speed` and
++        // `output_speed` couldn't decode it. Fail as the Linux fallback does.
++        #[cfg(target_os = "waffle")]
++        {
++            let termios = result.as_ptr().cast();
++            for encoded_speed in [c::cfgetispeed(termios), c::cfgetospeed(termios)] {
++                if crate::termios::speed::decode(encoded_speed).is_none() {
++                    return Err(io::Errno::RANGE);
++                }
++            }
++        }
++
+         Ok(result.assume_init())
+     }
+ }
+@@ -170,7 +182,8 @@
+         // This doesn't appear to be documented, but on Linux, it appears
+         // `tcsetpgrp` can succeed and set the pid to 0 if we pass it a
+         // pseudo-terminal device fd. For now, translate it into `OPNOTSUPP`.
+-        #[cfg(linux_kernel)]
++        // Waffle also reports 0 for a terminal without a foreground group.
++        #[cfg(any(linux_kernel, target_os = "waffle"))]
+         if pid == 0 {
+             return Err(io::Errno::OPNOTSUPP);
+         }
+--- a/src/backend/libc/thread/syscalls.rs
++++ b/src/backend/libc/thread/syscalls.rs
+@@ -16,7 +16,7 @@
+     target_os = "openbsd",
+     target_os = "redox",
+     target_os = "vita",
+-    target_os = "wasi",
++    any(target_os = "wasi", target_os = "waffle"),
+ )))]
+ use crate::thread::ClockId;
+ #[cfg(linux_kernel)]
+@@ -56,7 +56,7 @@
+     target_os = "openbsd",
+     target_os = "redox",
+     target_os = "vita",
+-    target_os = "wasi",
++    any(target_os = "wasi", target_os = "waffle"),
+ )))]
+ #[inline]
+ pub(crate) fn clock_nanosleep_relative(id: ClockId, request: &Timespec) -> NanosleepRelativeResult {
+@@ -167,7 +167,7 @@
+     target_os = "openbsd",
+     target_os = "redox",
+     target_os = "vita",
+-    target_os = "wasi",
++    any(target_os = "wasi", target_os = "waffle"),
+ )))]
+ #[inline]
+ pub(crate) fn clock_nanosleep_absolute(id: ClockId, request: &Timespec) -> io::Result<()> {
+--- a/src/backend/libc/time/syscalls.rs
++++ b/src/backend/libc/time/syscalls.rs
+@@ -11,7 +11,7 @@
+ ))]
+ #[cfg(any(all(target_env = "gnu", fix_y2038), not(fix_y2038)))]
+ use crate::backend::time::types::LibcItimerspec;
+-#[cfg(not(target_os = "wasi"))]
++#[cfg(not(any(target_os = "wasi", target_os = "waffle")))]
+ use crate::clockid::{ClockId, DynamicClockId};
+ use crate::io;
+ #[cfg(not(fix_y2038))]
+@@ -19,7 +19,7 @@
+ #[cfg(not(fix_y2038))]
+ #[cfg(not(any(
+     target_os = "redox",
+-    target_os = "wasi",
++    any(target_os = "wasi", target_os = "waffle"),
+     all(apple, not(target_os = "macos"))
+ )))]
+ use crate::timespec::as_libc_timespec_ptr;
+@@ -53,7 +53,7 @@
+ #[cfg(all(target_env = "gnu", fix_y2038))]
+ weak!(fn __timerfd_settime64(c::c_int, c::c_int, *const LibcItimerspec, *mut LibcItimerspec) -> c::c_int);
+ 
+-#[cfg(not(any(target_os = "redox", target_os = "wasi")))]
++#[cfg(not(any(target_os = "redox", any(target_os = "wasi", target_os = "waffle"))))]
+ #[inline]
+ #[must_use]
+ pub(crate) fn clock_getres(id: ClockId) -> Timespec {
+@@ -102,7 +102,7 @@
+     }
+ }
+ 
+-#[cfg(not(target_os = "wasi"))]
++#[cfg(not(any(target_os = "wasi", target_os = "waffle")))]
+ #[inline]
+ #[must_use]
+ pub(crate) fn clock_gettime(id: ClockId) -> Timespec {
+@@ -165,7 +165,7 @@
+     }
+ }
+ 
+-#[cfg(not(target_os = "wasi"))]
++#[cfg(not(any(target_os = "wasi", target_os = "waffle")))]
+ #[inline]
+ pub(crate) fn clock_gettime_dynamic(id: DynamicClockId<'_>) -> io::Result<Timespec> {
+     let id: c::clockid_t = match id {
+@@ -260,7 +260,7 @@
+ 
+ #[cfg(not(any(
+     target_os = "redox",
+-    target_os = "wasi",
++    any(target_os = "wasi", target_os = "waffle"),
+     all(apple, not(target_os = "macos"))
+ )))]
+ #[inline]
+@@ -294,7 +294,7 @@
+ 
+ #[cfg(not(any(
+     target_os = "redox",
+-    target_os = "wasi",
++    any(target_os = "wasi", target_os = "waffle"),
+     all(apple, not(target_os = "macos"))
+ )))]
+ #[cfg(fix_y2038)]
+--- a/src/clockid.rs
++++ b/src/clockid.rs
+@@ -10,7 +10,7 @@
+ /// all of them are always supported.
+ ///
+ /// [`clock_gettime`]: crate::time::clock_gettime
+-#[cfg(not(any(apple, target_os = "wasi")))]
++#[cfg(not(any(apple, any(target_os = "wasi", target_os = "waffle"))))]
+ #[derive(Debug, Copy, Clone, Eq, PartialEq, Hash)]
+ #[cfg_attr(
+     not(any(target_os = "aix", target_os = "cygwin", target_os = "dragonfly")),
+@@ -98,7 +98,7 @@
+     BoottimeAlarm = bitcast!(c::CLOCK_BOOTTIME_ALARM),
+ }
+ 
+-#[cfg(not(any(apple, target_os = "wasi")))]
++#[cfg(not(any(apple, any(target_os = "wasi", target_os = "waffle"))))]
+ impl TryFrom<c::clockid_t> for ClockId {
+     type Error = io::Errno;
+ 
+@@ -195,7 +195,7 @@
+ /// clocks which are always supported at runtime.
+ ///
+ /// [`clock_gettime_dynamic`]: crate::time::clock_gettime_dynamic
+-#[cfg(not(target_os = "wasi"))]
++#[cfg(not(any(target_os = "wasi", target_os = "waffle")))]
+ #[derive(Debug, Copy, Clone)]
+ #[non_exhaustive]
+ pub enum DynamicClockId<'a> {
+--- a/src/event/mod.rs
++++ b/src/event/mod.rs
+@@ -1,6 +1,6 @@
+ //! Event operations.
+ 
+-#[cfg(any(linux_kernel, target_os = "illumos", target_os = "redox"))]
++#[cfg(any(linux_kernel, target_os = "illumos", any(target_os = "redox", target_os = "waffle")))]
+ pub mod epoll;
+ #[cfg(any(
+     linux_kernel,
+@@ -11,7 +11,7 @@
+ mod eventfd;
+ #[cfg(bsd)]
+ pub mod kqueue;
+-#[cfg(not(any(windows, target_os = "redox", target_os = "wasi")))]
++#[cfg(not(any(windows, any(target_os = "redox", target_os = "waffle"), target_os = "wasi")))]
+ mod pause;
+ mod poll;
+ #[cfg(solarish)]
+@@ -27,7 +27,7 @@
+     target_os = "espidf"
+ ))]
+ pub use eventfd::{eventfd, EventfdFlags};
+-#[cfg(not(any(windows, target_os = "redox", target_os = "wasi")))]
++#[cfg(not(any(windows, any(target_os = "redox", target_os = "waffle"), target_os = "wasi")))]
+ pub use pause::*;
+ pub use poll::{poll, PollFd, PollFlags};
+ #[cfg(any(bsd, linux_kernel, windows, target_os = "wasi"))]
+--- a/src/ioctl/mod.rs
++++ b/src/ioctl/mod.rs
+@@ -324,14 +324,15 @@
+ ))]
+ type _Opcode = c::c_ulong;
+ 
+-// AIX, Emscripten, Fuchsia, Solaris, and WASI use a `int`.
++// AIX, Emscripten, Fuchsia, Solaris, Waffle, and WASI use a `int`.
+ #[cfg(any(
+     solarish,
+     target_os = "aix",
+     target_os = "cygwin",
+     target_os = "fuchsia",
+-    target_os = "emscripten",
++    any(target_os = "emscripten", target_os = "waffle"),
+     target_os = "nto",
++    target_os = "waffle",
+     target_os = "wasi",
+ ))]
+ type _Opcode = c::c_int;
+--- a/src/lib.rs
++++ b/src/lib.rs
+@@ -188,7 +188,7 @@
+ // versions of libc and not others.
+ #[cfg(any(
+     all(linux_raw, feature = "use-libc-auxv"),
+-    all(libc, not(any(windows, target_os = "espidf", target_os = "wasi")))
++    all(libc, not(any(windows, target_os = "espidf", target_os = "waffle", target_os = "wasi")))
+ ))]
+ #[macro_use]
+ mod weak;
+--- a/src/net/sockopt.rs
++++ b/src/net/sockopt.rs
+@@ -607,6 +607,7 @@
+ /// [module-level documentation]: self#references-for-get_socket_-and-set_socket_-functions
+ #[inline]
+ #[doc(alias = "SO_OOBINLINE")]
++#[cfg(not(target_os = "waffle"))]
+ pub fn set_socket_oobinline<Fd: AsFd>(fd: Fd, value: bool) -> io::Result<()> {
+     backend::net::sockopt::set_socket_oobinline(fd.as_fd(), value)
+ }
+@@ -618,6 +619,7 @@
+ /// [module-level documentation]: self#references-for-get_socket_-and-set_socket_-functions
+ #[inline]
+ #[doc(alias = "SO_OOBINLINE")]
++#[cfg(not(target_os = "waffle"))]
+ pub fn socket_oobinline<Fd: AsFd>(fd: Fd) -> io::Result<bool> {
+     backend::net::sockopt::socket_oobinline(fd.as_fd())
+ }
+@@ -631,6 +633,7 @@
+ #[cfg(not(windows))]
+ #[inline]
+ #[doc(alias = "SO_REUSEPORT")]
++#[cfg(not(target_os = "waffle"))]
+ pub fn set_socket_reuseport<Fd: AsFd>(fd: Fd, value: bool) -> io::Result<()> {
+     backend::net::sockopt::set_socket_reuseport(fd.as_fd(), value)
+ }
+@@ -643,6 +646,7 @@
+ #[cfg(not(any(solarish, windows, target_os = "cygwin")))]
+ #[inline]
+ #[doc(alias = "SO_REUSEPORT")]
++#[cfg(not(target_os = "waffle"))]
+ pub fn socket_reuseport<Fd: AsFd>(fd: Fd) -> io::Result<bool> {
+     backend::net::sockopt::socket_reuseport(fd.as_fd())
+ }
+--- a/src/net/types.rs
++++ b/src/net/types.rs
+@@ -24,10 +24,12 @@
+ 
+     /// `SOCK_SEQPACKET`
+     #[cfg(not(any(target_os = "espidf", target_os = "horizon")))]
++    #[cfg(not(target_os = "waffle"))]
+     pub const SEQPACKET: Self = Self(c::SOCK_SEQPACKET as _);
+ 
+     /// `SOCK_RAW`
+     #[cfg(not(any(target_os = "espidf", target_os = "horizon")))]
++    #[cfg(not(target_os = "waffle"))]
+     pub const RAW: Self = Self(c::SOCK_RAW as _);
+ 
+     /// `SOCK_RDM`
+@@ -37,6 +39,7 @@
+         target_os = "horizon",
+         target_os = "redox"
+     )))]
++    #[cfg(not(target_os = "waffle"))]
+     pub const RDM: Self = Self(c::SOCK_RDM as _);
+ 
+     /// Constructs a `SocketType` from a raw integer.
+@@ -102,7 +105,7 @@
+         target_os = "hurd",
+         target_os = "nto",
+         target_os = "redox",
+-        target_os = "vita",
++        any(target_os = "vita", target_os = "waffle"),
+     )))]
+     pub const NETLINK: Self = Self(c::AF_NETLINK as _);
+     /// `AF_UNIX`, aka `AF_LOCAL`
+@@ -121,7 +124,7 @@
+         target_os = "hurd",
+         target_os = "nto",
+         target_os = "redox",
+-        target_os = "vita",
++        any(target_os = "vita", target_os = "waffle"),
+     )))]
+     pub const AX25: Self = Self(c::AF_AX25 as _);
+     /// `AF_IPX`
+@@ -131,7 +134,7 @@
+         target_os = "espidf",
+         target_os = "horizon",
+         target_os = "redox",
+-        target_os = "vita",
++        any(target_os = "vita", target_os = "waffle"),
+     )))]
+     pub const IPX: Self = Self(c::AF_IPX as _);
+     /// `AF_APPLETALK`
+@@ -139,7 +142,7 @@
+         target_os = "espidf",
+         target_os = "horizon",
+         target_os = "redox",
+-        target_os = "vita"
++        any(target_os = "vita", target_os = "waffle")
+     )))]
+     pub const APPLETALK: Self = Self(c::AF_APPLETALK as _);
+     /// `AF_NETROM`
+@@ -155,7 +158,7 @@
+         target_os = "hurd",
+         target_os = "nto",
+         target_os = "redox",
+-        target_os = "vita",
++        any(target_os = "vita", target_os = "waffle"),
+     )))]
+     pub const NETROM: Self = Self(c::AF_NETROM as _);
+     /// `AF_BRIDGE`
+@@ -171,7 +174,7 @@
+         target_os = "hurd",
+         target_os = "nto",
+         target_os = "redox",
+-        target_os = "vita",
++        any(target_os = "vita", target_os = "waffle"),
+     )))]
+     pub const BRIDGE: Self = Self(c::AF_BRIDGE as _);
+     /// `AF_ATMPVC`
+@@ -187,7 +190,7 @@
+         target_os = "hurd",
+         target_os = "nto",
+         target_os = "redox",
+-        target_os = "vita",
++        any(target_os = "vita", target_os = "waffle"),
+     )))]
+     pub const ATMPVC: Self = Self(c::AF_ATMPVC as _);
+     /// `AF_X25`
+@@ -202,7 +205,7 @@
+         target_os = "hurd",
+         target_os = "nto",
+         target_os = "redox",
+-        target_os = "vita",
++        any(target_os = "vita", target_os = "waffle"),
+     )))]
+     pub const X25: Self = Self(c::AF_X25 as _);
+     /// `AF_ROSE`
+@@ -218,7 +221,7 @@
+         target_os = "hurd",
+         target_os = "nto",
+         target_os = "redox",
+-        target_os = "vita",
++        any(target_os = "vita", target_os = "waffle"),
+     )))]
+     pub const ROSE: Self = Self(c::AF_ROSE as _);
+     /// `AF_DECnet`
+@@ -227,7 +230,7 @@
+         target_os = "haiku",
+         target_os = "horizon",
+         target_os = "redox",
+-        target_os = "vita"
++        any(target_os = "vita", target_os = "waffle")
+     )))]
+     pub const DECnet: Self = Self(c::AF_DECnet as _);
+     /// `AF_NETBEUI`
+@@ -243,7 +246,7 @@
+         target_os = "hurd",
+         target_os = "nto",
+         target_os = "redox",
+-        target_os = "vita",
++        any(target_os = "vita", target_os = "waffle"),
+     )))]
+     pub const NETBEUI: Self = Self(c::AF_NETBEUI as _);
+     /// `AF_SECURITY`
+@@ -259,7 +262,7 @@
+         target_os = "hurd",
+         target_os = "nto",
+         target_os = "redox",
+-        target_os = "vita",
++        any(target_os = "vita", target_os = "waffle"),
+     )))]
+     pub const SECURITY: Self = Self(c::AF_SECURITY as _);
+     /// `AF_KEY`
+@@ -274,7 +277,7 @@
+         target_os = "hurd",
+         target_os = "nto",
+         target_os = "redox",
+-        target_os = "vita",
++        any(target_os = "vita", target_os = "waffle"),
+     )))]
+     pub const KEY: Self = Self(c::AF_KEY as _);
+     /// `AF_PACKET`
+@@ -294,7 +297,7 @@
+         target_os = "hurd",
+         target_os = "nto",
+         target_os = "redox",
+-        target_os = "vita",
++        any(target_os = "vita", target_os = "waffle"),
+     )))]
+     pub const PACKET: Self = Self(c::AF_PACKET as _);
+     /// `AF_ASH`
+@@ -310,7 +313,7 @@
+         target_os = "hurd",
+         target_os = "nto",
+         target_os = "redox",
+-        target_os = "vita",
++        any(target_os = "vita", target_os = "waffle"),
+     )))]
+     pub const ASH: Self = Self(c::AF_ASH as _);
+     /// `AF_ECONET`
+@@ -326,7 +329,7 @@
+         target_os = "hurd",
+         target_os = "nto",
+         target_os = "redox",
+-        target_os = "vita",
++        any(target_os = "vita", target_os = "waffle"),
+     )))]
+     pub const ECONET: Self = Self(c::AF_ECONET as _);
+     /// `AF_ATMSVC`
+@@ -342,7 +345,7 @@
+         target_os = "hurd",
+         target_os = "nto",
+         target_os = "redox",
+-        target_os = "vita",
++        any(target_os = "vita", target_os = "waffle"),
+     )))]
+     pub const ATMSVC: Self = Self(c::AF_ATMSVC as _);
+     /// `AF_RDS`
+@@ -358,7 +361,7 @@
+         target_os = "hurd",
+         target_os = "nto",
+         target_os = "redox",
+-        target_os = "vita",
++        any(target_os = "vita", target_os = "waffle"),
+     )))]
+     pub const RDS: Self = Self(c::AF_RDS as _);
+     /// `AF_SNA`
+@@ -367,7 +370,7 @@
+         target_os = "haiku",
+         target_os = "horizon",
+         target_os = "redox",
+-        target_os = "vita"
++        any(target_os = "vita", target_os = "waffle")
+     )))]
+     pub const SNA: Self = Self(c::AF_SNA as _);
+     /// `AF_IRDA`
+@@ -382,7 +385,7 @@
+         target_os = "hurd",
+         target_os = "nto",
+         target_os = "redox",
+-        target_os = "vita",
++        any(target_os = "vita", target_os = "waffle"),
+     )))]
+     pub const IRDA: Self = Self(c::AF_IRDA as _);
+     /// `AF_PPPOX`
+@@ -398,7 +401,7 @@
+         target_os = "hurd",
+         target_os = "nto",
+         target_os = "redox",
+-        target_os = "vita",
++        any(target_os = "vita", target_os = "waffle"),
+     )))]
+     pub const PPPOX: Self = Self(c::AF_PPPOX as _);
+     /// `AF_WANPIPE`
+@@ -414,7 +417,7 @@
+         target_os = "hurd",
+         target_os = "nto",
+         target_os = "redox",
+-        target_os = "vita",
++        any(target_os = "vita", target_os = "waffle"),
+     )))]
+     pub const WANPIPE: Self = Self(c::AF_WANPIPE as _);
+     /// `AF_LLC`
+@@ -430,7 +433,7 @@
+         target_os = "hurd",
+         target_os = "nto",
+         target_os = "redox",
+-        target_os = "vita",
++        any(target_os = "vita", target_os = "waffle"),
+     )))]
+     pub const LLC: Self = Self(c::AF_LLC as _);
+     /// `AF_CAN`
+@@ -446,7 +449,7 @@
+         target_os = "hurd",
+         target_os = "nto",
+         target_os = "redox",
+-        target_os = "vita",
++        any(target_os = "vita", target_os = "waffle"),
+     )))]
+     pub const CAN: Self = Self(c::AF_CAN as _);
+     /// `AF_TIPC`
+@@ -462,7 +465,7 @@
+         target_os = "hurd",
+         target_os = "nto",
+         target_os = "redox",
+-        target_os = "vita",
++        any(target_os = "vita", target_os = "waffle"),
+     )))]
+     pub const TIPC: Self = Self(c::AF_TIPC as _);
+     /// `AF_BLUETOOTH`
+@@ -476,7 +479,7 @@
+         target_os = "horizon",
+         target_os = "hurd",
+         target_os = "redox",
+-        target_os = "vita",
++        any(target_os = "vita", target_os = "waffle"),
+     )))]
+     pub const BLUETOOTH: Self = Self(c::AF_BLUETOOTH as _);
+     /// `AF_IUCV`
+@@ -492,7 +495,7 @@
+         target_os = "hurd",
+         target_os = "nto",
+         target_os = "redox",
+-        target_os = "vita",
++        any(target_os = "vita", target_os = "waffle"),
+     )))]
+     pub const IUCV: Self = Self(c::AF_IUCV as _);
+     /// `AF_RXRPC`
+@@ -508,7 +511,7 @@
+         target_os = "hurd",
+         target_os = "nto",
+         target_os = "redox",
+-        target_os = "vita",
++        any(target_os = "vita", target_os = "waffle"),
+     )))]
+     pub const RXRPC: Self = Self(c::AF_RXRPC as _);
+     /// `AF_ISDN`
+@@ -522,7 +525,7 @@
+         target_os = "horizon",
+         target_os = "hurd",
+         target_os = "redox",
+-        target_os = "vita",
++        any(target_os = "vita", target_os = "waffle"),
+     )))]
+     pub const ISDN: Self = Self(c::AF_ISDN as _);
+     /// `AF_PHONET`
+@@ -538,7 +541,7 @@
+         target_os = "hurd",
+         target_os = "nto",
+         target_os = "redox",
+-        target_os = "vita",
++        any(target_os = "vita", target_os = "waffle"),
+     )))]
+     pub const PHONET: Self = Self(c::AF_PHONET as _);
+     /// `AF_IEEE802154`
+@@ -554,7 +557,7 @@
+         target_os = "hurd",
+         target_os = "nto",
+         target_os = "redox",
+-        target_os = "vita",
++        any(target_os = "vita", target_os = "waffle"),
+     )))]
+     pub const IEEE802154: Self = Self(c::AF_IEEE802154 as _);
+     /// `AF_802`
+@@ -814,7 +817,7 @@
+         target_os = "espidf",
+         target_os = "haiku",
+         target_os = "horizon",
+-        target_os = "vita"
++        any(target_os = "vita", target_os = "waffle")
+     )))]
+     pub const IGMP: Protocol = Protocol(new_raw_protocol(c::IPPROTO_IGMP as _));
+     /// `IPPROTO_IPIP`
+@@ -825,7 +828,7 @@
+         target_os = "haiku",
+         target_os = "horizon",
+         target_os = "redox",
+-        target_os = "vita"
++        any(target_os = "vita", target_os = "waffle")
+     )))]
+     pub const IPIP: Protocol = Protocol(new_raw_protocol(c::IPPROTO_IPIP as _));
+     /// `IPPROTO_TCP`
+@@ -837,7 +840,7 @@
+         target_os = "haiku",
+         target_os = "horizon",
+         target_os = "redox",
+-        target_os = "vita"
++        any(target_os = "vita", target_os = "waffle")
+     )))]
+     pub const EGP: Protocol = Protocol(new_raw_protocol(c::IPPROTO_EGP as _));
+     /// `IPPROTO_PUP`
+@@ -846,7 +849,7 @@
+         target_os = "espidf",
+         target_os = "haiku",
+         target_os = "horizon",
+-        target_os = "vita"
++        any(target_os = "vita", target_os = "waffle")
+     )))]
+     pub const PUP: Protocol = Protocol(new_raw_protocol(c::IPPROTO_PUP as _));
+     /// `IPPROTO_UDP`
+@@ -857,7 +860,7 @@
+         target_os = "espidf",
+         target_os = "haiku",
+         target_os = "horizon",
+-        target_os = "vita"
++        any(target_os = "vita", target_os = "waffle")
+     )))]
+     pub const IDP: Protocol = Protocol(new_raw_protocol(c::IPPROTO_IDP as _));
+     /// `IPPROTO_TP`
+@@ -869,7 +872,7 @@
+         target_os = "haiku",
+         target_os = "horizon",
+         target_os = "redox",
+-        target_os = "vita",
++        any(target_os = "vita", target_os = "waffle"),
+     )))]
+     pub const TP: Protocol = Protocol(new_raw_protocol(c::IPPROTO_TP as _));
+     /// `IPPROTO_DCCP`
+@@ -886,7 +889,7 @@
+         target_os = "nto",
+         target_os = "openbsd",
+         target_os = "redox",
+-        target_os = "vita",
++        any(target_os = "vita", target_os = "waffle"),
+     )))]
+     pub const DCCP: Protocol = Protocol(new_raw_protocol(c::IPPROTO_DCCP as _));
+     /// `IPPROTO_IPV6`
+@@ -900,7 +903,7 @@
+         target_os = "haiku",
+         target_os = "horizon",
+         target_os = "redox",
+-        target_os = "vita",
++        any(target_os = "vita", target_os = "waffle"),
+     )))]
+     pub const RSVP: Protocol = Protocol(new_raw_protocol(c::IPPROTO_RSVP as _));
+     /// `IPPROTO_GRE`
+@@ -912,7 +915,7 @@
+         target_os = "haiku",
+         target_os = "horizon",
+         target_os = "redox",
+-        target_os = "vita",
++        any(target_os = "vita", target_os = "waffle"),
+     )))]
+     pub const GRE: Protocol = Protocol(new_raw_protocol(c::IPPROTO_GRE as _));
+     /// `IPPROTO_ESP`
+@@ -922,7 +925,7 @@
+         target_os = "haiku",
+         target_os = "horizon",
+         target_os = "redox",
+-        target_os = "vita"
++        any(target_os = "vita", target_os = "waffle")
+     )))]
+     pub const ESP: Protocol = Protocol(new_raw_protocol(c::IPPROTO_ESP as _));
+     /// `IPPROTO_AH`
+@@ -932,7 +935,7 @@
+         target_os = "haiku",
+         target_os = "horizon",
+         target_os = "redox",
+-        target_os = "vita"
++        any(target_os = "vita", target_os = "waffle")
+     )))]
+     pub const AH: Protocol = Protocol(new_raw_protocol(c::IPPROTO_AH as _));
+     /// `IPPROTO_MTP`
+@@ -947,7 +950,7 @@
+         target_os = "horizon",
+         target_os = "nto",
+         target_os = "redox",
+-        target_os = "vita",
++        any(target_os = "vita", target_os = "waffle"),
+     )))]
+     pub const MTP: Protocol = Protocol(new_raw_protocol(c::IPPROTO_MTP as _));
+     /// `IPPROTO_BEETPH`
+@@ -962,7 +965,7 @@
+         target_os = "horizon",
+         target_os = "nto",
+         target_os = "redox",
+-        target_os = "vita",
++        any(target_os = "vita", target_os = "waffle"),
+     )))]
+     pub const BEETPH: Protocol = Protocol(new_raw_protocol(c::IPPROTO_BEETPH as _));
+     /// `IPPROTO_ENCAP`
+@@ -975,7 +978,7 @@
+         target_os = "haiku",
+         target_os = "horizon",
+         target_os = "redox",
+-        target_os = "vita",
++        any(target_os = "vita", target_os = "waffle"),
+     )))]
+     pub const ENCAP: Protocol = Protocol(new_raw_protocol(c::IPPROTO_ENCAP as _));
+     /// `IPPROTO_PIM`
+@@ -987,7 +990,7 @@
+         target_os = "haiku",
+         target_os = "horizon",
+         target_os = "redox",
+-        target_os = "vita",
++        any(target_os = "vita", target_os = "waffle"),
+     )))]
+     pub const PIM: Protocol = Protocol(new_raw_protocol(c::IPPROTO_PIM as _));
+     /// `IPPROTO_COMP`
+@@ -1002,7 +1005,7 @@
+         target_os = "horizon",
+         target_os = "nto",
+         target_os = "redox",
+-        target_os = "vita",
++        any(target_os = "vita", target_os = "waffle"),
+     )))]
+     pub const COMP: Protocol = Protocol(new_raw_protocol(c::IPPROTO_COMP as _));
+     /// `IPPROTO_SCTP`
+@@ -1015,7 +1018,7 @@
+         target_os = "horizon",
+         target_os = "openbsd",
+         target_os = "redox",
+-        target_os = "vita",
++        any(target_os = "vita", target_os = "waffle"),
+     )))]
+     pub const SCTP: Protocol = Protocol(new_raw_protocol(c::IPPROTO_SCTP as _));
+     /// `IPPROTO_UDPLITE`
+@@ -1032,7 +1035,7 @@
+         target_os = "horizon",
+         target_os = "nto",
+         target_os = "redox",
+-        target_os = "vita",
++        any(target_os = "vita", target_os = "waffle"),
+     )))]
+     pub const UDPLITE: Protocol = Protocol(new_raw_protocol(c::IPPROTO_UDPLITE as _));
+     /// `IPPROTO_MPLS`
+@@ -1049,14 +1052,14 @@
+         target_os = "netbsd",
+         target_os = "nto",
+         target_os = "redox",
+-        target_os = "vita",
++        any(target_os = "vita", target_os = "waffle"),
+     )))]
+     pub const MPLS: Protocol = Protocol(new_raw_protocol(c::IPPROTO_MPLS as _));
+     /// `IPPROTO_ETHERNET`
+     #[cfg(linux_kernel)]
+     pub const ETHERNET: Protocol = Protocol(new_raw_protocol(c::IPPROTO_ETHERNET as _));
+     /// `IPPROTO_RAW`
+-    #[cfg(not(any(target_os = "espidf", target_os = "horizon", target_os = "vita")))]
++    #[cfg(not(any(target_os = "espidf", target_os = "horizon", any(target_os = "vita", target_os = "waffle"))))]
+     pub const RAW: Protocol = Protocol(new_raw_protocol(c::IPPROTO_RAW as _));
+     /// `IPPROTO_MPTCP`
+     #[cfg(not(any(
+@@ -1072,7 +1075,7 @@
+         target_os = "horizon",
+         target_os = "nto",
+         target_os = "redox",
+-        target_os = "vita",
++        any(target_os = "vita", target_os = "waffle"),
+     )))]
+     pub const MPTCP: Protocol = Protocol(new_raw_protocol(c::IPPROTO_MPTCP as _));
+     /// `IPPROTO_FRAGMENT`
+@@ -1082,10 +1085,11 @@
+         target_os = "haiku",
+         target_os = "horizon",
+         target_os = "redox",
+-        target_os = "vita"
++        any(target_os = "vita", target_os = "waffle")
+     )))]
+     pub const FRAGMENT: Protocol = Protocol(new_raw_protocol(c::IPPROTO_FRAGMENT as _));
+     /// `IPPROTO_ICMPV6`
++    #[cfg(not(target_os = "waffle"))]
+     pub const ICMPV6: Protocol = Protocol(new_raw_protocol(c::IPPROTO_ICMPV6 as _));
+     /// `IPPROTO_MH`
+     #[cfg(not(any(
+@@ -1100,7 +1104,7 @@
+         target_os = "horizon",
+         target_os = "nto",
+         target_os = "redox",
+-        target_os = "vita",
++        any(target_os = "vita", target_os = "waffle"),
+     )))]
+     pub const MH: Protocol = Protocol(new_raw_protocol(c::IPPROTO_MH as _));
+     /// `IPPROTO_ROUTING`
+@@ -1110,7 +1114,7 @@
+         target_os = "haiku",
+         target_os = "horizon",
+         target_os = "redox",
+-        target_os = "vita"
++        any(target_os = "vita", target_os = "waffle")
+     )))]
+     pub const ROUTING: Protocol = Protocol(new_raw_protocol(c::IPPROTO_ROUTING as _));
+ }
+@@ -1708,7 +1712,7 @@
+             target_os = "haiku",
+             target_os = "horizon",
+             target_os = "nto",
+-            target_os = "vita",
++            any(target_os = "vita", target_os = "waffle"),
+         )))]
+         const NONBLOCK = bitcast!(c::SOCK_NONBLOCK);
+ 
+--- a/src/process/chroot.rs
++++ b/src/process/chroot.rs
+@@ -11,6 +11,7 @@
+ #[cfg(feature = "fs")]
+ #[cfg_attr(docsrs, doc(cfg(feature = "fs")))]
+ #[inline]
++#[cfg(not(target_os = "waffle"))]
+ pub fn chroot<P: path::Arg>(path: P) -> io::Result<()> {
+     path.into_with_c_str(backend::process::syscalls::chroot)
+ }
+--- a/src/process/priority.rs
++++ b/src/process/priority.rs
+@@ -11,6 +11,7 @@
+ /// [POSIX]: https://pubs.opengroup.org/onlinepubs/9799919799/functions/nice.html
+ /// [Linux]: https://man7.org/linux/man-pages/man2/nice.2.html
+ #[inline]
++#[cfg(not(target_os = "waffle"))]
+ pub fn nice(inc: i32) -> io::Result<i32> {
+     backend::process::syscalls::nice(inc)
+ }
+--- a/src/pty.rs
++++ b/src/pty.rs
+@@ -18,7 +18,8 @@
+         linux_like,
+         target_os = "freebsd",
+         target_os = "fuchsia",
+-        target_os = "illumos"
++        target_os = "illumos",
++        target_os = "waffle"
+     )
+ ))]
+ use {crate::ffi::CString, alloc::vec::Vec};
+@@ -126,7 +127,8 @@
+         linux_like,
+         target_os = "freebsd",
+         target_os = "fuchsia",
+-        target_os = "illumos"
++        target_os = "illumos",
++        target_os = "waffle"
+     )
+ ))]
+ #[inline]
+--- a/src/system.rs
++++ b/src/system.rs
+@@ -161,6 +161,7 @@
+     target_os = "wasi"
+ )))]
+ #[inline]
++#[cfg(not(target_os = "waffle"))]
+ pub fn sethostname(name: &[u8]) -> io::Result<()> {
+     backend::system::syscalls::sethostname(name)
+ }
+@@ -186,6 +187,7 @@
+     target_os = "wasi",
+ )))]
+ #[inline]
++#[cfg(not(target_os = "waffle"))]
+ pub fn setdomainname(name: &[u8]) -> io::Result<()> {
+     backend::system::syscalls::setdomainname(name)
+ }
+--- a/src/termios/ioctl.rs
++++ b/src/termios/ioctl.rs
+@@ -25,6 +25,7 @@
+     windows,
+     target_os = "horizon",
+     target_os = "redox",
++    target_os = "waffle",
+     target_os = "wasi"
+ )))]
+ #[inline]
+@@ -53,6 +54,7 @@
+     windows,
+     target_os = "horizon",
+     target_os = "redox",
++    target_os = "waffle",
+     target_os = "wasi"
+ )))]
+ #[inline]
+--- a/src/termios/types.rs
++++ b/src/termios/types.rs
+@@ -36,7 +36,8 @@
+         target_env = "newlib",
+         target_os = "fuchsia",
+         target_os = "haiku",
+-        target_os = "redox"
++        target_os = "redox",
++        target_os = "waffle"
+     ))]
+     pub line_discipline: u8,
+ 
+@@ -109,13 +110,23 @@
+             speed::decode(c::cfgetispeed(crate::utils::as_ptr(self).cast())).unwrap()
+         }
+ 
++        // On Waffle, `control_modes` has the encoded speed. The `input_speed`
++        // field is a plain number that `cfsetispeed` doesn't change. `B0`
++        // means the input speed is the same as the output speed.
++        #[cfg(target_os = "waffle")]
++        match unsafe { c::cfgetispeed(crate::utils::as_ptr(self).cast()) } {
++            c::B0 => self.output_speed(),
++            encoded_speed => speed::decode(encoded_speed).unwrap(),
++        }
++
+         // On other platforms, it's the encoded speed.
+         #[cfg(not(any(
+             linux_kernel,
+             bsd,
+             solarish,
+             all(libc, target_env = "newlib"),
+-            target_os = "aix"
++            target_os = "aix",
++            target_os = "waffle"
+         )))]
+         {
+             speed::decode(self.input_speed).unwrap()
+@@ -136,8 +147,14 @@
+             self.output_speed as u32
+         }
+ 
+-        // On illumos, `output_speed` is not present.
+-        #[cfg(any(solarish, all(libc, target_env = "newlib"), target_os = "aix"))]
++        // On illumos, `output_speed` is not present. On Waffle, it is a plain
++        // number that `cfsetospeed` doesn't change.
++        #[cfg(any(
++            solarish,
++            all(libc, target_env = "newlib"),
++            target_os = "aix",
++            target_os = "waffle"
++        ))]
+         unsafe {
+             speed::decode(c::cfgetospeed(crate::utils::as_ptr(self).cast())).unwrap()
+         }
+@@ -148,7 +165,8 @@
+             bsd,
+             solarish,
+             all(libc, target_env = "newlib"),
+-            target_os = "aix"
++            target_os = "aix",
++            target_os = "waffle"
+         )))]
+         {
+             speed::decode(self.output_speed).unwrap()
+@@ -230,7 +248,8 @@
+             target_env = "newlib",
+             target_os = "fuchsia",
+             target_os = "haiku",
+-            target_os = "redox"
++            target_os = "redox",
++            target_os = "waffle"
+         ))]
+         {
+             d.field("line_discipline", &SpecialCode(self.line_discipline));
+--- a/src/thread/clock.rs
++++ b/src/thread/clock.rs
+@@ -11,7 +11,7 @@
+     target_os = "openbsd",
+     target_os = "redox",
+     target_os = "vita",
+-    target_os = "wasi",
++    any(target_os = "wasi", target_os = "waffle"),
+ )))]
+ pub use crate::clockid::ClockId;
+ 
+@@ -38,7 +38,7 @@
+     target_os = "openbsd",
+     target_os = "redox",
+     target_os = "vita",
+-    target_os = "wasi",
++    any(target_os = "wasi", target_os = "waffle"),
+ )))]
+ #[inline]
+ pub fn clock_nanosleep_relative(id: ClockId, request: &Timespec) -> NanosleepRelativeResult {
+@@ -68,7 +68,7 @@
+     target_os = "openbsd",
+     target_os = "redox",
+     target_os = "vita",
+-    target_os = "wasi",
++    any(target_os = "wasi", target_os = "waffle"),
+ )))]
+ #[inline]
+ pub fn clock_nanosleep_absolute(id: ClockId, request: &Timespec) -> io::Result<()> {
+--- a/src/time/clock.rs
++++ b/src/time/clock.rs
+@@ -3,7 +3,7 @@
+ pub use crate::timespec::{Nsecs, Secs, Timespec};
+ 
+ /// `clockid_t`
+-#[cfg(not(target_os = "wasi"))]
++#[cfg(not(any(target_os = "wasi", target_os = "waffle")))]
+ pub use crate::clockid::{ClockId, DynamicClockId};
+ 
+ /// `clock_getres(id)`—Returns the resolution of a clock.
+@@ -24,7 +24,7 @@
+ /// [OpenBSD]: https://man.openbsd.org/clock_getres.2
+ /// [DragonFly BSD]: https://man.dragonflybsd.org/?command=clock_getres&section=2
+ /// [illumos]: https://illumos.org/man/3C/clock_getres
+-#[cfg(not(any(target_os = "redox", target_os = "wasi")))]
++#[cfg(not(any(target_os = "redox", any(target_os = "wasi", target_os = "waffle"))))]
+ #[inline]
+ #[must_use]
+ pub fn clock_getres(id: ClockId) -> Timespec {
+@@ -54,7 +54,7 @@
+ /// [OpenBSD]: https://man.openbsd.org/clock_getres.2
+ /// [DragonFly BSD]: https://man.dragonflybsd.org/?command=clock_getres&section=2
+ /// [illumos]: https://illumos.org/man/3C/clock_gettime
+-#[cfg(not(target_os = "wasi"))]
++#[cfg(not(any(target_os = "wasi", target_os = "waffle")))]
+ #[inline]
+ #[must_use]
+ pub fn clock_gettime(id: ClockId) -> Timespec {
+@@ -69,7 +69,7 @@
+ ///
+ /// [POSIX]: https://pubs.opengroup.org/onlinepubs/9799919799/functions/clock_gettime.html
+ /// [Linux]: https://man7.org/linux/man-pages/man2/clock_gettime.2.html
+-#[cfg(not(target_os = "wasi"))]
++#[cfg(not(any(target_os = "wasi", target_os = "waffle")))]
+ #[inline]
+ pub fn clock_gettime_dynamic(id: DynamicClockId<'_>) -> io::Result<Timespec> {
+     backend::time::syscalls::clock_gettime_dynamic(id)
+@@ -99,7 +99,7 @@
+ /// [illumos]: https://illumos.org/man/3C/clock_settime
+ #[cfg(not(any(
+     target_os = "redox",
+-    target_os = "wasi",
++    any(target_os = "wasi", target_os = "waffle"),
+     all(apple, not(target_os = "macos"))
+ )))]
+ #[inline]

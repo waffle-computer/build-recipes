@@ -1,0 +1,27 @@
+--- a/src/types.rs
++++ b/src/types.rs
+@@ -19,10 +19,10 @@
+     /// Connectionless, unreliable datagrams of fixed max length.
+     DGram,
+     /// Raw protocol interface.
+-    #[cfg(not(target_os = "redox"))]
++    #[cfg(not(any(target_os = "redox", target_os = "waffle")))]
+     Raw,
+     /// Reliably-delivered messages.
+-    #[cfg(not(target_os = "redox"))]
++    #[cfg(not(any(target_os = "redox", target_os = "waffle")))]
+     RDM,
+ }
+ 
+@@ -32,9 +32,9 @@
+         (match sock {
+             SockType::Stream => c::SOCK_STREAM,
+             SockType::DGram => c::SOCK_DGRAM,
+-            #[cfg(not(target_os = "redox"))]
++            #[cfg(not(any(target_os = "redox", target_os = "waffle")))]
+             SockType::Raw => c::SOCK_RAW,
+-            #[cfg(not(target_os = "redox"))]
++            #[cfg(not(any(target_os = "redox", target_os = "waffle")))]
+             SockType::RDM => c::SOCK_RDM,
+         })
+         .into()

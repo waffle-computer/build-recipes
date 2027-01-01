@@ -1,0 +1,87 @@
+--- a/Cargo.toml
++++ b/Cargo.toml
+@@ -213,7 +213,7 @@
+ [target."cfg(__ui_tests)".dev-dependencies.trybuild]
+ version = "1.0.102"
+ 
+-[target.'cfg(all(target_family = "wasm", not(any(target_os = "emscripten", target_os = "wasi"))))'.dependencies.js-sys]
++[target.'cfg(all(target_family = "wasm", not(any(target_os = "emscripten", target_os = "waffle", target_os = "wasi"))))'.dependencies.js-sys]
+ version = "0.3.58"
+ optional = true
+ 
+--- a/src/offset_date_time.rs
++++ b/src/offset_date_time.rs
+@@ -105,7 +105,7 @@
+     pub fn now_utc() -> Self {
+         #[cfg(all(
+             target_family = "wasm",
+-            not(any(target_os = "emscripten", target_os = "wasi")),
++            not(any(target_os = "emscripten", target_os = "waffle", target_os = "wasi")),
+             feature = "wasm-bindgen"
+         ))]
+         {
+@@ -114,7 +114,7 @@
+ 
+         #[cfg(not(all(
+             target_family = "wasm",
+-            not(any(target_os = "emscripten", target_os = "wasi")),
++            not(any(target_os = "emscripten", target_os = "waffle", target_os = "wasi")),
+             feature = "wasm-bindgen"
+         )))]
+         std::time::SystemTime::now().into()
+--- a/src/utc_date_time.rs
++++ b/src/utc_date_time.rs
+@@ -119,7 +119,7 @@
+     pub fn now() -> Self {
+         #[cfg(all(
+             target_family = "wasm",
+-            not(any(target_os = "emscripten", target_os = "wasi")),
++            not(any(target_os = "emscripten", target_os = "waffle", target_os = "wasi")),
+             feature = "wasm-bindgen"
+         ))]
+         {
+@@ -128,7 +128,7 @@
+ 
+         #[cfg(not(all(
+             target_family = "wasm",
+-            not(any(target_os = "emscripten", target_os = "wasi")),
++            not(any(target_os = "emscripten", target_os = "waffle", target_os = "wasi")),
+             feature = "wasm-bindgen"
+         )))]
+         std::time::SystemTime::now().into()
+--- a/src/sys/local_offset_at/mod.rs
++++ b/src/sys/local_offset_at/mod.rs
+@@ -10,7 +10,7 @@
+ #[cfg_attr(
+     all(
+         target_family = "wasm",
+-        not(any(target_os = "emscripten", target_os = "wasi")),
++        not(any(target_os = "emscripten", target_os = "waffle", target_os = "wasi")),
+         feature = "wasm-bindgen"
+     ),
+     path = "wasm_js.rs"
+--- a/src/interop/mod.rs
++++ b/src/interop/mod.rs
+@@ -11,19 +11,19 @@
+ 
+ #[cfg(all(
+     target_family = "wasm",
+-    not(any(target_os = "emscripten", target_os = "wasi")),
++    not(any(target_os = "emscripten", target_os = "waffle", target_os = "wasi")),
+     feature = "wasm-bindgen"
+ ))]
+ mod js_sys_date_offsetdatetime;
+ #[cfg(all(
+     target_family = "wasm",
+-    not(any(target_os = "emscripten", target_os = "wasi")),
++    not(any(target_os = "emscripten", target_os = "waffle", target_os = "wasi")),
+     feature = "wasm-bindgen"
+ ))]
+ mod js_sys_date_timestamp;
+ #[cfg(all(
+     target_family = "wasm",
+-    not(any(target_os = "emscripten", target_os = "wasi")),
++    not(any(target_os = "emscripten", target_os = "waffle", target_os = "wasi")),
+     feature = "wasm-bindgen"
+ ))]
+ mod js_sys_date_utcdatetime;

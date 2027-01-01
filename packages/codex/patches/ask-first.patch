@@ -1,0 +1,279 @@
+diff --git a/codex-rs/core/src/config/mod.rs b/codex-rs/core/src/config/mod.rs
+index 0a0afdd..0e9ca4e 100644
+--- a/codex-rs/core/src/config/mod.rs
++++ b/codex-rs/core/src/config/mod.rs
+@@ -177,6 +177,8 @@ use std::num::NonZeroUsize;
+ use std::path::Path;
+ use std::path::PathBuf;
+ use std::sync::Arc;
++use std::sync::atomic::AtomicBool;
++use std::sync::atomic::Ordering;
+ use std::time::Duration;
+ 
+ use crate::config::permissions::BUILT_IN_READ_ONLY_PROFILE;
+@@ -302,6 +304,23 @@ pub(crate) const HARD_MAX_MULTI_AGENT_V2_TIMEOUT_MS: i64 =
+ pub(crate) const DEFAULT_AGENT_MAX_DEPTH: i32 = 1;
+ const LOCAL_DEV_BUILD_VERSION: &str = "0.0.0";
+ 
++/// Codex has no sandbox for this system, so nothing limits what a command can do once it runs.
++pub const HAS_NO_SANDBOX: bool = cfg!(target_os = "waffle");
++
++static NOBODY_CAN_ANSWER: AtomicBool = AtomicBool::new(false);
++
++/// For a process like `codex exec`, where a question would only be refused.
++pub fn set_nobody_can_answer() {
++    NOBODY_CAN_ANSWER.store(true, Ordering::Relaxed);
++}
++
++/// Without a sandbox, every approval policy but `never` asks before each command and edit that no
++/// rule allows. This depends on the process and not on the saved task, so a task from `codex exec`
++/// asks as soon as it runs in the terminal UI.
++pub(crate) fn asks_before_acting(policy: AskForApproval) -> bool {
++    HAS_NO_SANDBOX && policy != AskForApproval::Never && !NOBODY_CAN_ANSWER.load(Ordering::Relaxed)
++}
++
+ pub const CONFIG_TOML_FILE: &str = "config.toml";
+ const CONFIG_PROFILE_V2_SUFFIX: &str = ".config.toml";
+ 
+@@ -4780,7 +4799,9 @@ impl Config {
+                 &mut startup_warnings,
+             )?;
+         } else {
+-            let use_guardian = model_provider_id == OPENAI_PROVIDER_ID
++            // Without a sandbox a person decides, unless they have chosen the automatic reviewer.
++            let use_guardian = !HAS_NO_SANDBOX
++                && model_provider_id == OPENAI_PROVIDER_ID
+                 && model_provider.base_url.as_deref().is_none_or(codex_http_client::is_openai_api_url)
+                 && features.enabled(Feature::GuardianApproval)
+                 && crate::guardian::routes_approval_policy_to_guardian(
+diff --git a/codex-rs/core/src/exec_policy.rs b/codex-rs/core/src/exec_policy.rs
+index 3cf2451..949ef04 100644
+--- a/codex-rs/core/src/exec_policy.rs
++++ b/codex-rs/core/src/exec_policy.rs
+@@ -37,6 +37,8 @@ use tokio::task::spawn_blocking;
+ use tracing::instrument;
+ 
+ use crate::config::Config;
++use crate::config::HAS_NO_SANDBOX;
++use crate::config::asks_before_acting;
+ use crate::network_policy_decision::ExecPolicyNetworkRuleAmendment;
+ use crate::network_policy_decision::execpolicy_network_rule_amendment;
+ use crate::sandboxing::SandboxPermissions;
+@@ -880,12 +882,12 @@ fn render_decision_for_unmatched_command_for_platform(
+         command_origin: _,
+     } = context;
+     let file_system_sandbox_policy = permission_profile.file_system_sandbox_policy();
+-    // When the Windows sandbox backend is disabled, managed filesystem
++    // When there is no sandbox backend, as on Windows when it is disabled, managed filesystem
+     // restrictions are only a policy shape; there is no platform sandbox to
+     // enforce the boundary. Keep that legacy case conservative while still
+     // relying on the real Windows sandbox when it is enabled.
+-    let windows_managed_fs_restrictions_without_sandbox_backend = cfg!(windows)
+-        && windows_sandbox_level == WindowsSandboxLevel::Disabled
++    let managed_fs_restrictions_without_sandbox_backend = (HAS_NO_SANDBOX
++        || cfg!(windows) && windows_sandbox_level == WindowsSandboxLevel::Disabled)
+         && profile_has_managed_filesystem_restrictions(permission_profile);
+ 
+     // If the command is flagged as dangerous or we have no sandbox protection,
+@@ -894,7 +896,9 @@ fn render_decision_for_unmatched_command_for_platform(
+     // We prefer to prompt the user rather than outright forbid the command,
+     // but if the user has explicitly disabled prompts, we must
+     // forbid the command.
+-    if dangerous_command_match.is_some() || windows_managed_fs_restrictions_without_sandbox_backend
++    if dangerous_command_match.is_some()
++        || managed_fs_restrictions_without_sandbox_backend
++        || asks_before_acting(approval_policy)
+     {
+         return match approval_policy {
+             AskForApproval::Never => Decision::Forbidden,
+diff --git a/codex-rs/core/src/safety.rs b/codex-rs/core/src/safety.rs
+index a4e9fb9..36258c1 100644
+--- a/codex-rs/core/src/safety.rs
++++ b/codex-rs/core/src/safety.rs
+@@ -1,3 +1,4 @@
++use crate::config::asks_before_acting;
+ use codex_apply_patch::ApplyPatchAction;
+ use codex_apply_patch::ApplyPatchFileChange;
+ use codex_protocol::config_types::WindowsSandboxLevel;
+@@ -104,6 +105,7 @@ pub fn assess_patch_safety(
+     // writable roots, so we should still run `apply_patch` in a sandbox in that case.
+     // Disabled and External profiles intentionally do not apply an outer sandbox.
+     if is_write_patch_constrained_to_writable_paths(action, matching)?
++        && !asks_before_acting(policy)
+         && (matches!(
+             permission_profile,
+             PermissionProfile::Disabled | PermissionProfile::External { .. }
+diff --git a/codex-rs/core/src/tasks/review.rs b/codex-rs/core/src/tasks/review.rs
+index 24aae68..cdac4fb 100644
+--- a/codex-rs/core/src/tasks/review.rs
++++ b/codex-rs/core/src/tasks/review.rs
+@@ -8,6 +8,7 @@ use codex_protocol::items::MessageFileEnvironment;
+ use codex_protocol::items::TurnItem;
+ use codex_protocol::models::BaseInstructionsProvenance;
+ use codex_protocol::models::ContentItem;
++use codex_protocol::models::PermissionProfile;
+ use codex_protocol::models::ResponseItem;
+ use codex_protocol::protocol::AgentMessageContentDeltaEvent;
+ use codex_protocol::protocol::AskForApproval;
+@@ -22,6 +23,7 @@ use tokio_util::sync::CancellationToken;
+ 
+ use crate::codex_delegate::run_codex_thread_one_shot;
+ use crate::config::Constrained;
++use crate::config::asks_before_acting;
+ use crate::session::session::Session;
+ use crate::session::turn::agent_message_text;
+ use crate::session::turn_context::TurnContext;
+@@ -105,6 +107,16 @@ async fn start_review_conversation(
+     sub_agent_config.base_instructions = Some(crate::REVIEW_PROMPT.to_string());
+     sub_agent_config.base_instructions_provenance = Some(BaseInstructionsProvenance::Custom);
+     sub_agent_config.permissions.approval_policy = Constrained::allow_only(AskForApproval::Never);
++    // The sub-agent can't ask. Where the person would be asked, it gets the commands that a rule
++    // allows and no others: nothing but a refusal can hold it to read-only without a sandbox.
++    if asks_before_acting(ctx.approval_policy())
++        && let Err(err) = sub_agent_config
++            .permissions
++            .set_permission_profile(PermissionProfile::read_only())
++    {
++        tracing::warn!("a review can't run without read-only permissions: {err}");
++        return None;
++    }
+ 
+     let model = config
+         .review_model
+diff --git a/codex-rs/core/src/tools/approvals.rs b/codex-rs/core/src/tools/approvals.rs
+index e7502ab..24d86a3 100644
+--- a/codex-rs/core/src/tools/approvals.rs
++++ b/codex-rs/core/src/tools/approvals.rs
+@@ -2,6 +2,7 @@
+ //! Managed human checkpoints cannot be satisfied by hooks, automated review, or reusable approvals.
+ 
+ use crate::command_canonicalization::canonicalize_command_for_approval;
++use crate::config::asks_before_acting;
+ use crate::exec_policy::prompt_is_rejected_by_policy;
+ use crate::guardian::GuardianNetworkAccessTrigger;
+ use crate::guardian::GuardianReviewContext;
+@@ -941,7 +942,10 @@ impl Session {
+                     .retry_reason
+                     .clone()
+                     .or_else(|| ctx.approval_reason.clone());
+-                if *permissions_preapproved && reason.is_none() {
++                // A grant for something else isn't a yes to this edit.
++                let is_allowed = *permissions_preapproved
++                    && !asks_before_acting(ctx.review_context.turn().approval_policy());
++                if is_allowed && reason.is_none() {
+                     ReviewDecision::Approved
+                 } else if reason.is_some() {
+                     self.request_patch_approval(
+diff --git a/codex-rs/core/src/tools/sandboxing.rs b/codex-rs/core/src/tools/sandboxing.rs
+index 5b336aa..4fe6d09 100644
+--- a/codex-rs/core/src/tools/sandboxing.rs
++++ b/codex-rs/core/src/tools/sandboxing.rs
+@@ -1,5 +1,6 @@
+ //! Shared approval policy and sandbox attempts for tool runtimes.
+ 
++use crate::config::asks_before_acting;
+ use crate::sandboxing::ExecOptions;
+ use crate::sandboxing::SandboxPermissions;
+ use crate::session::command_approval::CommandApproval;
+@@ -212,10 +213,11 @@ pub(crate) fn default_exec_approval_requirement(
+     let needs_approval = match policy {
+         AskForApproval::Never => false,
+         AskForApproval::OnRequest | AskForApproval::Granular(_) => {
+-            matches!(
+-                file_system_sandbox_policy.kind,
+-                FileSystemSandboxKind::Restricted
+-            )
++            asks_before_acting(policy)
++                || matches!(
++                    file_system_sandbox_policy.kind,
++                    FileSystemSandboxKind::Restricted
++                )
+         }
+         AskForApproval::UnlessTrusted => true,
+     };
+diff --git a/codex-rs/core/src/unified_exec/stdin_approval.rs b/codex-rs/core/src/unified_exec/stdin_approval.rs
+index 2f5157b..3a5f3f2 100644
+--- a/codex-rs/core/src/unified_exec/stdin_approval.rs
++++ b/codex-rs/core/src/unified_exec/stdin_approval.rs
+@@ -8,6 +8,7 @@ use super::ProcessEntry;
+ use super::UnifiedExecContext;
+ use super::UnifiedExecError;
+ use crate::config::NetworkProxySpec;
++use crate::config::asks_before_acting;
+ use crate::session::turn_context::TurnContext;
+ use crate::session::turn_context::TurnEnvironment;
+ use crate::tools::sandboxing::ApprovalAction;
+@@ -194,12 +195,15 @@ impl ProcessEntry {
+         input: &str,
+         strict_auto_review: bool,
+     ) -> Result<Option<(ApprovalAction, String)>, UnifiedExecError> {
++        // A shell that was allowed once would take every command after that as input.
++        let asks_for_input = asks_before_acting(context.step_context.turn.approval_policy());
+         if input.is_empty()
+             || (!self.tty && input == "\u{3}")
+-            || !context
+-                .session
+-                .features()
+-                .enabled(Feature::WriteStdinApproval)
++            || (!asks_for_input
++                && !context
++                    .session
++                    .features()
++                    .enabled(Feature::WriteStdinApproval))
+         {
+             return Ok(None);
+         }
+@@ -226,7 +230,10 @@ impl ProcessEntry {
+         let sandbox_permissions = permissions
+             .review_requirement(&current, environment.permission_profile())
+             .map_err(approval_error)?;
+-        if sandbox_permissions == SandboxPermissions::UseDefault && !strict_auto_review {
++        if sandbox_permissions == SandboxPermissions::UseDefault
++            && !strict_auto_review
++            && !asks_for_input
++        {
+             return Ok(None);
+         }
+         // Manual approvals shell-quote the input, which cannot preserve NUL bytes.
+diff --git a/codex-rs/exec/src/lib.rs b/codex-rs/exec/src/lib.rs
+index f165da5..202c8d1 100644
+--- a/codex-rs/exec/src/lib.rs
++++ b/codex-rs/exec/src/lib.rs
+@@ -93,6 +93,7 @@ use codex_core::config::find_codex_home;
+ use codex_core::config::load_config_toml_with_layer_stack;
+ use codex_core::config::resolve_oss_provider;
+ use codex_core::config::resolve_profile_v2_config_path;
++use codex_core::config::set_nobody_can_answer;
+ use codex_core::find_thread_meta_by_name_str;
+ use codex_core::format_exec_policy_error_with_source;
+ use codex_core::path_utils;
+@@ -314,6 +315,7 @@ pub async fn run_main(mut cli: Cli, arg0_paths: Arg0DispatchPaths) -> anyhow::Re
+     )? {
+         return remote::run(cli, endpoint).await;
+     }
++    set_nobody_can_answer();
+     if cli.trust && cli.ignore_user_config {
+         anyhow::bail!(
+             "--trust cannot be combined with --ignore-user-config: saved project trust decisions must be checked"
+diff --git a/codex-rs/tui/src/app/thread_settings.rs b/codex-rs/tui/src/app/thread_settings.rs
+index 56f9afb..328a65f 100644
+--- a/codex-rs/tui/src/app/thread_settings.rs
++++ b/codex-rs/tui/src/app/thread_settings.rs
+@@ -7,6 +7,7 @@ use crate::app_event::PermissionProfileSelection;
+ use crate::app_server_session::AppServerSession;
+ use crate::backend_id::ThreadKey;
+ use crate::chatwidget::cyber_model_approval_reviewer;
++use crate::legacy_core::config::HAS_NO_SANDBOX;
+ use crate::session_state::ThreadSessionState;
+ use codex_app_server_protocol::ApprovalsReviewer as AppServerApprovalsReviewer;
+ use codex_app_server_protocol::AskForApproval as AppServerAskForApproval;
+@@ -95,7 +96,8 @@ impl App {
+             ..ThreadSettingsUpdateParams::default()
+         };
+ 
+-        if is_cyber_model {
++        // Without a sandbox nothing holds a command to the workspace, so the person keeps deciding.
++        if is_cyber_model && !HAS_NO_SANDBOX {
+             let workspace_profile = PermissionProfile::workspace_write();
+             let workspace_allowed = self
+                 .config

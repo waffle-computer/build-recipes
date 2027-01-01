@@ -1,0 +1,20 @@
+diff --git a/codex-rs/async-utils/src/lib.rs b/codex-rs/async-utils/src/lib.rs
+index 5b93457..f449676 100644
+--- a/codex-rs/async-utils/src/lib.rs
++++ b/codex-rs/async-utils/src/lib.rs
+@@ -6,7 +6,14 @@ use std::future::Future;
+ use tokio_util::sync::CancellationToken;
+ 
+ /// Stack budget for threads that poll Codex async work.
+-pub const THREAD_STACK_SIZE_BYTES: usize = 16 * 1024 * 1024;
++///
++/// A stack frame is mostly pointers and lengths, so it is about half as large where these have 32 bits.
++/// Such a program also has little room for the stacks of all its threads.
++pub const THREAD_STACK_SIZE_BYTES: usize = if cfg!(target_pointer_width = "32") {
++    8 * 1024 * 1024
++} else {
++    16 * 1024 * 1024
++};
+ 
+ #[derive(Debug, PartialEq, Eq)]
+ pub enum CancelErr {

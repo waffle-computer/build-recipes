@@ -1,0 +1,61 @@
+--- a/src/socket/opts.rs
++++ b/src/socket/opts.rs
+@@ -47,8 +47,10 @@
+ #[derive(Debug, Clone, Copy, Serialize, Deserialize, Default, Eq, PartialEq)]
+ pub enum Protocol {
+     /// Protocol corresponding to `ICMPv4` (`sys::IPPROTO_ICMP`)
++    #[cfg(not(target_os = "waffle"))]
+     ICMPV4,
+     /// Protocol corresponding to `ICMPv6` (`sys::IPPROTO_ICMPV6`)
++    #[cfg(not(target_os = "waffle"))]
+     ICMPV6,
+     #[default]
+     /// Protocol corresponding to `TCP` (`sys::IPPROTO_TCP`)
+@@ -80,7 +82,9 @@
+ impl From<Protocol> for SocketProtocol {
+     fn from(value: Protocol) -> Self {
+         match value {
++            #[cfg(not(target_os = "waffle"))]
+             Protocol::ICMPV4 => Self::ICMPV4,
++            #[cfg(not(target_os = "waffle"))]
+             Protocol::ICMPV6 => Self::ICMPV6,
+             Protocol::TCP => Self::TCP,
+             Protocol::UDP => Self::UDP,
+@@ -118,9 +122,11 @@
+     #[cfg(not(target_os = "espidf"))]
+     #[cfg_attr(docsrs, doc(cfg(not(target_os = "espidf"))))]
+     /// Type corresponding to `SOCK_SEQPACKET`.
++    #[cfg(not(target_os = "waffle"))]
+     SequencePacket,
+     #[cfg(not(any(target_os = "redox", target_os = "espidf")))]
+     /// Type corresponding to `SOCK_RAW`.
++    #[cfg(not(target_os = "waffle"))]
+     Raw,
+ }
+ 
+@@ -142,9 +148,11 @@
+             Type::DCCP => Self::DCCP,
+             #[cfg(not(target_os = "espidf"))]
+             #[cfg_attr(docsrs, doc(cfg(not(target_os = "espidf"))))]
++            #[cfg(not(target_os = "waffle"))]
+             Type::SequencePacket => Self::SEQPACKET,
+             #[cfg(not(any(target_os = "redox", target_os = "espidf")))]
+             #[cfg_attr(docsrs, doc(cfg(any(target_os = "redox", target_os = "espidf"))))]
++            #[cfg(not(target_os = "waffle"))]
+             Type::Raw => Self::RAW,
+         }
+     }
+@@ -1090,7 +1098,12 @@
+         if let Some(linger) = self.linger {
+             socket.set_linger(Some(linger))?;
+         }
+-        #[cfg(not(target_os = "redox"))]
++        // Waffle has no urgent data.
++        #[cfg(target_os = "waffle")]
++        if self.out_of_band_inline.is_some() {
++            return Err(io::ErrorKind::Unsupported.into());
++        }
++        #[cfg(not(any(target_os = "redox", target_os = "waffle")))]
+         if let Some(oob) = self.out_of_band_inline {
+             socket.set_out_of_band_inline(oob)?;
+         }

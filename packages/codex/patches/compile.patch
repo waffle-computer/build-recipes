@@ -1,0 +1,52 @@
+diff --git a/codex-rs/app-server-daemon/src/install_lock.rs b/codex-rs/app-server-daemon/src/install_lock.rs
+index 8a9d50e..4b012ec 100644
+--- a/codex-rs/app-server-daemon/src/install_lock.rs
++++ b/codex-rs/app-server-daemon/src/install_lock.rs
+@@ -22,6 +22,18 @@ impl Drop for InstallLock {
+     }
+ }
+ 
++#[cfg(all(unix, not(target_os = "waffle")))]
++fn try_lockf(file: &std::fs::File) -> std::io::Result<libc::c_int> {
++    use std::os::fd::AsRawFd;
++    Ok(unsafe { libc::lockf(file.as_raw_fd(), libc::F_TLOCK, 0) })
++}
++
++/// Only a macOS installer uses this lock. Waffle has no such call.
++#[cfg(target_os = "waffle")]
++fn try_lockf(_file: &std::fs::File) -> std::io::Result<libc::c_int> {
++    Err(std::io::ErrorKind::Unsupported.into())
++}
++
+ pub(crate) async fn acquire_install_lock(root: &Path) -> Result<InstallLock> {
+     let lock = root.join("install.lock");
+     let deadline = tokio::time::Instant::now() + Duration::from_secs(30);
+@@ -107,7 +119,7 @@ pub(crate) async fn acquire_install_lock(root: &Path) -> Result<InstallLock> {
+             {
+                 use std::os::fd::AsRawFd;
+                 let result = if use_lockf {
+-                    unsafe { libc::lockf(file.as_raw_fd(), libc::F_TLOCK, 0) }
++                    try_lockf(&file)?
+                 } else {
+                     unsafe { libc::flock(file.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) }
+                 };
+diff --git a/codex-rs/process-hardening/src/lib.rs b/codex-rs/process-hardening/src/lib.rs
+index f500e15..0aaf828 100644
+--- a/codex-rs/process-hardening/src/lib.rs
++++ b/codex-rs/process-hardening/src/lib.rs
+@@ -30,14 +30,7 @@ const PRCTL_FAILED_EXIT_CODE: i32 = 5;
+ #[cfg(target_os = "macos")]
+ const PTRACE_DENY_ATTACH_FAILED_EXIT_CODE: i32 = 6;
+ 
+-#[cfg(any(
+-    target_os = "linux",
+-    target_os = "android",
+-    target_os = "macos",
+-    target_os = "freebsd",
+-    target_os = "netbsd",
+-    target_os = "openbsd"
+-))]
++#[cfg(unix)]
+ const SET_RLIMIT_CORE_FAILED_EXIT_CODE: i32 = 7;
+ 
+ #[cfg(any(target_os = "linux", target_os = "android"))]

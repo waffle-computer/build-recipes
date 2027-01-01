@@ -1,0 +1,110 @@
+--- a/Cargo.toml
++++ b/Cargo.toml
+@@ -160,15 +160,15 @@
+ [dev-dependencies.windows-bindgen]
+ version = "0.66"
+ 
+-[target.'cfg(all(target_arch = "wasm32", not(any(target_os = "emscripten", target_os = "wasi"))))'.dependencies.js-sys]
++[target.'cfg(all(target_arch = "wasm32", not(any(any(target_os = "emscripten", target_os = "waffle"), target_os = "wasi"))))'.dependencies.js-sys]
+ version = "0.3"
+ optional = true
+ 
+-[target.'cfg(all(target_arch = "wasm32", not(any(target_os = "emscripten", target_os = "wasi"))))'.dependencies.wasm-bindgen]
++[target.'cfg(all(target_arch = "wasm32", not(any(any(target_os = "emscripten", target_os = "waffle"), target_os = "wasi"))))'.dependencies.wasm-bindgen]
+ version = "0.2"
+ optional = true
+ 
+-[target.'cfg(all(target_arch = "wasm32", not(any(target_os = "emscripten", target_os = "wasi"))))'.dev-dependencies.wasm-bindgen-test]
++[target.'cfg(all(target_arch = "wasm32", not(any(any(target_os = "emscripten", target_os = "waffle"), target_os = "wasi"))))'.dev-dependencies.wasm-bindgen-test]
+ version = "0.3"
+ 
+ [target."cfg(unix)".dependencies.iana-time-zone]
+--- a/src/datetime/mod.rs
++++ b/src/datetime/mod.rs
+@@ -1941,7 +1941,7 @@
+ #[cfg(all(
+     target_arch = "wasm32",
+     feature = "wasmbind",
+-    not(any(target_os = "emscripten", target_os = "wasi", target_os = "linux"))
++    not(any(any(target_os = "emscripten", target_os = "waffle"), target_os = "wasi", target_os = "linux"))
+ ))]
+ impl From<js_sys::Date> for DateTime<Utc> {
+     fn from(date: js_sys::Date) -> DateTime<Utc> {
+@@ -1952,7 +1952,7 @@
+ #[cfg(all(
+     target_arch = "wasm32",
+     feature = "wasmbind",
+-    not(any(target_os = "emscripten", target_os = "wasi", target_os = "linux"))
++    not(any(any(target_os = "emscripten", target_os = "waffle"), target_os = "wasi", target_os = "linux"))
+ ))]
+ impl From<&js_sys::Date> for DateTime<Utc> {
+     fn from(date: &js_sys::Date) -> DateTime<Utc> {
+@@ -1963,7 +1963,7 @@
+ #[cfg(all(
+     target_arch = "wasm32",
+     feature = "wasmbind",
+-    not(any(target_os = "emscripten", target_os = "wasi", target_os = "linux"))
++    not(any(any(target_os = "emscripten", target_os = "waffle"), target_os = "wasi", target_os = "linux"))
+ ))]
+ impl From<DateTime<Utc>> for js_sys::Date {
+     /// Converts a `DateTime<Utc>` to a JS `Date`. The resulting value may be lossy,
+--- a/src/offset/local/mod.rs
++++ b/src/offset/local/mod.rs
+@@ -37,7 +37,7 @@
+     not(all(
+         target_arch = "wasm32",
+         feature = "wasmbind",
+-        not(any(target_os = "emscripten", target_os = "wasi"))
++        not(any(any(target_os = "emscripten", target_os = "waffle"), target_os = "wasi"))
+     ))
+ ))]
+ mod inner {
+@@ -59,7 +59,7 @@
+ #[cfg(all(
+     target_arch = "wasm32",
+     feature = "wasmbind",
+-    not(any(target_os = "emscripten", target_os = "wasi", target_os = "linux"))
++    not(any(any(target_os = "emscripten", target_os = "waffle"), target_os = "wasi", target_os = "linux"))
+ ))]
+ mod inner {
+     use crate::{Datelike, FixedOffset, MappedLocalTime, NaiveDateTime, Timelike};
+--- a/src/offset/utc.rs
++++ b/src/offset/utc.rs
+@@ -9,7 +9,7 @@
+     not(all(
+         target_arch = "wasm32",
+         feature = "wasmbind",
+-        not(any(target_os = "emscripten", target_os = "wasi", target_os = "linux"))
++        not(any(any(target_os = "emscripten", target_os = "waffle"), target_os = "wasi", target_os = "linux"))
+     ))
+ ))]
+ use std::time::{SystemTime, UNIX_EPOCH};
+@@ -89,7 +89,7 @@
+     #[cfg(not(all(
+         target_arch = "wasm32",
+         feature = "wasmbind",
+-        not(any(target_os = "emscripten", target_os = "wasi", target_os = "linux"))
++        not(any(any(target_os = "emscripten", target_os = "waffle"), target_os = "wasi", target_os = "linux"))
+     )))]
+     #[must_use]
+     pub fn now() -> DateTime<Utc> {
+@@ -102,7 +102,7 @@
+     #[cfg(all(
+         target_arch = "wasm32",
+         feature = "wasmbind",
+-        not(any(target_os = "emscripten", target_os = "wasi", target_os = "linux"))
++        not(any(any(target_os = "emscripten", target_os = "waffle"), target_os = "wasi", target_os = "linux"))
+     ))]
+     #[must_use]
+     pub fn now() -> DateTime<Utc> {
+--- a/tests/wasm.rs
++++ b/tests/wasm.rs
+@@ -9,7 +9,7 @@
+     target_arch = "wasm32",
+     feature = "wasmbind",
+     feature = "clock",
+-    not(any(target_os = "emscripten", target_os = "wasi"))
++    not(any(any(target_os = "emscripten", target_os = "waffle"), target_os = "wasi"))
+ ))]
+ 
+ use chrono::prelude::*;
