@@ -100,6 +100,11 @@ function scratchBase(): string {
   )
 }
 
+/** Git's Makefile sorts the lists it generates, and their order must not follow the machine's language. */
+function makeEnvironment(): NodeJS.ProcessEnv {
+  return { ...process.env, LC_ALL: "C", TMPDIR: scratchBase() }
+}
+
 function executeBounded(
   command: string,
   args: readonly string[],
@@ -330,7 +335,9 @@ export async function buildNativeOracle(): Promise<string> {
       .join("\n")
       .concat("\n")
     writeFileSync(resolve(gitWork, "config.mak"), configMak)
-    executeBounded("make", ["-C", gitWork, `-j${BUILD_PARALLELISM}`, "git"], work)
+    executeBounded("make", ["-C", gitWork, `-j${BUILD_PARALLELISM}`, "git"], work, {
+      env: makeEnvironment(),
+    })
     const built = resolve(gitWork, "git")
     assert.ok(existsSync(built), `Native Git binary missing: ${built}`)
     mkdirSync(dirname(nativeGitBinary), { recursive: true })
@@ -408,6 +415,7 @@ export async function buildWasiGit(options: GitWasiBuildOptions = {}): Promise<{
       "make",
       ["-C", gitWork, `-j${BUILD_PARALLELISM}`, "git"].concat(WASI_UNAME_OVERRIDES),
       work,
+      { env: makeEnvironment() },
     )
 
     const built = resolve(gitWork, "git")
