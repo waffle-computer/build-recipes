@@ -62,3 +62,5 @@ SQLite gets one option. For WASI it locks a database with a folder beside it, an
 Most models of this version don't call tools one by one. They write a script that calls them, and a second program with V8, `codex-code-mode-host`, runs it. That program isn't built for Waffle, and without it upstream offers these models no tool at all.
 
 Here they get the same tools as ordinary calls, and a note that the script tool is missing, because their instructions still mention it. How well a model works this way isn't known before somebody tries it with a real service.
+
+Web search and image generation are [switched off](config/config.toml). OpenAI keeps the names of these two tools for its own versions, and answers a request that describes them differently with an error.

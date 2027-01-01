@@ -11,9 +11,10 @@ export const HOME = "/home/user"
 export const WORK = "/work"
 
 // Codex asks a service for its models if it has a login for it. The login here is the output of a command, and any output will do.
+// The name decides which tools Codex offers, so it is the one of OpenAI's own service.
 const CONFIG = `model_provider = "test"
 [model_providers.test]
-name = "test"
+name = "OpenAI"
 base_url = "http://${SERVER.host}:${SERVER.port}/v1"
 wire_api = "responses"
 request_max_retries = 0

@@ -6,3 +6,9 @@ sandbox_mode = "danger-full-access"
 
 # Waffle has no system keyring. Codex would take one in memory instead, and forget these logins when it ends.
 mcp_oauth_credentials_store = "file"
+
+# Models that write scripts get ordinary tools here. OpenAI keeps the names of these two for its own versions, and refuses every request with ours.
+web_search = "disabled"
+
+[features]
+image_generation = false

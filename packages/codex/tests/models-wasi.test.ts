@@ -7,6 +7,8 @@ const TEST_TIMEOUT_MS = 120_000
 /** What a model needs to do anything here. Every other tool is extra. */
 const NEEDED = ["exec_command", "apply_patch"]
 const SCRIPT_TOOL = "exec"
+/** OpenAI keeps the first two names for its own versions, and refuses a whole request that has others. The third is its web search for older models. */
+const RESERVED = ["web", "image_gen", "web_search"]
 /** What a model has as `tool_mode` if it would call its tools from a script. */
 const SCRIPT_MODES: readonly unknown[] = ["code_mode", "code_mode_only"]
 const NOTE = "<direct_tools>"
@@ -45,6 +47,7 @@ for (const { slug, tool_mode } of listed)
       const tools = offeredTools(requests[0]!)
       expect(tools).toEqual(expect.arrayContaining(NEEDED))
       expect(tools).not.toContain(SCRIPT_TOOL)
+      expect(tools.filter((name) => RESERVED.includes(name))).toEqual([])
       // Its instructions still describe the script tool, so the model has to hear that it is gone.
       expect(JSON.stringify(requests[0]).split(NOTE).length - 1).toBe(
         SCRIPT_MODES.includes(tool_mode) ? 1 : 0,
