@@ -37,7 +37,27 @@ interface SeparateLicense {
 
 /** Licenses that cover a library's code but are not among its sources. */
 export const SEPARATE_LICENSES: Readonly<Record<LinkedLibrary, readonly SeparateLicense[]>> = {
-  [LINKED_LIBRARY.GO_STD]: [],
+  // What tables in Go's library are made from. Go's repository has none of these texts.
+  [LINKED_LIBRARY.GO_STD]: [
+    {
+      // `encoding/xml/xml.go` has the entities of HTML 4. ISO's notice belongs with every copy of them.
+      file: "HTMLspecial.ent.txt",
+      url: "https://www.w3.org/TR/html4/HTMLspecial.ent",
+      sha256: "85e168c5057a0db368d36df1841c87132a5eaca89663cbd86f63b1c192d283d3",
+    },
+    {
+      // `unicode/tables.go`, `strconv/isprint.go`, and `idna`, `bidi` and `norm` in `vendor`.
+      file: "Unicode-3.0.txt",
+      url: "https://www.unicode.org/license.txt",
+      sha256: "e7a93b009565cfce55919a381437ac4db883e9da2126fa28b91d12732bc53d96",
+    },
+    {
+      // `html/entity.go`.
+      file: "WHATWG.txt",
+      url: "https://raw.githubusercontent.com/whatwg/html/2a1c38ff159196f3039b6578c56355bd6ed11400/LICENSE",
+      sha256: "85dc6f5ccb57a6fe8c33d158f9fc8fc7ee5655a5d3db2cdd131c6a3d0f48a864",
+    },
+  ],
   [LINKED_LIBRARY.WASI_LIBC]: [
     {
       // `wasi-threads/futex.c`, which programs with threads link, has code from Emscripten.

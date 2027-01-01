@@ -60,6 +60,7 @@ const PERMISSIVE_ORDER = [
   "FTL",
   "Unicode-3.0",
   "ICU",
+  "ISO-permission",
   "PSF-2.0",
   "LicenseRef-Lucent-One-True-Awk",
   // OpenSubdiv's Tomorrow Open Source Technology License: Apache-2.0 with its trademark section

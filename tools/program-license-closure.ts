@@ -53,11 +53,12 @@ const RUST_STD_SPDX =
   "(MIT OR Apache-2.0) AND MIT AND BSD-2-Clause AND SunPro AND Unicode-3.0 AND Apache-2.0 WITH LLVM-exception"
 const RUST_STD_SOURCE = "https://github.com/rust-lang/rust"
 /**
- * Go's own code, the notices its ports of others' code keep, and Google's in the profile reader.
+ * Go's own code, the notices its ports of others' code keep, Google's in the profile reader, and
+ * the data its tables of characters and of HTML's entities are made from.
  * The files that Waffle's build of Go changes keep Go's license.
  */
 const GO_STD_SPDX =
-  "BSD-3-Clause AND BSD-2-Clause AND BSD-1-Clause AND MIT AND Apache-2.0 AND SunPro AND LicenseRef-Cephes"
+  "BSD-3-Clause AND BSD-2-Clause AND BSD-1-Clause AND MIT AND Apache-2.0 AND SunPro AND Unicode-3.0 AND ISO-permission AND LicenseRef-Cephes"
 const GO_STD_SOURCE = "https://go.googlesource.com/go"
 /** Licenses of third-party code a crate compiles in but leaves out of its `license` field. */
 const BUNDLED_CRATE_SPDX: ReadonlyMap<string, string> = new Map([
