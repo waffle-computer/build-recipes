@@ -16,7 +16,6 @@ import {
   PROGRAM_MAX_MEMORY_BYTES,
   runtimeBuildInputs,
   stageProgram,
-  wasiBuildEnvironment,
   wasiSysrootCommand,
 } from "@waffle-os/runtime/tooling"
 import {
@@ -123,7 +122,7 @@ function compile(
     cwd: build,
     stdio: "inherit",
     env: {
-      ...wasiBuildEnvironment(recipe, `.build/${family}`, profile),
+      ...process.env,
       CC: config.linker,
       CFLAGS: target.concat("-Oz", config.cFlags, maps).join(" "),
       LDFLAGS: target
