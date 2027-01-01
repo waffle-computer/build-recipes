@@ -1,7 +1,7 @@
 import assert from "node:assert/strict"
 import { execFileSync } from "node:child_process"
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs"
-import { join, resolve } from "node:path"
+import { basename, join, resolve } from "node:path"
 import type { ProgramOptimizationLevel, WasiGuestVerification } from "@waffle-os/runtime/tooling"
 import { publicBytes, publicFilename, type ReleasedSource } from "../notices/public-notices.ts"
 import type { PackageSpdxClosure } from "../program-license-closure.ts"
