@@ -4,6 +4,7 @@ Every family of programs in a Waffle release has a source archive, `<family>-sou
 
 - `packages/<family>/`: the build recipe with its patches, licenses and `sources.lock.json`, which names every upstream source and says what was changed.
 - `upstream/`: the unmodified upstream archives. The file name is the SHA-256 in `sources.lock.json`. Every copyleft program has its source here.
+- `crates/`, only for xan: the published archives of its crates, as a registry for Cargo.
 - `deps/`: the source of the C library linked into every program, and our tools that build, prepare and pack them.
 - `tools/` and `scripts/`: the parts that all recipes share.
 - `CORRESPONDING-SOURCE-MANIFEST.json`: the commit of this repository and the SHA-256 of every released file.
@@ -21,7 +22,7 @@ On Linux x86-64, with a C compiler, `make`, `bison`, `cmake`, `ninja` and Python
 | [wasi-sdk](https://github.com/WebAssembly/wasi-sdk/releases/download/wasi-sdk-35/wasi-sdk-35.0-x86_64-linux.tar.gz)        | 35.0    | `92848e3c1e3ba924d88489232ab916af7e7ff143ae9dd5f0e437ee0ba4e88d72` |
 | [Binaryen](https://github.com/WebAssembly/binaryen/releases/download/version_133/binaryen-version_133-x86_64-linux.tar.gz) | 133     | `2dc9c7813f5375db93d96ead4b78222fcc3e2677bbb832297af4797782a37489` |
 
-Families in Rust also need the toolchain that `rust-toolchain.toml` names.
+Families in Rust also need the toolchain that `rust-toolchain.toml` names. xan doesn't. It needs [rustup](https://rustup.rs), with which the Rust SDK in `deps/runtime-<version>.tgz` installs `nightly-2026-09-15`.
 
 ## Our tools
 
@@ -39,7 +40,7 @@ A build still gets these over the network. Each part of a program is pinned by a
 
 - The C library, already compiled, from the release of [waffle-computer/wasi-libc](https://github.com/waffle-computer/wasi-libc) with that tag.
 - The upstream source of `awk`, `grep` and `ripgrep`. Their notices name the address.
-- The crates in `Cargo.lock`, for families in Rust. Most are from [crates.io](https://crates.io). Coreutils also takes a Git checkout of [uutils](https://github.com/uutils/coreutils).
+- The crates in `Cargo.lock`, for families in Rust other than xan. Most are from [crates.io](https://crates.io). Coreutils also takes a Git checkout of [uutils](https://github.com/uutils/coreutils).
 - For Blender, Meson with its Python packages and upstream's test files. They are tools for the build and the tests, and no part of the program. Meson's version isn't pinned.
 
 ## Code that the tools add
@@ -50,7 +51,7 @@ The compilers and our tools put some code of their own into a program. Its sourc
 | ----------------------------------------------------- | -------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
 | compiler-rt, the arithmetic helpers of the C compiler | all programs                           | [llvm/llvm-project](https://github.com/llvm/llvm-project) at `llvmRevision` in the runtime's `scripts/wasi-libc.json`                       |
 | libc++, libc++abi and libunwind                       | programs in C++                        | The same commit. `scripts/build-waffle-cxx-sysroot.sh` in the source of the C library builds them                                           |
-| The Rust standard library                             | programs in Rust                       | [rust-lang/rust](https://github.com/rust-lang/rust), the tag in `rust-toolchain.toml`                                                       |
+| The Rust standard library                             | programs in Rust other than xan        | [rust-lang/rust](https://github.com/rust-lang/rust), the tag in `rust-toolchain.toml`                                                       |
 | Code for signals and `fork`, which Wafflify generates | programs that `fork` or handle signals | [waffle-computer/kernel](https://github.com/waffle-computer/kernel), `crates/wafflify` at `runtime.kernelCommit` in `waffle-sdk.lock.json`. |
 
 ## Steps
@@ -78,6 +79,21 @@ sha256sum dist/*.wasm
 The sums are those in the manifest, except for programs that contain the path of the folder they were built in, such as `diff`. Python has no `prepare:package`. Use `prepare:source`, `build` and `notices` there.
 
 To change a program, change its recipe.
+
+### xan
+
+The Rust SDK compiles xan together with Rust's standard library. The sources of both are in the archive: the crates in `crates/`, the library as `upstream/dee5c574fab79b4b45aa24f7260613977d820e62013a7923647c066c10bdaec5.archive`, and the SDK's changes to them in `deps/runtime-<version>.tgz`. The compiler comes with the same library, and the build reads it from there.
+
+Do the steps above up to the line with `tar`. Then give Cargo a home that knows only the crates of the archive:
+
+```sh
+mkdir cargo-home
+printf '[source.crates-io]\nreplace-with = "archive"\n[source.archive]\nlocal-registry = "crates"\n' > cargo-home/config.toml
+export CARGO_HOME=$PWD/cargo-home
+cd packages/xan
+bun run build
+sha256sum dist/*.wasm
+```
 
 ### Blender
 
