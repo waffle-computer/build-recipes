@@ -106,4 +106,4 @@ Git, Python, tar and btop need the files of libc++ in the same folder. They are 
 tar -xzf waffle-cxx-sysroot-<tag>-$target.tar.gz -C /path/to/sysroots/$target --strip-components=1
 ```
 
-Then set `WAFFLE_DEV_SYSROOT=/path/to/sysroots` and do the steps above. We have tried this with dash, tar, Python and Git, but not with Blender.
+Then set `WAFFLE_DEV_SYSROOT=/path/to/sysroots` and do the steps above. So far we have only built dash this way.
