@@ -565,6 +565,25 @@ export const familyKeySpecs: Readonly<Record<StagedProgramFamily, FamilyKeySpec>
       "packages/tar",
     ]),
   },
+  [FAMILY.TREE]: {
+    family: FAMILY.TREE,
+    targets: [wasiTarget],
+    needsCargo: false,
+    needsNativeCc: false,
+    needsBison: false,
+    needsCmakeNinja: false,
+    needsLocales: false,
+    needsPythonDriver: false,
+    requiredAnchors: ["setup-tools", "program-sdk", "program-optimizer", "wasi-libc-cache"],
+    trackedInputPaths: sharedBaseInputs.concat([
+      ".github/actions/wasi-sdk",
+      "scripts/download-upstream-archives.ts",
+      "scripts/provision-wasi-libc.ts",
+      "tools/pinned-source.ts",
+      "tools/release-schema.ts",
+      `packages/${FAMILY.TREE}`,
+    ]),
+  },
 }
 
 function measureFamilyToolchains(

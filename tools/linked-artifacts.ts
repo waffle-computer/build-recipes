@@ -255,6 +255,12 @@ export const LINKED_ARTIFACTS: readonly LinkedRoute[] = [
     commands: [FAMILY.SQLITE3],
     target: wasiTarget,
   },
+  {
+    id: "tree-upstream-c",
+    packageName: FAMILY.TREE,
+    commands: [FAMILY.TREE],
+    target: wasiTarget,
+  },
 ]
 
 function resolveCanonicalCommand(route: LinkedRoute, rawOrCanonical: string): string {
