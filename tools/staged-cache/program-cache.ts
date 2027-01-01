@@ -263,6 +263,15 @@ export const familySnapshotSpecs: Readonly<Record<StagedProgramFamily, FamilySna
     excludedDistFiles: ["dist/THIRD_PARTY_NOTICES.txt"],
     recreatePublic: false,
   },
+  [FAMILY.SQLITE3]: {
+    family: FAMILY.SQLITE3,
+    packageDir: `packages/${FAMILY.SQLITE3}`,
+    rawDir: `packages/${FAMILY.SQLITE3}/.build`,
+    rawPrograms: [{ name: FAMILY.SQLITE3, rawFile: `${FAMILY.SQLITE3}.wasm` }],
+    usesLocales: false,
+    excludedDistFiles: ["dist/THIRD_PARTY_NOTICES.txt"],
+    recreatePublic: false,
+  },
   tar: {
     family: "tar",
     packageDir: "packages/tar",

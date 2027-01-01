@@ -77,6 +77,17 @@ const contracts: readonly [readonly string[], Readonly<Record<string, string>>][
     },
   ],
   [
+    ["sqlite3-upstream-c/sqlite3"],
+    {
+      runtime_fs:
+        "chdir fd_add_seals fd_filestat_ext fd_get_seals fd_lock getcwd nprocessors path_access path_create_directory_mode path_filestat_ext path_filestat_set_mode path_open_mode sysinfo uname_release",
+      runtime_proc:
+        "children_cpu_time claim_signal clock_nanosleep fd_cloexec fd_dup pipe2 prlimit process_id signal signal_mask spawn tty_ioctl waitid",
+      wasi_snapshot_preview1:
+        "args_get args_sizes_get clock_time_get environ_get environ_sizes_get fd_close fd_datasync fd_fdstat_get fd_fdstat_set_flags fd_filestat_get fd_filestat_set_size fd_pread fd_pwrite fd_read fd_readdir fd_seek fd_write path_create_directory path_filestat_get path_filestat_set_times path_open path_readlink path_remove_directory path_symlink path_unlink_file poll_oneoff proc_exit",
+    },
+  ],
+  [
     ["init-rust/init"],
     {
       runtime_fs:
