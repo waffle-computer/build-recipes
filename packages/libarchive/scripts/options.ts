@@ -21,7 +21,6 @@ const disabled = [
   "NETTLE",
   "MD",
   "LIBGCC",
-  "ICONV",
   "ACL",
   "XATTR",
 ]
@@ -33,6 +32,7 @@ export const cmakeOptions = [
   // Use upstream's POSIX statvfs path on both targets. Waffle's linux/magic.h lacks the remote filesystem IDs.
   "-DHAVE_LINUX_MAGIC_H=OFF",
   "-DENABLE_UNZIP=ON",
+  "-DENABLE_ICONV=ON",
   "-DENABLE_ZLIB=ON",
   "-DENABLE_BZip2=ON",
   "-DENABLE_LZMA=ON",

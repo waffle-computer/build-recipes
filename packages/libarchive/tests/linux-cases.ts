@@ -1,9 +1,14 @@
 import type { LinuxCase, LinuxCommand } from "../../../tools/acceptance/linux-cases.ts"
 import archives from "./archives.json" with { type: "json" }
 
+// cp866, cp932, symlink, encrypted and aes are upstream's own test files.
 const archive = (name: keyof typeof archives) => Uint8Array.fromBase64(archives[name])
 const unzip = (...args: string[]): LinuxCommand => ({ argv: ["unzip", ...args] })
 const methods = { "data.zip": archive("methods") }
+const utf8 = { LC_ALL: "C.UTF-8" }
+const encodedNames = { "cp866.zip": archive("cp866"), "cp932.zip": archive("cp932") }
+// Every file of a case is from 2026. The archive has one member from before and two from after.
+const ages = { "ages.zip": archive("ages"), "older.txt": "on disk", "newer.txt": "on disk" }
 const names = { "names.zip": archive("names") }
 
 export const cases: readonly LinuxCase[] = [
@@ -69,5 +74,47 @@ export const cases: readonly LinuxCase[] = [
       unzip("-p", "members.zip", "x?.txt"),
       { ...unzip("-p", "members.zip", "*.txt"), env: { LC_ALL: "C.UTF-8" } },
     ],
+  },
+  {
+    name: "names in old encodings are listed and extracted as UTF-8",
+    files: encodedNames,
+    run: [
+      { ...unzip("-l", "-O", "CP866", "cp866.zip"), env: utf8 },
+      { ...unzip("-O", "CP866", "cp866.zip", "-d", "russian"), env: utf8 },
+      { ...unzip("-I", "CP932", "cp932.zip", "-d", "japanese"), env: utf8 },
+    ],
+  },
+  {
+    name: "an unknown encoding is refused",
+    files: encodedNames,
+    run: [{ ...unzip("-l", "-O", "NO-SUCH-CHARSET", "cp866.zip"), env: utf8 }],
+  },
+  {
+    name: "traditional encryption with the right and a wrong password",
+    files: { "secret.zip": archive("encrypted") },
+    run: [
+      unzip("-P", "12345678", "secret.zip", "-d", "right"),
+      unzip("-P", "wrong", "secret.zip", "-d", "wrong"),
+    ],
+  },
+  {
+    name: "AES encryption is refused",
+    files: { "aes.zip": archive("aes") },
+    run: [unzip("-P", "password", "aes.zip", "-d", "out")],
+  },
+  {
+    name: "answers to the prompt rename one member and replace the next",
+    files: { "dupes.zip": archive("duplicate"), item: "on disk" },
+    run: [{ ...unzip("dupes.zip"), stdin: "r\nrenamed\ny\n" }],
+  },
+  {
+    name: "update replaces older files and adds missing ones",
+    files: ages,
+    run: [unzip("-u", "ages.zip")],
+  },
+  {
+    name: "freshen replaces older files only",
+    files: ages,
+    run: [unzip("-f", "ages.zip")],
   },
 ]

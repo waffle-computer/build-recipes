@@ -69,8 +69,15 @@ async function compile(
   const build = mkdtempSync(join(tmpdir(), "libarchive-"))
   try {
     const { flags, link } = await codecOptions(build, hydratedSysroot)
-    const cFlags = config.cFlags.concat(cPathMap(source, family), cPathMap(build, "build"))
+    const cFlags = config.cFlags.concat(
+      cPathMap(source, family),
+      cPathMap(build, "build"),
+      // CMake links its probes with the compiler flags too. There clang warns about the exception flags it has no use
+      // for, and upstream's probe for iconv makes every warning an error.
+      "-Wno-error=unused-command-line-argument",
+    )
     const linker = config.cLinkFlags.concat(link, `-Wl,--max-memory=${PROGRAM_MAX_MEMORY_BYTES}`)
+    const headers = join(config.sysroot, "include", config.target)
     const options = [
       "-S",
       source,
@@ -87,7 +94,8 @@ async function compile(
       `-DCMAKE_RANLIB=${join(config.sdk, "bin/llvm-ranlib")}`,
       `-DCMAKE_C_FLAGS=${cFlags.join(" ")}`,
       `-DCMAKE_EXE_LINKER_FLAGS=${linker.join(" ")}`,
-      `-DREGEX_INCLUDE_DIR=${join(config.sysroot, "include", config.target)}`,
+      `-DREGEX_INCLUDE_DIR=${headers}`,
+      `-DICONV_INCLUDE_DIR=${headers}`,
       "-DENABLE_TEST=OFF",
     ].concat(cmakeOptions, flags)
     execFileSync("cmake", options, { stdio: "inherit" })
@@ -98,8 +106,9 @@ async function compile(
       "HAVE_LIBLZMA",
       "HAVE_LIBZSTD",
       "HAVE_ZSTD_compressStream",
+      "HAVE_ICONV",
     ]) {
-      assert(header.includes(`#define ${macro} 1`), `Missing codec: ${macro}`)
+      assert(header.includes(`#define ${macro} 1`), `Upstream's configuration lacks ${macro}`)
     }
     execFileSync("ninja", ["-C", build, "-j3", target], {
       stdio: "inherit",

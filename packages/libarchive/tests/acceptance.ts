@@ -1,5 +1,6 @@
 import { linuxAcceptance } from "../../../tools/acceptance/linux-cases.ts"
 import {
+  assert,
   commandRequest,
   expectExecution,
   type FamilyAcceptanceSession,
@@ -25,8 +26,29 @@ async function zipPatterns(session: FamilyAcceptanceSession) {
   expectExecution(await match("x?.txt"), 0, "letter\n")
 }
 
+// glibc has an lchmod that refuses every link, so on Linux unzip also prints "Cannot set mode for 'out/symlink'". The C
+// library here has none, so upstream skips the call. Both leave the same link.
+async function symbolicLink(session: FamilyAcceptanceSession) {
+  const root = "/tmp/zip-link"
+  await session.filesystem.mkdirp(root)
+  await session.filesystem.writeFile(root + "/link.zip", Uint8Array.fromBase64(archives.symlink))
+  expectExecution(
+    await session.exec(commandRequest(["unzip", "link.zip", "-d", "out"], root)),
+    0,
+    "Archive:  link.zip\n extracting: out/file\n extracting: out/symlink -> file\n",
+  )
+  const files = await session.filesystem.root("/")
+  try {
+    const target = new TextDecoder().decode(await files.readlink(root + "/out/symlink"))
+    assert(target === "file", target)
+  } finally {
+    await files.close()
+  }
+}
+
 const family = FAMILY.LIBARCHIVE
 export const libarchiveCases = [
   linuxAcceptance(family, cases, recording, lock.upstream.libarchive.archiveSha256),
   { name: "unzip wildcard selection in the default locale", family, run: zipPatterns },
+  { name: "unzip extracts a symbolic link as a link", family, run: symbolicLink },
 ]
