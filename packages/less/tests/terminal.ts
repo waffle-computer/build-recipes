@@ -69,7 +69,14 @@ export async function onTerminal(
     env: { ...env, ...command.env },
     deadlineMs: DEADLINE_MS,
   })
-  const finished = proc.result.finally(() => terminal.closeAndDrain())
+  async function finish() {
+    try {
+      return await proc.result
+    } finally {
+      await terminal.closeAndDrain()
+    }
+  }
+  const finished = finish()
   try {
     await run(dialogue(terminal, reader))
     const { exit } = await finished
