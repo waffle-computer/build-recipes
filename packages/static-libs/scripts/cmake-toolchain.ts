@@ -3,6 +3,7 @@ import { execFileSync } from "node:child_process"
 import { writeFileSync } from "node:fs"
 import { dirname, join, resolve } from "node:path"
 import {
+  hasSysrootOutputs,
   runtimeBuildInputs,
   wasiBuildConfiguration,
   wasiSysrootCommand,
@@ -45,22 +46,26 @@ export interface Toolchain {
 
 /**
  * Provision the pinned sysroots with the caller's environment (release downloads may need a
- * token), then resolve the toolchain from the scrubbed build environment. `sysroot` names one
- * that is there already, for a build without a network.
+ * token), then resolve the toolchain from the scrubbed build environment.
  */
 export function wasmToolchain(
   target: WasiTarget,
   env: NodeJS.ProcessEnv,
   host: StaticLibraryHost,
   maxMemoryBytes: number,
-  sysroot?: string,
+  hydratedSysroot?: string,
 ): Toolchain {
   const recipe = { root: repoRoot, waffle: runtimeBuildInputs().root, target, cpp: true }
-  if (sysroot === undefined) {
+  if (hydratedSysroot === undefined) {
     const [command, args] = wasiSysrootCommand({ ...recipe, env })
     execFileSync(command, args, { cwd: repoRoot, env, stdio: "inherit" })
+  } else {
+    assert(
+      hasSysrootOutputs(hydratedSysroot, target, true),
+      `Incomplete offline sysroot for ${target}`,
+    )
   }
-  const config = wasiBuildConfiguration({ ...recipe, sysroot, env: host.env })
+  const config = wasiBuildConfiguration({ ...recipe, env: host.env, sysroot: hydratedSysroot })
   return {
     cmakeArgs: [
       `-DCMAKE_MAKE_PROGRAM=${host.tools.ninja}`,

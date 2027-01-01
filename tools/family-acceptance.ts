@@ -5,6 +5,7 @@ import { initShutdownAcceptanceCases } from "./browser/init-shutdown-acceptance.
 import { awkProcessCases } from "../packages/awk/tests/acceptance.ts"
 import { gzipAcceptanceCases } from "../packages/gzip/tests/acceptance.ts"
 import { lessAcceptanceCases } from "../packages/less/tests/acceptance.ts"
+import { libarchiveCases } from "../packages/libarchive/tests/acceptance.ts"
 import { patchAcceptanceCases } from "../packages/patch/tests/acceptance.ts"
 import { sedAcceptanceCases } from "../packages/sed/tests/acceptance.ts"
 import { asyncioCase } from "../packages/python/test/asyncio-case.ts"
@@ -572,6 +573,7 @@ export const CANONICAL_FAMILY_ACCEPTANCE_CASES: readonly FamilyAcceptanceCase[] 
     fileAcceptanceCases,
     gzipAcceptanceCases,
     lessAcceptanceCases,
+    libarchiveCases,
     patchAcceptanceCases,
     sedAcceptanceCases,
     TAIL_FAMILY_ACCEPTANCE_CASES,
