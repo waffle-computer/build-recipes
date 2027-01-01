@@ -117,7 +117,11 @@ function profileFixture(omitPrefix?: string): Buffer {
     imports.push(...wasmText(namespace!), ...wasmText(name!), 0, ...wasmInteger(index + 1))
   }
   const functions = [2, 0, 0]
-  const memory = [1, 1, 1].concat(wasmInteger(4096))
+  const memory = [1, 1].concat(wasmInteger(257), wasmInteger(4096))
+  // Python's stack: 16 MiB at the start of memory, and the data right behind it.
+  const stackEnd = [0x41, 0x80, 0x80, 0x80, 0x08, 0x0b]
+  const globals = [1, 0x7f, 1].concat(stackEnd)
+  const data = [1, 0].concat(stackEnd, [1, 1])
   const exports = [2].concat(
     wasmText("_start"),
     [0],
@@ -149,8 +153,10 @@ function profileFixture(omitPrefix?: string): Buffer {
       wasmSection(2, imports),
       wasmSection(3, functions),
       wasmSection(5, memory),
+      wasmSection(6, globals),
       wasmSection(7, exports),
       wasmSection(10, code),
+      wasmSection(11, data),
       wasmSection(0, wasmText("name").concat(wasmSection(1, names))),
     ),
   )
