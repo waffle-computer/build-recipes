@@ -87,6 +87,7 @@ test("WASI Git build wires fork profile, command-cwd, exnref SjLj flags, and zer
 
   const calls: Array<{ command: string; args: readonly string[]; cwd: string }> = []
   let capturedConfigMak = ""
+  let makeLocale: string | undefined
   const verified: Array<{ wasmPath: string; sdk: string }> = []
 
   const built = await buildWasiGit({
@@ -95,9 +96,10 @@ test("WASI Git build wires fork profile, command-cwd, exnref SjLj flags, and zer
     gitSourceDir: gitSrc,
     zlib: async () => zlib,
     prepare: async () => {},
-    execute(command, args, cwd) {
+    execute(command, args, cwd, options) {
       calls.push({ command, args, cwd })
       if (command === "make") {
+        makeLocale = options?.env?.LC_ALL
         const dirIdx = args.indexOf("-C")
         const gitWork = args[dirIdx + 1]!
         capturedConfigMak = readFileSync(resolve(gitWork, "config.mak"), "utf8")
@@ -114,6 +116,7 @@ test("WASI Git build wires fork profile, command-cwd, exnref SjLj flags, and zer
   assert.equal(calls.length, 2)
   assert.equal(calls[0]?.command, "flock")
   assert.equal(calls[1]?.command, "make")
+  assert.equal(makeLocale, "C", "The order of Git's generated lists must not follow the machine")
   assert.ok(capturedConfigMak.includes(`-I${zlib.includeDir}`), capturedConfigMak)
   assert.ok(capturedConfigMak.includes(`-L${zlib.libDir}`), capturedConfigMak)
   assert.match(capturedConfigMak, /\s-Oz\b/)
