@@ -97,6 +97,7 @@ const FAMILY_UPSTREAM_NAMES = {
   [FAMILY.FILE]: FAMILY.FILE,
   [FAMILY.GIT_WASI]: "git",
   [FAMILY.GREP]: "freebsd-grep",
+  [FAMILY.GZIP]: FAMILY.GZIP,
   [FAMILY.JQ]: "jq",
   [FAMILY.PYTHON]: "cpython",
   [FAMILY.SQLITE3]: "sqlite",
