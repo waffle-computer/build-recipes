@@ -124,7 +124,7 @@ export async function writeNotices(stage: string, prefixes: readonly string[]): 
 }
 
 /**
- * Stage `packages/blender/dist/` for `waffle-program-release/6` admission, emitting the
+ * Stage `packages/blender/dist/` for admission to a release, emitting the
  * prepared binary, derivation receipt, `.gz`/`.br` companions, `blender-resources.tgz`, and
  * `THIRD_PARTY_NOTICES.txt` matching `packages/blender/package-artifacts.json`.
  */

@@ -1,5 +1,5 @@
 /**
- * Stage 4 (`assemble`) deterministic release assembler for `waffle-program-release/6`.
+ * Stage 4 (`assemble`) deterministic release assembler for program releases.
  *
  * Strictly unprivileged and data-only: never executes compilers, family scripts, guest Wasm,
  * or offline rebuilds, and never reads publishing credentials. Verifies every family bundle,
@@ -73,6 +73,7 @@ import {
   RELEASE_OPERATIONS,
   RELEASE_PROGRAMS,
   RELEASE_SCHEMA_VERSION,
+  SHELL_FAMILIES,
   SOURCE_RECEIPT_SCHEMA,
   TAG_STATES,
   validateBaseLicensePolicy,
@@ -888,7 +889,7 @@ function buildLicenseGate(
   const classifications = bundles.map((bundle) =>
     rederiveFamilyLicenseClassification(bundle, spdxByFamily.get(bundle.manifest.family)!),
   )
-  validateBaseLicensePolicy(classifications, BASE_FAMILIES)
+  validateBaseLicensePolicy(classifications)
   return {
     passed: true,
     basePolicy: LICENSE_POLICY.permissive,
@@ -916,7 +917,7 @@ function resolveReleaseGitIdentity(
 
 /**
  * Assemble verified family bundles, browser receipts, pair receipt, and corresponding-source
- * archives into a deterministic, publish-ready `waffle-program-release/6` directory.
+ * archives into a deterministic, publish-ready release directory.
  */
 export function assembleProgramRelease(options: AssembleReleaseOptions): AssembledReleaseResult {
   const repoRoot = resolve(options.repoRoot ?? REPO_ROOT)
@@ -1108,6 +1109,7 @@ export function assembleProgramRelease(options: AssembleReleaseOptions): Assembl
     },
     licenseGate: buildLicenseGate(bundles, spdxByFamily),
     baseFamilies: BASE_FAMILIES,
+    shellFamilies: SHELL_FAMILIES,
     families: releaseFamilies,
   }
   const validatedCatalog = validateReleaseCatalog(rawCatalog, { requireFullSet: isPublish })
