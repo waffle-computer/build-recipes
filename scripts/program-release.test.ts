@@ -26,6 +26,8 @@ import {
 import { admitProgramArtifacts } from "../tools/program-admission.ts"
 import { collectFamilySpdxClosure } from "../tools/program-license-closure.ts"
 import { wasiLibcNotices } from "../tools/notices/library-notices.ts"
+import { sourceDirections } from "../tools/notices/public-notices.ts"
+import { fetchLibcSource } from "../tools/offline/libc-source-fixture.ts"
 import { buildCorrespondingSourceArchive } from "../tools/program-source-archive.ts"
 import {
   computeFamilyInputDigest,
@@ -768,7 +770,9 @@ async function runAssemblyDeterminismAndTamperChecks(): Promise<void> {
   const lockBytes = readFileSync(join(REPO_ROOT, "waffle-sdk.lock.json"))
   const sdkLockSha256 = sha256Hex(lockBytes)
   const lock = readCommittedSdkLock(REPO_ROOT)
-  await verifyAndLoadInstalledSdk(REPO_ROOT, lock, { cacheDir: defaultSdkCacheDir(REPO_ROOT) })
+  const cacheDir = defaultSdkCacheDir(REPO_ROOT)
+  const sdk = await verifyAndLoadInstalledSdk(REPO_ROOT, lock, { cacheDir })
+  const libcSourceArchiveBytes = await fetchLibcSource(sdk, cacheDir)
   const headCommit = runGit(REPO_ROOT, ["rev-parse", "HEAD"])
 
   const scratch = mkdtempSync(join(tmpdir(), "waffle-assemble-e2e-"))
@@ -804,7 +808,10 @@ async function runAssemblyDeterminismAndTamperChecks(): Promise<void> {
     )
     const commitTree = runGit(REPO_ROOT, ["rev-parse", "--verify", `${sourceCommit}^{tree}`])
     const awkSourceTree = runGit(REPO_ROOT, ["rev-parse", `${sourceCommit}:packages/awk`])
-    writeFileSync(join(publicDir, "awk-NOTICES.txt"), wasiLibcNotices())
+    writeFileSync(
+      join(publicDir, "awk-NOTICES.txt"),
+      sourceDirections(FAMILY.AWK, "programs-v0.0.99") + wasiLibcNotices(),
+    )
 
     const licenseMeta = FAMILY_LICENSE_METADATA.awk
     const pkgRoot = join(REPO_ROOT, "packages", FAMILY.AWK)
@@ -882,6 +889,7 @@ async function runAssemblyDeterminismAndTamperChecks(): Promise<void> {
       lock,
       runtimeTarballBytes,
       wafflifyArchiveBytes,
+      libcSourceArchiveBytes,
       spdx,
       publicArtifacts: publicFiles.map((file) => ({
         path: file.filename,
@@ -1411,6 +1419,7 @@ async function runAssemblyDeterminismAndTamperChecks(): Promise<void> {
       lock,
       runtimeTarballBytes,
       wafflifyArchiveBytes,
+      libcSourceArchiveBytes,
       spdx: poisonedSpdx,
       publicArtifacts: publicFiles.map((file) => ({
         path: file.filename,
@@ -1485,6 +1494,7 @@ async function runAssemblyDeterminismAndTamperChecks(): Promise<void> {
       lock,
       runtimeTarballBytes,
       wafflifyArchiveBytes,
+      libcSourceArchiveBytes,
       spdx: malformedRefSpdx,
       publicArtifacts: publicFiles.map((file) => ({
         path: file.filename,

@@ -38,6 +38,10 @@ A release catalog lists two groups of families that belong together. A family ca
 
 Each family declares its groups in `FAMILY_GROUPS` in [`tools/release-schema.ts`](tools/release-schema.ts). The catalog's `licenseGate` adds the licenses of the libraries linked into the programs.
 
+## Source code of the programs
+
+Each family has a source archive, `<family>-source-<SHA-256>.tar.gz`, in the same folder of `packages.waffleos.dev` as its programs. It has the upstream archives, our changes, the recipe and the source of the C library. `SOURCE-SHA256SUMS` lists the archives of a release, and [REBUILDING.md](REBUILDING.md) tells how to build the programs from one.
+
 ## Design
 
 - Recipes publish raw `.wasm` (plus `.wasm.gz` / `.wasm.br` companions), declared payload archives (`<family>-<payload>.tgz`, such as `python-stdlib.tgz`), notices, corresponding-source tarballs, and a `waffle-program-release/6` catalog straight to `packages.waffleos.dev`. Every program is packed: the build has already done what a page would do before its first start and first `fork`. Large programs that fork have the copies for it in files of their own (`bash.fork.wasm` and `bash.fork-rest.wasm`), which the catalog lists in the program's `copies`, the usual ones first. Each catalog family lists its payloads (name, filename, mount path, and archive descriptor) and any payloads it `requires` from other families.

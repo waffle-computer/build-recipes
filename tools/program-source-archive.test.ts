@@ -23,6 +23,7 @@ import {
   buildUpstreamArchiveExtraEntries,
   defaultReplayRunnerForFamily,
 } from "./offline/family-offline-proof.ts"
+import { fetchCachedArchive, fetchLibcSource } from "./offline/libc-source-fixture.ts"
 import type { PackageSpdxClosure } from "./program-license-closure.ts"
 import { LICENSE_CATEGORY, LICENSE_POLICY } from "./program-spdx.ts"
 import {
@@ -39,12 +40,7 @@ import {
   verifyArchiveAgainstReceipt,
   verifyReconstructedPathSet,
 } from "./program-source-archive.ts"
-import {
-  readCacheFileSafe,
-  readCommittedSdkLock,
-  sha256Hex,
-  writeCacheFileAtomic,
-} from "./runtime-bootstrap.ts"
+import { readCommittedSdkLock, sha256Hex } from "./runtime-bootstrap.ts"
 import {
   createPinnedProgramPreparation,
   createPinnedWafflifyPreparation,
@@ -164,18 +160,9 @@ async function resolvePinnedOptimizer(
     if (!candidate || !existsSync(candidate)) continue
     if (sha256Hex(readFileSync(candidate)) === expectedSha) return candidate
   }
-  const archiveName = sdk.tooling.programOptimizer.archive
-  const archiveSha = sdk.tooling.programOptimizer.archiveSha256
-  const archiveDir = join(SDK_CACHE_DIR, "archives")
-  const cachedPath = join(archiveDir, `${archiveSha}-${archiveName}`)
-  let archiveBytes = readCacheFileSafe(cachedPath)
-  if (!archiveBytes) {
-    const url = `https://github.com/WebAssembly/binaryen/releases/download/version_133/${archiveName}`
-    const response = await sdk.tooling.releaseDownload(url, { expectedSha256: archiveSha })
-    if (!response.ok) throw new Error(`Failed to download ${url}: HTTP ${response.status}`)
-    archiveBytes = new Uint8Array(await response.arrayBuffer())
-    writeCacheFileAtomic(archiveDir, `${archiveSha}-${archiveName}`, archiveBytes)
-  }
+  const { archive: archiveName, archiveSha256 } = sdk.tooling.programOptimizer
+  const url = `https://github.com/WebAssembly/binaryen/releases/download/version_133/${archiveName}`
+  const archiveBytes = await fetchCachedArchive(sdk, SDK_CACHE_DIR, url, archiveName, archiveSha256)
   const archiveFile = join(scratchDir, archiveName)
   writeFileSync(archiveFile, archiveBytes)
   execFileSync("tar", ["-xzf", archiveFile, "-C", scratchDir, "binaryen-version_133/bin/wasm-opt"])
@@ -204,6 +191,8 @@ function createFixtureGitRepo(
   writeFileSync(join(repoDir, "Cargo.lock"), "# lock\nversion = 4\n")
   writeFileSync(join(repoDir, "rust-toolchain.toml"), '[toolchain]\nchannel = "1.98.1"\n')
   writeFileSync(join(repoDir, "README.md"), "# fixture\n")
+  writeFileSync(join(repoDir, "LICENSE"), "fixture license\n")
+  writeFileSync(join(repoDir, "REBUILDING.md"), "# fixture steps\n")
   writeFileSync(join(repoDir, "packages", "ripgrep", "build-recipe.json"), '{"name":"ripgrep"}\n')
   writeFileSync(join(repoDir, "packages", "ripgrep", "fixtures", "rg-raw.wasm"), minimalGuest())
   writeFileSync(
@@ -228,23 +217,6 @@ function createFixtureGitRepo(
     encoding: "utf8",
   }).trim()
   return { repoDir, commit, tree, lockText }
-}
-
-async function fetchCachedReleaseArchive(
-  sdk: Awaited<ReturnType<typeof verifyAndLoadInstalledSdk>>,
-  url: string,
-  assetName: string,
-  expectedSha256: string,
-): Promise<Uint8Array> {
-  const archiveDir = join(SDK_CACHE_DIR, "archives")
-  const cachedPath = join(archiveDir, `${expectedSha256}-${assetName}`)
-  const cached = readCacheFileSafe(cachedPath)
-  if (cached && sha256Hex(cached) === expectedSha256) return cached
-  const response = await sdk.tooling.releaseDownload(url, { expectedSha256 })
-  if (!response.ok) throw new Error(`Failed to download ${url}: HTTP ${response.status}`)
-  const bytes = new Uint8Array(await response.arrayBuffer())
-  writeCacheFileAtomic(archiveDir, `${expectedSha256}-${assetName}`, bytes)
-  return bytes
 }
 
 function buildSpdxFixture(
@@ -314,20 +286,17 @@ describe("corresponding source archives and offline replay", () => {
 
       const libcPin = sdk.tooling.readWasiLibcPin(sdk.tooling.runtimeBuildInputs().root)
       const [libcSourceBytes, ordinarySysrootBytes, threadsSysrootBytes] = await Promise.all([
-        fetchCachedReleaseArchive(
+        fetchLibcSource(sdk, SDK_CACHE_DIR),
+        fetchCachedArchive(
           sdk,
-          libcPin.sourceUrl,
-          libcPin.sourceAsset,
-          libcPin.sourceSha256,
-        ),
-        fetchCachedReleaseArchive(
-          sdk,
+          SDK_CACHE_DIR,
           libcPin.sysroots[wasiTarget].url,
           libcPin.sysroots[wasiTarget].asset,
           libcPin.sysroots[wasiTarget].sha256,
         ),
-        fetchCachedReleaseArchive(
+        fetchCachedArchive(
           sdk,
+          SDK_CACHE_DIR,
           libcPin.sysroots[WASI_THREADS_TARGET].url,
           libcPin.sysroots[WASI_THREADS_TARGET].asset,
           libcPin.sysroots[WASI_THREADS_TARGET].sha256,
@@ -372,6 +341,8 @@ describe("corresponding source archives and offline replay", () => {
       writeFileSync(join(repoDir, "waffle-sdk.lock.json"), '{"dirty":true}\n')
 
       const fullTrackedPaths = [
+        "LICENSE",
+        "REBUILDING.md",
         "waffle-sdk.lock.json",
         "package.json",
         "bun.lock",
@@ -395,6 +366,7 @@ describe("corresponding source archives and offline replay", () => {
           lock,
           runtimeTarballBytes: sdk.tarball.archiveBytes,
           wafflifyArchiveBytes,
+          libcSourceArchiveBytes: libcSourceBytes,
           spdx: spdxV1,
           publicArtifacts: [publicArtifact],
           trackedPaths: fullTrackedPaths,
@@ -411,6 +383,7 @@ describe("corresponding source archives and offline replay", () => {
           lock,
           runtimeTarballBytes: sdk.tarball.archiveBytes,
           wafflifyArchiveBytes,
+          libcSourceArchiveBytes: libcSourceBytes,
           spdx: spdxV1,
           publicArtifacts: [publicArtifact],
           trackedPaths: fullTrackedPaths,
@@ -428,9 +401,10 @@ describe("corresponding source archives and offline replay", () => {
           lock,
           runtimeTarballBytes: sdk.tarball.archiveBytes,
           wafflifyArchiveBytes,
+          libcSourceArchiveBytes: libcSourceBytes,
           spdx: spdxV1,
           publicArtifacts: [publicArtifact],
-          trackedPaths: ["packages/ripgrep"],
+          trackedPaths: ["LICENSE", "REBUILDING.md", "packages/ripgrep"],
         }),
       ).toThrow(/omits required shared input: waffle-sdk\.lock\.json/)
 
@@ -448,6 +422,7 @@ describe("corresponding source archives and offline replay", () => {
           lock,
           runtimeTarballBytes: sdk.tarball.archiveBytes,
           wafflifyArchiveBytes,
+          libcSourceArchiveBytes: libcSourceBytes,
           spdx: spdxV1,
           publicArtifacts: [publicArtifact],
           trackedPaths: withoutCargoLock,
@@ -464,6 +439,7 @@ describe("corresponding source archives and offline replay", () => {
           lock,
           runtimeTarballBytes: sdk.tarball.archiveBytes,
           wafflifyArchiveBytes,
+          libcSourceArchiveBytes: libcSourceBytes,
           spdx: spdxV1,
           publicArtifacts: [publicArtifact],
           trackedPaths: withoutSupportCrate,
@@ -481,6 +457,7 @@ describe("corresponding source archives and offline replay", () => {
           lock,
           runtimeTarballBytes: sdk.tarball.archiveBytes,
           wafflifyArchiveBytes,
+          libcSourceArchiveBytes: libcSourceBytes,
           spdx: spdxV1,
           publicArtifacts: [publicArtifact],
           trackedPaths: fullTrackedPaths,
@@ -503,6 +480,7 @@ describe("corresponding source archives and offline replay", () => {
           lock: mismatchedLock,
           runtimeTarballBytes: sdk.tarball.archiveBytes,
           wafflifyArchiveBytes,
+          libcSourceArchiveBytes: libcSourceBytes,
           spdx: spdxV1,
           publicArtifacts: [publicArtifact],
           trackedPaths: fullTrackedPaths,
@@ -518,6 +496,7 @@ describe("corresponding source archives and offline replay", () => {
         lock,
         runtimeTarballBytes: sdk.tarball.archiveBytes,
         wafflifyArchiveBytes,
+        libcSourceArchiveBytes: libcSourceBytes,
         spdx: spdxV1,
         publicArtifacts: [publicArtifact],
         trackedPaths: fullTrackedPaths,
@@ -531,6 +510,7 @@ describe("corresponding source archives and offline replay", () => {
         lock,
         runtimeTarballBytes: sdk.tarball.archiveBytes,
         wafflifyArchiveBytes,
+        libcSourceArchiveBytes: libcSourceBytes,
         spdx: spdxV2,
         publicArtifacts: [publicArtifact],
         trackedPaths: fullTrackedPaths,
@@ -545,26 +525,34 @@ describe("corresponding source archives and offline replay", () => {
           lock,
         ),
       ).toThrow(/canonical required targets/)
-      // Rejects unpinned libc source, missing threads sysroot, and swapped pinned sysroots.
+      // Carries the exact source of the C library the programs link, and nothing else for it.
+      const libcPath = `deps/${libcPin.sourceAsset}`
+      const archived = verifyArchiveAgainstReceipt(builtV1.archiveBytes, builtV1.receipt, lock)
+      expect(sha256Hex(archived.files.get(libcPath)!)).toBe(libcPin.sourceSha256)
       expect(() =>
-        prepareExtractedOfflineBuild({
-          archiveBytes: builtV1.archiveBytes,
-          receipt: builtV1.receipt,
+        buildCorrespondingSourceArchive({
+          repoRoot: repoDir,
+          family: "ripgrep",
+          assetBase: "https://packages.waffleos.dev/v1/program-releases/programs-v0.0.32/",
+          sourceCommit: commit,
+          sourceTree: tree,
           lock,
+          runtimeTarballBytes: sdk.tarball.archiveBytes,
+          wafflifyArchiveBytes,
           libcSourceArchiveBytes: Buffer.from("wrong-libc-source"),
-          sysrootArchivesByTarget: new Map<WasiTarget, Uint8Array>([
-            [wasiTarget, ordinarySysrootBytes],
-            [WASI_THREADS_TARGET, threadsSysrootBytes],
-          ]),
+          spdx: spdxV1,
+          publicArtifacts: [publicArtifact],
+          trackedPaths: fullTrackedPaths,
         }),
-      ).toThrow(/disagrees with archived SDK pin/)
+      ).toThrow(/wasi-libc source archive sha256 disagrees/)
+
+      // Rejects a missing threads sysroot and swapped pinned sysroots.
 
       expect(() =>
         prepareExtractedOfflineBuild({
           archiveBytes: builtV1.archiveBytes,
           receipt: builtV1.receipt,
           lock,
-          libcSourceArchiveBytes: libcSourceBytes,
           sysrootArchivesByTarget: new Map<WasiTarget, Uint8Array>([
             [wasiTarget, ordinarySysrootBytes],
           ]),
@@ -576,7 +564,6 @@ describe("corresponding source archives and offline replay", () => {
           archiveBytes: builtV1.archiveBytes,
           receipt: builtV1.receipt,
           lock,
-          libcSourceArchiveBytes: libcSourceBytes,
           sysrootArchivesByTarget: new Map<WasiTarget, Uint8Array>([
             [wasiTarget, threadsSysrootBytes],
             [WASI_THREADS_TARGET, ordinarySysrootBytes],
@@ -589,7 +576,6 @@ describe("corresponding source archives and offline replay", () => {
         archiveBytes: builtV1.archiveBytes,
         receipt: builtV1.receipt,
         lock,
-        libcSourceArchiveBytes: libcSourceBytes,
         sysrootArchivesByTarget: new Map<WasiTarget, Uint8Array>([
           [wasiTarget, ordinarySysrootBytes],
           [WASI_THREADS_TARGET, threadsSysrootBytes],
@@ -704,24 +690,19 @@ describe("corresponding source archives and offline replay", () => {
         join(SDK_CACHE_DIR, "archives", `${lock.wafflify.sha256}-${lock.wafflify.filename}`),
       )
       const libcPin = sdk.tooling.readWasiLibcPin(sdk.inputs.root)
-      const libcSourceArchiveBytes = await fetchCachedReleaseArchive(
-        sdk,
-        libcPin.sourceUrl,
-        libcPin.sourceAsset,
-        libcPin.sourceSha256,
-      )
+      const libcSourceArchiveBytes = await fetchLibcSource(sdk, SDK_CACHE_DIR)
       const sysrootArchivesByTarget = new Map<WasiTarget, Uint8Array>()
       const cxxSysrootArchivesByTarget = new Map<WasiTarget, Uint8Array>()
       for (const target of requiredTargetsForFamily(FAMILY.BLENDER)) {
         const sysroot = libcPin.sysroots[target]
         sysrootArchivesByTarget.set(
           target,
-          await fetchCachedReleaseArchive(sdk, sysroot.url, sysroot.asset, sysroot.sha256),
+          await fetchCachedArchive(sdk, SDK_CACHE_DIR, sysroot.url, sysroot.asset, sysroot.sha256),
         )
         const cxx = libcPin.cxxSysroots[target]
         cxxSysrootArchivesByTarget.set(
           target,
-          await fetchCachedReleaseArchive(sdk, cxx.url, cxx.asset, cxx.sha256),
+          await fetchCachedArchive(sdk, SDK_CACHE_DIR, cxx.url, cxx.asset, cxx.sha256),
         )
       }
 
@@ -789,6 +770,7 @@ describe("corresponding source archives and offline replay", () => {
         lock,
         runtimeTarballBytes,
         wafflifyArchiveBytes,
+        libcSourceArchiveBytes,
         spdx,
         publicArtifacts: [publicArtifact],
         trackedPaths,
@@ -804,7 +786,6 @@ describe("corresponding source archives and offline replay", () => {
         archiveBytes: built.archiveBytes,
         receipt: built.receipt,
         lock,
-        libcSourceArchiveBytes,
         sysrootArchivesByTarget,
         cxxSysrootArchivesByTarget,
         expectedPaths: built.receipt.includedPaths,
@@ -829,6 +810,7 @@ describe("corresponding source archives and offline replay", () => {
           lock,
           runtimeTarballBytes,
           wafflifyArchiveBytes,
+          libcSourceArchiveBytes,
           spdx,
           publicArtifacts: [
             {
@@ -863,7 +845,6 @@ describe("corresponding source archives and offline replay", () => {
           archiveBytes: built.archiveBytes,
           receipt: built.receipt,
           lock,
-          libcSourceArchiveBytes,
           sysrootArchivesByTarget,
           cxxSysrootArchivesByTarget,
           expectedPaths: missingUpstream,

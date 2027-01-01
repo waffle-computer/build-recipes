@@ -48,6 +48,8 @@ import { admitProgramArtifacts } from "../tools/program-admission.ts"
 import { collectFamilySpdxClosure } from "../tools/program-license-closure.ts"
 import { verifyBtopNotices } from "../tools/notices/btop.ts"
 import { wasiLibcNotices } from "../tools/notices/library-notices.ts"
+import { sourceDirections } from "../tools/notices/public-notices.ts"
+import { fetchLibcSource } from "../tools/offline/libc-source-fixture.ts"
 import { buildCorrespondingSourceArchive } from "../tools/program-source-archive.ts"
 import {
   computeFamilyInputDigest,
@@ -549,11 +551,11 @@ async function runFullFamilyPipelineEndToEnd(): Promise<void> {
   const lockBytes = readFileSync(join(REPO_ROOT, "waffle-sdk.lock.json"))
   const sdkLockSha256 = sha256Hex(lockBytes)
   const lock = readCommittedSdkLock(REPO_ROOT)
-  await verifyAndLoadInstalledSdk(REPO_ROOT, lock, {
-    cacheDir: defaultSdkCacheDir(REPO_ROOT),
-  })
+  const cacheDir = defaultSdkCacheDir(REPO_ROOT)
+  const sdk = await verifyAndLoadInstalledSdk(REPO_ROOT, lock, { cacheDir })
+  const libcSourceArchiveBytes = await fetchLibcSource(sdk, cacheDir)
 
-  const sdkArchivesDir = join(defaultSdkCacheDir(REPO_ROOT), "archives")
+  const sdkArchivesDir = join(cacheDir, "archives")
   const runtimeTarballBytes = readFileSync(
     join(sdkArchivesDir, `runtime-${lock.runtime.version}-${lock.runtime.sha256}.tgz`),
   )
@@ -757,10 +759,8 @@ async function runFullFamilyPipelineEndToEnd(): Promise<void> {
       })
 
       const noticeName = `${family}-NOTICES.txt`
-      writeFileSync(
-        join(publicDir, noticeName),
-        family === FAMILY.BTOP ? btopNotices() : wasiLibcNotices(),
-      )
+      const notices = family === FAMILY.BTOP ? btopNotices() : wasiLibcNotices()
+      writeFileSync(join(publicDir, noticeName), sourceDirections(family, RELEASE_TAG) + notices)
       publicList.push([`dist/THIRD_PARTY_NOTICES.txt`, noticeName])
 
       const licenseMeta = FAMILY_LICENSE_METADATA[family]
@@ -848,6 +848,7 @@ async function runFullFamilyPipelineEndToEnd(): Promise<void> {
         lock,
         runtimeTarballBytes,
         wafflifyArchiveBytes,
+        libcSourceArchiveBytes,
         spdx,
         publicArtifacts: publicFiles.map((file) => ({
           path: file.filename,

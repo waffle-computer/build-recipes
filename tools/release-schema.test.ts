@@ -660,7 +660,9 @@ describe("waffle-program-release/6 schema", () => {
   })
 
   test("puts every canonical family in its groups and lists exactly those in the catalog", () => {
-    expect(Object.keys(FAMILY_GROUPS).toSorted()).toEqual([...CANONICAL_FAMILIES])
+    const grouped = Object.keys(FAMILY_GROUPS)
+    grouped.sort()
+    expect(grouped).toEqual([...CANONICAL_FAMILIES])
     expect(BASE_FAMILIES).toEqual(["coreutils", "findutils", "grep", "ripgrep", "sed"])
     expect(SHELL_FAMILIES).not.toContain(FAMILY.RIPGREP)
     expect(SHELL_FAMILIES).toContain(FAMILY.BASH)
@@ -681,8 +683,9 @@ describe("waffle-program-release/6 schema", () => {
       for (const list of wrong) {
         expect(() => validateReleaseCatalog({ ...fixture, [group]: list })).toThrow(exact)
       }
-      const { [group]: _omitted, ...without } = fixture
-      expect(() => validateReleaseCatalog(without)).toThrow(group)
+      expect(() => validateReleaseCatalog({ ...fixture, [group]: undefined })).toThrow(
+        `${group} must be an array`,
+      )
     }
   })
 

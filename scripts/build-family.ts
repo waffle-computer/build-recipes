@@ -42,6 +42,7 @@ import {
   familyUpstream,
   isCompiledFamily,
 } from "../tools/notices/compiled-sources.ts"
+import { publicBytes, publicFilename } from "../tools/notices/public-notices.ts"
 import { withCargoHome } from "../tools/offline/build-paths.ts"
 import {
   assertFamilySourcesCommitted,
@@ -196,13 +197,6 @@ export function publishStagedBundleDirectory(stagingDir: string, targetDir: stri
   rmSync(stagingDir, { recursive: true, force: true })
 }
 
-function publicFilenameForAdmittedFile(family: KnownFamily, base: string): string {
-  if (base === "THIRD_PARTY_NOTICES.txt" || base.endsWith(".NOTICES.txt")) {
-    return `${family}-NOTICES.txt`
-  }
-  return base
-}
-
 export function cargoGraphsForFamily(family: KnownFamily): readonly CargoGraphInput[] {
   if (family === FAMILY.HOSTCTL) {
     return [
@@ -275,6 +269,7 @@ function copyPublicAndBuildSpdx(
   packageRoot: string,
   admitted: ReturnType<typeof admitProgramArtifacts>,
   publicDir: string,
+  releaseTag: string | undefined,
 ): {
   readonly publicFiles: FamilyBundlePublicFile[]
   readonly spdx: ReturnType<typeof collectFamilySpdxClosure>
@@ -284,10 +279,8 @@ function copyPublicAndBuildSpdx(
   const cargoGraphs = cargoGraphsForFamily(family)
   const publicFiles: FamilyBundlePublicFile[] = []
   const spdxArtifacts: AdmittedLogicalArtifact[] = []
-  const recordPublic = (srcPath: string, logicalPath: string, filename: string) => {
-    const destPath = join(publicDir, filename)
-    copyFileSync(srcPath, destPath)
-    const bytes = readFileSync(destPath)
+  const recordPublic = (bytes: Uint8Array, logicalPath: string, filename: string) => {
+    writeFileSync(join(publicDir, filename), bytes)
     const digest = sha256Hex(bytes)
     const mediaType = expectedMediaTypeForFilename(filename)
     assert.ok(mediaType, `Disallowed public release filename: ${filename}`)
@@ -298,13 +291,17 @@ function copyPublicAndBuildSpdx(
   for (const relPath of admitted.files) {
     const base = basename(relPath)
     if (base.endsWith(".sizes.json") || base.endsWith(".source.json")) continue
-    const publicName = publicFilenameForAdmittedFile(family, base)
-    recordPublic(resolve(packageRoot, relPath), relPath, publicName)
+    const bytes = readFileSync(resolve(packageRoot, relPath))
+    recordPublic(
+      publicBytes(family, relPath, bytes, releaseTag),
+      relPath,
+      publicFilename(family, relPath),
+    )
   }
 
   for (const lic of licenseMeta.packageLicenseFiles.concat(licenseMeta.extraLicenseFiles)) {
     recordPublic(
-      licenseFileSourcePath(REPO_ROOT, family, lic),
+      readFileSync(licenseFileSourcePath(REPO_ROOT, family, lic)),
       lic.sourceRelative,
       lic.publicFilename,
     )
@@ -575,6 +572,7 @@ async function main(): Promise<void> {
       packageRoot,
       admitted,
       publicDir,
+      releaseTag,
     )
     gates.push({ name: `${args.family}:spdx-closure`, passed: true })
 
@@ -606,6 +604,7 @@ async function main(): Promise<void> {
         family: args.family,
         packageRoot,
         sourceCommit,
+        releaseTag,
         lock,
         sdk,
         spdx,
