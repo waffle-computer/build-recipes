@@ -6,6 +6,8 @@
 
 Provenance, archive SHA-256, `COPYING` (`X11-distribute-modifications-variant`) digest, and local file hashes live in [clear.source.json](../provenance/clear.source.json).
 
+The notices include both Berkeley grants in `ncurses/tinfo/read_termcap.c`. The declaration records `BSD-3-Clause` and [`BSD-4-Clause-UC`](https://spdx.org/licenses/BSD-4-Clause-UC.html), which accounts for the University's [1999 withdrawal of the numbered advertising clause](https://www.freebsd.org/copyright/license/).
+
 Local WASI adaptations are bounded to one patch file; POSIX `<termios.h>` comes directly from Waffle's patched `wasi-libc` sysroot:
 
 - [clear/patches/clear-wasi.patch](../clear/patches/clear-wasi.patch) adds the `xterm-ghostty` alias to the `ghostty` entry in `misc/terminfo.src` before `MKfallback.sh` generates `fallback.c`, and adds `check_stdout()` in `progs/clear.c` after `-V` and after `clear_cmd(opt_x)` (before evaluating `ERR`) so `fflush(stdout)` and `ferror(stdout)` failures exit 1 with a stderr diagnostic even when `clear_cmd` emits `E3` without a `clear` capability.

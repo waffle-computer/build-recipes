@@ -213,7 +213,7 @@
       "archive": "https://download.osgeo.org/libtiff/tiff-4.7.1.tar.gz",
       "archiveSha256": "f698d94f3103da8ca7438d84e0344e453fe0ba3b7486e04c5bf7a9a3fabe9b69",
       "archiveBytes": 4000609,
-      "spdx": "MIT AND libtiff",
+      "spdx": "BSD-4.3TAHOE AND MIT AND libtiff",
       "licenses": [
         {
           "path": "LICENSE.md",

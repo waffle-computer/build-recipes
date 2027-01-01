@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test"
 import assert from "node:assert/strict"
 import { resolve } from "node:path"
+import coreutils from "../../packages/coreutils/package.json" with { type: "json" }
 import { deriveUpstreamsFromSourceLock, FAMILY_LICENSE_METADATA } from "../family-spec.ts"
 import { FAMILY } from "../release-schema.ts"
 import {
@@ -94,4 +95,19 @@ test("libarchive declares the 7-Zip filters and the ISC code in its notices", ()
   const [libarchive] = deriveUpstreamsFromSourceLock(REPO_ROOT, FAMILY.TAR)
   expect(libarchive?.declaredSpdx.split(/\s+/)).toEqual(expect.arrayContaining(["0BSD", "ISC"]))
   expect(libarchive?.licenseTextPaths).toContain("tar-NOTICES.txt")
+})
+
+test("ncurses binds both Berkeley notices in read_termcap.c to the clear license declaration", () => {
+  const family = FAMILY.COREUTILS
+  const upstream = familyUpstream(family)
+  const ncurses = deriveUpstreamsFromSourceLock(REPO_ROOT, family).find(
+    ({ name }) => name === upstream.name,
+  )
+  assert.ok(ncurses)
+  expect(ncurses.declaredSpdx.split(" AND ")).toEqual(
+    expect.arrayContaining(["BSD-3-Clause", "BSD-4-Clause-UC"]),
+  )
+  expect(ncurses.licenseTextPaths).toContain("coreutils-NOTICES.txt")
+  expect(coreutils.license).toBe(`MIT AND ${ncurses.declaredSpdx}`)
+  expect(FAMILY_LICENSE_METADATA[family].declaredSpdx).toBe(coreutils.license)
 })

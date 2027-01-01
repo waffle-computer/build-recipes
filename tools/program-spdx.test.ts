@@ -1,14 +1,20 @@
 import { describe, expect, test } from "bun:test"
 import { readFileSync } from "node:fs"
 import { resolve, sep } from "node:path"
+import { blenderLicenseClosure } from "./notices/blender.ts"
 import { COPYLEFT_OPT_IN_FAMILIES } from "./release-schema.ts"
 import {
   evaluateSpdxExpression,
   LICENSE_POLICY,
   normalizeUpstreamLicenseLabel,
+  PERMISSIVE_SPDX_ALLOWLIST,
   type LicensePolicy,
 } from "./program-spdx.ts"
-import { COPYLEFT_STATIC_LIBRARIES, STATIC_LIBS_LOCK_PATH } from "./static-libraries.ts"
+import {
+  COPYLEFT_STATIC_LIBRARIES,
+  STATIC_LIBRARY,
+  STATIC_LIBS_LOCK_PATH,
+} from "./static-libraries.ts"
 
 const repositoryRoot = resolve(import.meta.dirname, "..")
 
@@ -57,15 +63,28 @@ const lockPaths = Array.from(
 ).filter((path) => !path.split(sep).includes("node_modules"))
 lockPaths.sort()
 
+function checkLicense(lockPath: string, { field, expression }: LicenseEntry): void {
+  // Blender's combined expression loses which component each license belongs to.
+  if (lockPath === "packages/blender/sources.lock.json" && field === "spdxClosure") {
+    expect(expression).toBe(blenderLicenseClosure(repositoryRoot).effectiveSpdx)
+    return
+  }
+  const entry = `${lockPath} ${field}`
+  const upstream = lockPath === STATIC_LIBS_LOCK_PATH ? field.split(".")[1] : undefined
+  evaluateSpdxExpression(
+    normalizeUpstreamLicenseLabel(expression),
+    policyFor(entry),
+    entry,
+    upstream,
+  )
+}
+
 describe("the licenses in sources.lock.json", () => {
   test.each(lockPaths)("%s are permitted", (lockPath) => {
     const lock: unknown = JSON.parse(readFileSync(resolve(repositoryRoot, lockPath), "utf8"))
     const entries = licenseEntries(lock, "")
     expect(entries.length === 0).toBe(LOCKS_WITHOUT_LICENSES.has(lockPath))
-    for (const { field, expression } of entries) {
-      const entry = `${lockPath} ${field}`
-      evaluateSpdxExpression(normalizeUpstreamLicenseLabel(expression), policyFor(entry), entry)
-    }
+    for (const entry of entries) checkLicense(lockPath, entry)
   })
 })
 
@@ -83,3 +102,14 @@ test.each(["OFL-1.1", "LicenseRef-Arev-Fonts", "Bitstream-Vera"])(
     ])
   },
 )
+
+test("only the LibTIFF upstream may declare the older Berkeley grant", () => {
+  const license = "BSD-4.3TAHOE"
+  expect(PERMISSIVE_SPDX_ALLOWLIST.has(license)).toBe(false)
+  for (const policy of Object.values(LICENSE_POLICY)) {
+    const check = (name?: string) => evaluateSpdxExpression(license, policy, "libtiff", name)
+    expect(check(STATIC_LIBRARY.LIBTIFF).selectedBranches).toEqual([license])
+    expect(() => check(STATIC_LIBRARY.LIBPNG)).toThrow(/disallowed: BSD-4\.3TAHOE/)
+    expect(() => check()).toThrow(/disallowed: BSD-4\.3TAHOE/)
+  }
+})
