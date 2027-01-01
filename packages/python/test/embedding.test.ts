@@ -60,12 +60,15 @@ function stdlibPayload() {
   }
 }
 
-/** Runs the script in a second thread, whose stack is its own. */
+/**
+ * Runs the script in a second thread, whose stack is its own. The flush puts its lines before those
+ * that the C program prints.
+ */
 const SQLITE_THREAD_SCRIPT = `import threading
 thread = threading.Thread(target=exec, args=(${JSON.stringify(sqlitePatternsCase.script)}, {}))
 thread.start()
 thread.join()
-print("joined")
+print("joined", flush=True)
 `
 
 /** The DB-API level of a build whose threads may share connections. */
