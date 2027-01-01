@@ -117,7 +117,7 @@ function makeCopiesArtifacts(filename: string, index: number) {
 function fixturePreparedReceipt(id: string): Record<string, unknown> {
   if (id === "btop") return { profile: "supervised-thread", fork: null }
   if (id === "git") return { profile: "supervised-thread", fork: "continuation" }
-  if (id === "dash" || id === "bash" || id === "init") {
+  if (id === "dash" || id === "bash" || id === "file" || id === "init") {
     return { profile: "ordinary", fork: "continuation" }
   }
   return { revision: 5, interruptRevision: 46 }
@@ -219,6 +219,9 @@ function makeFullCatalogFixture() {
           payloadBytes: 6112,
         }),
       )
+    }
+    if (family === FAMILY.FILE) {
+      payloads.push(addPayloadFixture(artifacts, family, "magic", "/usr/share/misc", 99005))
     }
     if (family === "python") {
       artifacts.push({
@@ -386,7 +389,7 @@ describe("waffle-program-release/6 schema", () => {
       Object.assign(git.prepared, { profile, fork: null })
       expect(() => validateReleaseCatalog(gitCatalog)).toThrow(/continuation fork/)
     }
-    for (const continuationFamily of ["dash", "bash", "init"] as const) {
+    for (const continuationFamily of ["dash", "bash", "file", "init"] as const) {
       const shellCatalog = makeFullCatalogFixture()
       const shell = shellCatalog.families.find((family) => family.name === continuationFamily)!
         .programs[0]!

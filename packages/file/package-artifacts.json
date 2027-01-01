@@ -1,0 +1,19 @@
+{
+  "files": [
+    "dist/file.wasm",
+    "dist/file-program.json",
+    "dist/file.wasm.gz",
+    "dist/file.wasm.br",
+    "dist/file.sizes.json",
+    "dist/file-magic.tgz",
+    "dist/THIRD_PARTY_NOTICES.txt"
+  ],
+  "programs": [
+    {
+      "id": "file",
+      "target": "wasm32-wasip1",
+      "path": "/usr/bin/file",
+      "aliases": []
+    }
+  ]
+}

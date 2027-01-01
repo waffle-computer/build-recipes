@@ -345,6 +345,24 @@ export const familyKeySpecs: Readonly<Record<StagedProgramFamily, FamilyKeySpec>
       `packages/${FAMILY.FASTFETCH}`,
     ]),
   },
+  [FAMILY.FILE]: {
+    family: FAMILY.FILE,
+    targets: [wasiTarget],
+    // The static library builds need it for CMake, also when they run again without a network.
+    cpp: true,
+    needsCargo: false,
+    // Compiles the program that compiles the database.
+    needsNativeCc: true,
+    needsBison: false,
+    needsCmakeNinja: true,
+    needsLocales: false,
+    needsPythonDriver: false,
+    requiredAnchors: ["setup-tools", "program-sdk", "program-optimizer", "wasi-libc-cache"],
+    trackedInputPaths: sharedBaseInputs.concat([
+      ".github/actions/ubuntu-main-archive",
+      `packages/${FAMILY.FILE}`,
+    ]),
+  },
   [FAMILY.DASH]: {
     family: FAMILY.DASH,
     targets: [wasiTarget],

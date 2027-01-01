@@ -1,5 +1,13 @@
 import assert from "node:assert/strict"
-import { cpSync, existsSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs"
+import {
+  cpSync,
+  existsSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from "node:fs"
 import { join, relative, resolve } from "node:path"
 import type { CompileTrace } from "./compile-trace.ts"
 import { noticeSections } from "./compiled-notices.ts"
@@ -63,6 +71,8 @@ export interface CompiledUpstream {
   readonly name: string
   /** Where the two tracked files live. */
   readonly directory: string
+  /** Upstream files and folders that data beside the program is made from. No compiler reads them. */
+  readonly data?: readonly string[]
   /** The command that rewrites them. */
   readonly recordCommand: string
   /** When set, preparing the source copies it here for the recorder instead of checking it. */
@@ -84,6 +94,7 @@ const FAMILY_UPSTREAM_NAMES = {
   [FAMILY.DASH]: "dash",
   [FAMILY.DIFFUTILS]: "diffutils",
   [FAMILY.FASTFETCH]: FAMILY.FASTFETCH,
+  [FAMILY.FILE]: FAMILY.FILE,
   [FAMILY.GIT_WASI]: "git",
   [FAMILY.GREP]: "freebsd-grep",
   [FAMILY.JQ]: "jq",
@@ -92,6 +103,10 @@ const FAMILY_UPSTREAM_NAMES = {
   [FAMILY.TAR]: "libarchive",
 } as const
 export type CompiledFamily = keyof typeof FAMILY_UPSTREAM_NAMES
+
+const FAMILY_DATA: Partial<Record<CompiledFamily, readonly string[]>> = {
+  [FAMILY.FILE]: ["magic/Header", "magic/Localstuff", "magic/Magdir"],
+}
 
 const TRACKED_FILE = { SOURCES: "compiled-sources.json", NOTICES: "compiled-notices.txt" } as const
 /**
@@ -121,6 +136,7 @@ export function familyUpstream(family: CompiledFamily): CompiledUpstream {
   return {
     name: FAMILY_UPSTREAM_NAMES[family],
     directory: join(PACKAGES_ROOT, family),
+    data: FAMILY_DATA[family],
     recordCommand: `bun scripts/record-compiled-sources.ts ${family}`,
     recordDirectory: process.env[RECORD_DIRECTORY_ENV],
   }
@@ -180,6 +196,19 @@ export function compiledSourceNotices({ directory, recordDirectory }: CompiledUp
   return readFileSync(join(directory, TRACKED_FILE.NOTICES), "utf8")
 }
 
+function filesAt(root: string, path: string): string[] {
+  if (statSync(join(root, path)).isFile()) return [path]
+  return Array.from(sourceMembers(join(root, path)), (name) => join(path, name))
+}
+
+/** Adds the upstream files that the shipped data is made from to what a build read. */
+function withData<T extends BuildFiles>({ data = [] }: CompiledUpstream, root: string, read: T): T {
+  return {
+    ...read,
+    inputs: (read.inputs ?? []).concat(data.flatMap((path) => filesAt(root, path))),
+  }
+}
+
 function noticesInSource(name: string, root: string, sources: CompiledSources): string {
   const read = { files: sources.files, inputs: buildInputs(sources) }
   const notices = sourceFileNotices(root, read, sources.unshippedNotices)
@@ -189,13 +218,13 @@ function noticesInSource(name: string, root: string, sources: CompiledSources): 
 
 type BuildFiles = Pick<CompiledSources, "files" | "inputs" | "generated">
 
-/** The upstream files that only reach the program through a generator. */
+/** The upstream files that only reach the package through a generator. */
 function buildInputs({ files, inputs = [], generated = NO_GENERATED_FILES }: BuildFiles): string[] {
   const compiled = new Set(files)
   return Array.from(new Set(inputs.concat(generatorInputs(generated))).difference(compiled))
 }
 
-/** Every upstream file whose text ends up in the program, directly or through a generator. */
+/** Every upstream file whose text ends up in the package, directly or through a generator. */
 function shippedFiles(sources: BuildFiles): string[] {
   return sources.files.concat(buildInputs(sources)).toSorted()
 }
@@ -216,7 +245,7 @@ export function verifyCompiledNotices(upstream: CompiledUpstream, source: Prepar
     snapshotSource(upstream.recordDirectory, source)
     return
   }
-  const sources = readCompiledSources(upstream)
+  const sources = withData(upstream, source.root, readCompiledSources(upstream))
   assert.equal(
     sources.pin,
     source.pin,
@@ -341,7 +370,10 @@ export function recordCompiledSources(
   const generated = updateGeneratedFiles(previous.generated, written, Array.from(members))
   const licenses = updateLicenseFiles(
     previous.licenses,
-    licenseFilesCovering(snapshot, shippedFiles({ files, generated })),
+    licenseFilesCovering(
+      snapshot,
+      shippedFiles(withData(upstream, snapshot, { files, generated })),
+    ),
   )
   const pin = readFileSync(join(recordDirectory, SNAPSHOT.PIN), "utf8")
   const { unshippedNotices } = previous
@@ -354,7 +386,7 @@ function writeSources(upstream: CompiledUpstream, root: string, sources: Compile
   writeFileSync(compiledSourcesPath(upstream), `${JSON.stringify(sources, null, 2)}\n`)
   writeFileSync(
     join(upstream.directory, TRACKED_FILE.NOTICES),
-    noticesInSource(upstream.name, root, sources),
+    noticesInSource(upstream.name, root, withData(upstream, root, sources)),
   )
 }
 

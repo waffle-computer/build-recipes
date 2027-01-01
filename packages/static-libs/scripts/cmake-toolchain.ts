@@ -45,18 +45,22 @@ export interface Toolchain {
 
 /**
  * Provision the pinned sysroots with the caller's environment (release downloads may need a
- * token), then resolve the toolchain from the scrubbed build environment.
+ * token), then resolve the toolchain from the scrubbed build environment. `sysroot` names one
+ * that is there already, for a build without a network.
  */
 export function wasmToolchain(
   target: WasiTarget,
   env: NodeJS.ProcessEnv,
   host: StaticLibraryHost,
   maxMemoryBytes: number,
+  sysroot?: string,
 ): Toolchain {
   const recipe = { root: repoRoot, waffle: runtimeBuildInputs().root, target, cpp: true }
-  const [command, args] = wasiSysrootCommand({ ...recipe, env })
-  execFileSync(command, args, { cwd: repoRoot, env, stdio: "inherit" })
-  const config = wasiBuildConfiguration({ ...recipe, env: host.env })
+  if (sysroot === undefined) {
+    const [command, args] = wasiSysrootCommand({ ...recipe, env })
+    execFileSync(command, args, { cwd: repoRoot, env, stdio: "inherit" })
+  }
+  const config = wasiBuildConfiguration({ ...recipe, sysroot, env: host.env })
   return {
     cmakeArgs: [
       `-DCMAKE_MAKE_PROGRAM=${host.tools.ninja}`,

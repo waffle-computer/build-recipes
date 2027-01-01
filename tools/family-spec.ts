@@ -26,6 +26,7 @@ export const ONBOARDED_FAMILIES_LIST = [
   FAMILY.DASH,
   FAMILY.DIFFUTILS,
   FAMILY.FASTFETCH,
+  FAMILY.FILE,
   FAMILY.FINDUTILS,
   FAMILY.GIT_WASI,
   FAMILY.GREP,
@@ -254,6 +255,13 @@ export const FAMILY_LICENSE_METADATA: Readonly<Record<KnownFamily, FamilyLicense
       { sourceRelative: "licenses/yyjson.txt", publicFilename: "fastfetch-license-yyjson.txt" },
     ],
   },
+  [FAMILY.FILE]: {
+    declaredSpdx: "BSD-2-Clause AND LicenseRef-Do-Whatever-You-Want",
+    packageLicenseFiles: [
+      { sourceRelative: "licenses/file.txt", publicFilename: "file-license-file.txt" },
+    ],
+    extraLicenseFiles: staticLibraryLicenseCopies(FAMILY.FILE),
+  },
   findutils: {
     declaredSpdx: "MIT",
     packageLicenseFiles: [
@@ -391,6 +399,7 @@ export const FAMILY_BUILD_GATES: Readonly<Record<KnownFamily, readonly string[]>
   dash: ["dash:prepare", "dash:native", "dash:build", "dash:notices"],
   diffutils: ["diffutils:native-oracle", "diffutils:build", "diffutils:notices"],
   [FAMILY.FASTFETCH]: ["fastfetch:prepare", "fastfetch:build", "fastfetch:notices"],
+  [FAMILY.FILE]: ["file:prepare", "file:build", "file:notices"],
   findutils: ["findutils:build", "findutils:notices"],
   "git-wasi": ["git-wasi:prepare", "git-wasi:native", "git-wasi:build", "git-wasi:notices"],
   grep: ["grep:build:native", "grep:build"],
@@ -451,6 +460,7 @@ export const FAMILY_VERIFY_GATES: Readonly<Record<KnownFamily, readonly string[]
     "diffutils:typecheck",
   ],
   [FAMILY.FASTFETCH]: ["fastfetch:test:source", "fastfetch:test:wasi", "fastfetch:typecheck"],
+  [FAMILY.FILE]: ["file:test:source", "file:test:wasi", "file:typecheck"],
   findutils: [
     "findutils:test:source",
     "findutils:test:build-route",
@@ -510,6 +520,7 @@ export const FAMILY_RESTORE_GATES: Readonly<Record<OnboardedFamily, readonly str
   dash: ["dash:staged-cache:restore", "dash:prepare", "dash:notices"],
   diffutils: ["diffutils:staged-cache:restore", "diffutils:native-oracle", "diffutils:notices"],
   [FAMILY.FASTFETCH]: ["fastfetch:staged-cache:restore", "fastfetch:prepare", "fastfetch:notices"],
+  [FAMILY.FILE]: ["file:staged-cache:restore", "file:prepare", "file:notices"],
   findutils: ["findutils:staged-cache:restore", "findutils:notices"],
   "git-wasi": ["git-wasi:staged-cache:restore", "git-wasi:prepare", "git-wasi:notices"],
   grep: ["grep:staged-cache:restore", "grep:build:native", "grep:notices"],
@@ -533,6 +544,7 @@ export const FAMILY_EXTRA_EVIDENCE_FILES: Readonly<Record<KnownFamily, readonly 
   dash: ["dist/dash.sizes.json", "dist/dash.source.json"],
   diffutils: ["dist/diffutils.sizes.json"],
   [FAMILY.FASTFETCH]: ["dist/fastfetch.sizes.json"],
+  [FAMILY.FILE]: ["dist/file.sizes.json"],
   findutils: [],
   "git-wasi": ["dist/git.sizes.json", "dist/git.source.json"],
   grep: ["dist/grep.sizes.json"],
@@ -923,6 +935,18 @@ function familyOwnUpstreams(
           "dash-license-LICENSE.GPL-2.0-or-later.txt",
           "dash-NOTICES.txt",
         ],
+      },
+    ]
+  }
+  if (family === FAMILY.FILE) {
+    const { file } = (raw as typeof import("../packages/file/sources.lock.json")).upstream
+    return [
+      {
+        name: file.name,
+        version: file.version,
+        declaredSpdx: file.spdx,
+        source: file.archive,
+        licenseTextPaths: ["file-license-file.txt", "file-NOTICES.txt"],
       },
     ]
   }
