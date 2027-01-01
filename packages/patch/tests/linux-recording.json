@@ -1,0 +1,408 @@
+{
+  "source": "f87cee69eec2b4fcbf60a396b030ad6aa3415f192aa5f7ee84cad5e11f7f5ae3",
+  "cases": [
+    {
+      "name": "upstream version",
+      "definition": "727214e72ead2ab703f6dfa2dae38957c3ddeebcb36eb91fa5939648766cea49",
+      "run": [
+        {
+          "argv": ["patch", "--version"],
+          "status": 0,
+          "stdout": "GNU patch 2.8\nCopyright 1989-2025 Free Software Foundation, Inc.\nCopyright 1984-1988 Larry Wall\n\nLicense GPLv3+: GNU GPL version 3 or later <http://gnu.org/licenses/gpl.html>.\nThis is free software: you are free to change and redistribute it.\nThere is NO WARRANTY, to the extent permitted by law.\n\nWritten by Larry Wall and Paul Eggert\n",
+          "stderr": ""
+        }
+      ],
+      "files": []
+    },
+    {
+      "name": "strip two directories and keep executable permissions on both copies",
+      "definition": "2b64efcca1282687965a30005122318e609a16cd3b64ba858d85f496a93eda53",
+      "run": [
+        {
+          "argv": ["patch", "-f", "-p2", "-b"],
+          "status": 0,
+          "stdout": "patching file bin/file\n",
+          "stderr": ""
+        }
+      ],
+      "files": [
+        ["bin", "directory 755"],
+        ["bin/file", "file 751 \"new\\n\""],
+        ["bin/file.orig", "file 751 time 1767323045000000000 \"old\\n\""]
+      ]
+    },
+    {
+      "name": "reverse",
+      "definition": "a0ca86aa17a6d10e8d7e4db6367c481ae4d6144c49938457d4b670796ce94c34",
+      "run": [
+        {
+          "argv": ["patch", "-f", "-p1", "-R"],
+          "status": 0,
+          "stdout": "patching file file\n",
+          "stderr": ""
+        }
+      ],
+      "files": [["file", "file 644 \"old\\n\""]]
+    },
+    {
+      "name": "check without writing files or backups",
+      "definition": "2ca97aa3a9c02eead7833e49bc467f2a1074c6d76a84eebf91e9d13ffb602ccf",
+      "run": [
+        {
+          "argv": ["patch", "-f", "-p1", "--dry-run", "-b"],
+          "status": 0,
+          "stdout": "checking file file\n",
+          "stderr": ""
+        }
+      ],
+      "files": [["file", "file 644 time 1767323045000000000 \"old\\n\""]]
+    },
+    {
+      "name": "separate input and output names",
+      "definition": "d110d9192dc28f59214c25727ec9a888fbe7c14cad2bf5ccef19b75b58844de6",
+      "run": [
+        {
+          "argv": ["patch", "-p1", "-i", "fix.diff", "-o", "new file"],
+          "status": 0,
+          "stdout": "patching file 'new file' (read from file)\n",
+          "stderr": ""
+        }
+      ],
+      "files": [
+        ["file", "file 644 time 1767323045000000000 \"old\\n\""],
+        [
+          "fix.diff",
+          "file 644 time 1767323045000000000 \"--- a/file\\n+++ b/file\\n@@ -1 +1 @@\\n-old\\n+new\\n\""
+        ],
+        ["new file", "file 600 \"new\\n\""]
+      ]
+    },
+    {
+      "name": "write the result to stdout",
+      "definition": "bb42319cf61f64987bae7ba65bd8ee02fbc9d791e32e1d181c38d04664375e06",
+      "run": [
+        {
+          "argv": ["patch", "-f", "-p1", "-o", "-"],
+          "status": 0,
+          "stdout": "new\n",
+          "stderr": "patching file - (read from file)\n"
+        }
+      ],
+      "files": [["file", "file 644 time 1767323045000000000 \"old\\n\""]]
+    },
+    {
+      "name": "merge two independent insertions",
+      "definition": "43d7d4897af55aaff177c5cfa0404760fb6bd974bff33c9f1fdac1a6363932d0",
+      "run": [
+        {
+          "argv": ["patch", "-f", "--merge"],
+          "status": 0,
+          "stdout": "patching file file\nHunk #1 merged at 2.\n",
+          "stderr": ""
+        }
+      ],
+      "files": [
+        ["file", "file 644 \"first\\nincoming\\nold\\nlocal\\nlast\\n\""],
+        ["file.orig", "file 644 time 1767323045000000000 \"first\\nold\\nlocal\\nlast\\n\""]
+      ]
+    },
+    {
+      "name": "merge conflict with a local addition",
+      "definition": "237d4eebf2f9f47c9ae0cb43f1f4ef0f9e5c20c5e758bef8dd3665fe3b53808d",
+      "run": [
+        {
+          "argv": ["patch", "-f", "--merge"],
+          "status": 1,
+          "stdout": "patching file file\nHunk #1 NOT MERGED at 2-7.\n",
+          "stderr": ""
+        }
+      ],
+      "files": [
+        ["file", "file 644 \"first\\n<<<<<<<\\nold\\nextra\\n=======\\nnew\\n>>>>>>>\\nlast\\n\""],
+        ["file.orig", "file 644 time 1767323045000000000 \"first\\nold\\nextra\\nlast\\n\""]
+      ]
+    },
+    {
+      "name": "merge conflict shows all three versions",
+      "definition": "0131b1e045a6c3fd91051b3f6c9e771df48c3e4a2b1a997288a9c0fe91111c67",
+      "run": [
+        {
+          "argv": ["patch", "-f", "--merge=diff3"],
+          "status": 1,
+          "stdout": "patching file file\nHunk #1 NOT MERGED at 2-8.\n",
+          "stderr": ""
+        }
+      ],
+      "files": [
+        [
+          "file",
+          "file 644 \"first\\n<<<<<<<\\nlocal\\n|||||||\\nold\\n=======\\nnew\\n>>>>>>>\\nlast\\n\""
+        ],
+        ["file.orig", "file 644 time 1767323045000000000 \"first\\nlocal\\nlast\\n\""]
+      ]
+    },
+    {
+      "name": "fuzz discards changed outer context",
+      "definition": "72a7251b946721f49258b31622f764056cd0af5895d34ef7f6a0fcbb15d26c74",
+      "run": [
+        {
+          "argv": ["patch", "-f", "-F1"],
+          "status": 0,
+          "stdout": "patching file file\nHunk #1 succeeded at 1 with fuzz 1.\n",
+          "stderr": ""
+        }
+      ],
+      "files": [
+        ["file", "file 644 \"different\\nnew\\nlast\\n\""],
+        ["file.orig", "file 644 time 1767323045000000000 \"different\\nold\\nlast\\n\""]
+      ]
+    },
+    {
+      "name": "an exact match at an offset",
+      "definition": "5722bdcbad2a7a0794958e83194666ca7786cffad23a4feeddfb4639af25e74a",
+      "run": [
+        {
+          "argv": ["patch", "-f", "-F0"],
+          "status": 0,
+          "stdout": "patching file file\nHunk #1 succeeded at 2 (offset 1 line).\n",
+          "stderr": ""
+        }
+      ],
+      "files": [
+        ["file", "file 644 \"intro\\nfirst\\nnew\\nlast\\n\""],
+        ["file.orig", "file 644 time 1767323045000000000 \"intro\\nfirst\\nold\\nlast\\n\""]
+      ]
+    },
+    {
+      "name": "keep the good hunk and reject the other",
+      "definition": "5001a073340621199348510d2c94bcb232f77b92c3fc4649b012c8f406044040",
+      "run": [
+        {
+          "argv": ["patch", "-f", "-p1"],
+          "status": 1,
+          "stdout": "patching file file\nHunk #2 FAILED at 3.\n1 out of 2 hunks FAILED -- saving rejects to file file.rej\n",
+          "stderr": ""
+        }
+      ],
+      "files": [
+        ["file", "file 644 \"new\\ninterlude\\nlocal\\n\""],
+        ["file.orig", "file 644 time 1767323045000000000 \"old\\ninterlude\\nlocal\\n\""],
+        ["file.rej", "file 644 \"--- file\\n+++ file\\n@@ -3 +3 @@\\n-upstream\\n+replacement\\n\""]
+      ]
+    },
+    {
+      "name": "create a directory and remove an obsolete file",
+      "definition": "c71062c9b637e6a17ee9d4cf5b286551549926a720ae84feec5627c07f7d91e8",
+      "run": [
+        {
+          "argv": ["patch", "-f", "-p0"],
+          "status": 0,
+          "stdout": "patching file src/main\npatching file file\n",
+          "stderr": ""
+        }
+      ],
+      "files": [
+        ["src", "directory 755"],
+        ["src/main", "file 644 \"start\\n\""]
+      ]
+    },
+    {
+      "name": "git executable bit without a content change",
+      "definition": "8ba9b3453821ed174be5779241b17617fc19fdc554496d823a2c428953681e3e",
+      "run": [
+        {
+          "argv": ["patch", "-f", "-p1"],
+          "status": 0,
+          "stdout": "patching file file\n",
+          "stderr": ""
+        }
+      ],
+      "files": [["file", "file 755 \"old\\n\""]]
+    },
+    {
+      "name": "git rename and edit",
+      "definition": "52d5c7b4c063b5b890a7ff8ef565985016595cb0e2b587a2d3a900f4d64ce937",
+      "run": [
+        {
+          "argv": ["patch", "-f", "-p1"],
+          "status": 0,
+          "stdout": "patching file next (renamed from file)\n",
+          "stderr": ""
+        }
+      ],
+      "files": [["next", "file 644 \"new\\n\""]]
+    },
+    {
+      "name": "git creates a relative symlink",
+      "definition": "9362541d03efb2e038cf58785bf43977b23e1e4a8f3dc77b725f02f9904be81f",
+      "run": [
+        {
+          "argv": ["patch", "-f", "-p1"],
+          "status": 0,
+          "stdout": "patching symbolic link ref\n",
+          "stderr": ""
+        }
+      ],
+      "files": [
+        ["file", "file 644 time 1767323045000000000 \"old\\n\""],
+        ["ref", "symlink 777 \"file\""]
+      ]
+    },
+    {
+      "name": "a plain diff may not replace a symlink",
+      "definition": "fed906549836e8ea2e0ccd368f229ad754bbd659a275b6917b93366a14ba962f",
+      "run": [
+        {
+          "argv": ["patch", "-f", "-p1"],
+          "status": 1,
+          "stdout": "File file is not a regular file -- refusing to patch\n1 out of 1 hunk ignored -- saving rejects to file file.rej\n",
+          "stderr": ""
+        }
+      ],
+      "files": [
+        ["file", "symlink 777 time 1767323045000000000 \"target\""],
+        ["file.rej", "file 644 \"--- file\\n+++ file\\n@@ -1 +1 @@\\n-old\\n+new\\n\""],
+        ["target", "file 644 time 1767323045000000000 \"old\\n\""]
+      ]
+    },
+    {
+      "name": "refuse a path outside the working directory",
+      "definition": "db212f5cc8bef101e0520598295c6481f0cd0ff08c751189e961bec003c33b71",
+      "run": [
+        {
+          "argv": ["patch", "-f", "-d", "work", "-p1"],
+          "status": 1,
+          "stdout": "can't find file to patch at input line 3\nPerhaps you used the wrong -p or --strip option?\nThe text leading up to this was:\n--------------------------\n|--- a/../file\n|+++ b/../file\n--------------------------\nNo file to patch.  Skipping patch.\n1 out of 1 hunk ignored\n",
+          "stderr": ""
+        }
+      ],
+      "files": [
+        ["file", "file 644 time 1767323045000000000 \"old\\n\""],
+        ["work", "directory 755 time 1767323045000000000"],
+        ["work/keep", "file 644 time 1767323045000000000 \"here\\n\""]
+      ]
+    },
+    {
+      "name": "quoted names with a tab and a space",
+      "definition": "8798a8befe2dae33b0e73842cc3c92e34e87061ba612f1cdcfac43be2e687666",
+      "run": [
+        {
+          "argv": ["patch", "-f"],
+          "status": 0,
+          "stdout": "patching file 'two words\there'\n",
+          "stderr": ""
+        }
+      ],
+      "files": [["two words\there", "file 644 \"new\\n\""]]
+    },
+    {
+      "name": "strip CRLF",
+      "definition": "6662eafd29355eea29594c21f93baf16f7974810e1c0d4ac62fda3162de5b6f0",
+      "run": [
+        {
+          "argv": ["patch", "-f", "-p1"],
+          "status": 0,
+          "stdout": "(Stripping trailing CRs from patch; use --binary to disable.)\npatching file file\n",
+          "stderr": ""
+        }
+      ],
+      "files": [["file", "file 644 \"new\\n\""]]
+    },
+    {
+      "name": "binary mode retains CRLF",
+      "definition": "f0a6b2f129390f0b786ee878f7420ff9cc77b75a5f96dc614f647977e0be788e",
+      "run": [
+        {
+          "argv": ["patch", "-f", "-p1", "--binary"],
+          "status": 0,
+          "stdout": "patching file file\n",
+          "stderr": ""
+        }
+      ],
+      "files": [["file", "file 644 \"new\\r\\n\""]]
+    },
+    {
+      "name": "NUL and non-UTF-8 bytes",
+      "definition": "b04dc49d2aa36819292a9648f7eb254c80ddf21664eeb857ce07380c2ea2bdf0",
+      "run": [
+        {
+          "argv": ["patch", "-f", "-p1"],
+          "status": 0,
+          "stdout": "patching file file\n",
+          "stderr": ""
+        }
+      ],
+      "files": [["file", "file 644 \"n\\u0000þ\\n\""]]
+    },
+    {
+      "name": "last lines without a newline",
+      "definition": "78142b280919afb3f8aece26139f29a758769a873d0b14c9d86f19c54b996c29",
+      "run": [
+        {
+          "argv": ["patch", "-f", "-p1"],
+          "status": 0,
+          "stdout": "patching file file\n",
+          "stderr": ""
+        }
+      ],
+      "files": [["file", "file 644 \"new\""]]
+    },
+    {
+      "name": "use the UTC timestamp in the new header",
+      "definition": "eef5fdde6532e88f5e3d9fc8bf146d8cffc497050481183341a69ce2d62bf214",
+      "run": [
+        {
+          "argv": ["patch", "-f", "-p1", "-Z"],
+          "status": 0,
+          "stdout": "patching file file\n",
+          "stderr": ""
+        }
+      ],
+      "files": [["file", "file 644 time 1767413106000000000 \"new\\n\""]]
+    },
+    {
+      "name": "replace the last of many lines",
+      "definition": "3e26955e15e5ab7bea90b610899fe3c76c57ad7b86369aca10e2b92623f383b9",
+      "run": [
+        {
+          "argv": ["patch", "-f", "-p1"],
+          "status": 0,
+          "stdout": "patching file file\n",
+          "stderr": ""
+        }
+      ],
+      "files": [
+        [
+          "file",
+          "file 644 \"…1200004 bytes, sha256 53f0b2cf0878a70277700d3bdf3eea8b7f1e0740838582b59f3a7aef6159c2a2\""
+        ]
+      ]
+    },
+    {
+      "name": "garbage input",
+      "definition": "d1a9ff8763e9e4432a4743db6b2a24d55ce17ab064e6f3ec34ce7c88be18b8c3",
+      "run": [
+        {
+          "argv": ["patch", "-f"],
+          "status": 2,
+          "stdout": "",
+          "stderr": "/usr/bin/patch: **** Only garbage was found in the patch input.\n"
+        }
+      ],
+      "files": [["file", "file 644 time 1767323045000000000 \"old\\n\""]]
+    },
+    {
+      "name": "missing input file",
+      "definition": "a27916bb00d5cbb0516a79fcb623795f70dff97bcef538d601e4f58ac791aa9c",
+      "run": [
+        {
+          "argv": ["patch", "-i", "missing.diff"],
+          "status": 2,
+          "stdout": "",
+          "stderr": "/usr/bin/patch: **** Can't open patch file missing.diff : No such file or directory\n"
+        }
+      ],
+      "files": []
+    }
+  ]
+}

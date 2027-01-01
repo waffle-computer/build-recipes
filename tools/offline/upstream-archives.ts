@@ -27,6 +27,7 @@ export const UPSTREAM_ARCHIVE_FAMILIES = [
   FAMILY.GIT_WASI,
   FAMILY.GZIP,
   FAMILY.JQ,
+  FAMILY.PATCH,
   FAMILY.PYTHON,
   FAMILY.SQLITE3,
   FAMILY.TAR,
@@ -210,7 +211,7 @@ function familyOwnArchives(
       },
     ]
   }
-  if (family === FAMILY.BINUTILS || family === FAMILY.DIFFUTILS || family === FAMILY.GZIP || family === FAMILY.JQ || family === FAMILY.SQLITE3) {
+  if (family === FAMILY.BINUTILS || family === FAMILY.DIFFUTILS || family === FAMILY.GZIP || family === FAMILY.JQ || family === FAMILY.PATCH || family === FAMILY.SQLITE3) {
     return [pinnedArchive(family, (lock as { upstream: ArchivePin }).upstream)]
   }
   if (family === FAMILY.UTIL_LINUX) {

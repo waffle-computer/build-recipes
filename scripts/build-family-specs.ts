@@ -94,7 +94,7 @@ function offlineRawRebuild(
 
 /** A family with one program. */
 function singleProgramSpec(
-  family: typeof FAMILY.BINUTILS | typeof FAMILY.BTOP | typeof FAMILY.FASTFETCH | typeof FAMILY.FILE | typeof FAMILY.GZIP | typeof FAMILY.SQLITE3 | typeof FAMILY.TREE,
+  family: typeof FAMILY.BINUTILS | typeof FAMILY.BTOP | typeof FAMILY.FASTFETCH | typeof FAMILY.FILE | typeof FAMILY.GZIP | typeof FAMILY.PATCH | typeof FAMILY.SQLITE3 | typeof FAMILY.TREE,
   target: WasiTarget,
 ): FamilyProducerSpec {
   return oneRouteSpec(family, target)
@@ -257,6 +257,7 @@ export function buildFamilySpecs(): Readonly<Record<OnboardedFamily, FamilyProdu
     [FAMILY.FASTFETCH]: singleProgramSpec(FAMILY.FASTFETCH, wasiTarget),
     [FAMILY.FILE]: singleProgramSpec(FAMILY.FILE, wasiTarget),
     [FAMILY.GZIP]: singleProgramSpec(FAMILY.GZIP, wasiTarget),
+    [FAMILY.PATCH]: singleProgramSpec(FAMILY.PATCH, wasiTarget),
     coreutils: {
       family: "coreutils",
       prepareSteps: [

@@ -34,6 +34,7 @@ export const ONBOARDED_FAMILIES_LIST = [
   FAMILY.HOSTCTL,
   FAMILY.INIT,
   FAMILY.JQ,
+  FAMILY.PATCH,
   FAMILY.PYTHON,
   FAMILY.RIPGREP,
   FAMILY.SED,
@@ -347,6 +348,22 @@ export const FAMILY_LICENSE_METADATA: Readonly<Record<KnownFamily, FamilyLicense
       },
     ],
   },
+  [FAMILY.PATCH]: {
+    declaredSpdx:
+      "MIT AND GPL-3.0-or-later AND LGPL-3.0-or-later AND LGPL-2.1-or-later AND LGPL-2.0-or-later",
+    packageLicenseFiles: [
+      { sourceRelative: "LICENSE", publicFilename: "patch-license-LICENSE.txt" },
+      {
+        sourceRelative: "licenses/LICENSE.GPL-3.0.txt",
+        publicFilename: "patch-license-LICENSE.GPL-3.0.txt",
+      },
+    ],
+    // Gnulib files keep the license their own header names.
+    extraLicenseFiles: ["LGPL-3.0", "LGPL-2.1", "LGPL-2.0"].map((name) => ({
+      sourceRelative: `licenses/LICENSE.${name}.txt`,
+      publicFilename: `patch-license-LICENSE.${name}.txt`,
+    })),
+  },
   python: {
     declaredSpdx: "MIT AND PSF-2.0",
     packageLicenseFiles: [
@@ -457,6 +474,7 @@ export const FAMILY_BUILD_GATES: Readonly<Record<KnownFamily, readonly string[]>
   hostctl: ["hostctl:build", "hostctl:notices"],
   init: ["init:build", "init:notices"],
   jq: ["jq:prepare", "jq:build:native", "jq:build", "jq:notices"],
+  [FAMILY.PATCH]: ["patch:prepare", "patch:build", "patch:notices"],
   python: ["python:prepare", "python:build", "python:notices"],
   ripgrep: [
     "ripgrep:prepare",
@@ -545,6 +563,7 @@ export const FAMILY_VERIFY_GATES: Readonly<Record<KnownFamily, readonly string[]
     "jq:test:wasi",
     "jq:typecheck",
   ],
+  [FAMILY.PATCH]: ["patch:test:source", "patch:test:wasi", "patch:typecheck"],
   python: [
     "python:test:unit",
     "python:test:composition",
@@ -584,6 +603,7 @@ export const FAMILY_RESTORE_GATES: Readonly<Record<OnboardedFamily, readonly str
   hostctl: ["hostctl:staged-cache:restore", "hostctl:notices"],
   init: ["init:staged-cache:restore", "init:notices"],
   jq: ["jq:staged-cache:restore", "jq:prepare", "jq:build:native", "jq:notices"],
+  [FAMILY.PATCH]: ["patch:staged-cache:restore", "patch:prepare", "patch:notices"],
   python: ["python:staged-cache:restore", "python:prepare", "python:notices"],
   ripgrep: ["ripgrep:staged-cache:restore", "ripgrep:prepare", "ripgrep:fetch", "ripgrep:notices"],
   sed: ["sed:staged-cache:restore", "sed:notices"],
@@ -615,6 +635,7 @@ export const FAMILY_EXTRA_EVIDENCE_FILES: Readonly<Record<KnownFamily, readonly 
   hostctl: [],
   init: [],
   jq: ["dist/jq.sizes.json"],
+  [FAMILY.PATCH]: ["dist/patch.sizes.json"],
   python: [],
   ripgrep: [],
   sed: [],
@@ -1108,6 +1129,19 @@ function familyOwnUpstreams(
         version: onig.version,
         declaredSpdx: onig.license,
         licenseTextPaths: ["jq-license-oniguruma-COPYING.txt"],
+      },
+    ]
+  }
+  if (family === FAMILY.PATCH) {
+    const { upstream } = raw as SingleUpstreamLock
+    return [
+      {
+        name: upstream.name,
+        version: upstream.version,
+        declaredSpdx: upstream.license,
+        licenseTextPaths: ["GPL-3.0", "LGPL-3.0", "LGPL-2.1", "LGPL-2.0"].map(
+          (name) => `patch-license-LICENSE.${name}.txt`,
+        ),
       },
     ]
   }
