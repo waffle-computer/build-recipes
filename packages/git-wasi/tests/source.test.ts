@@ -90,6 +90,13 @@ test("WASI Git build wires fork profile, command-cwd, exnref SjLj flags, and zer
   let makeLocale: string | undefined
   const verified: Array<{ wasmPath: string; sdk: string }> = []
 
+  // Exercise the override even on hosts that already build in the C locale.
+  const locale = process.env.LC_ALL
+  context.after(() => {
+    if (locale === undefined) delete process.env.LC_ALL
+    else process.env.LC_ALL = locale
+  })
+  process.env.LC_ALL = "en_US.UTF-8"
   const built = await buildWasiGit({
     recipe: fixture.recipe,
     releaseDir,
@@ -127,9 +134,10 @@ test("WASI Git build wires fork profile, command-cwd, exnref SjLj flags, and zer
   assert.ok(capturedConfigMak.includes(`--target=${WASI_THREADS_TARGET}`))
   assert.ok(capturedConfigMak.includes(`--sysroot=${fixture.config.sysroot}`))
   assert.match(capturedConfigMak, /-pthread/)
+  assert.ok(capturedConfigMak.includes(fixture.config.socketsObject), capturedConfigMak)
   assert.doesNotMatch(
     capturedConfigMak,
-    /NO_PTHREADS|pthread_exit|-include|allow-undefined|waffle-(fork|locks|sockets)\.o/,
+    /NO_PTHREADS|pthread_exit|-include|allow-undefined|NO_UNIX_SOCKETS|waffle-(fork|locks)\.o/,
   )
   assert.match(capturedConfigMak, /stack-size=1048576/)
   assert.match(
@@ -189,6 +197,7 @@ test(
     const config = wasiBuildConfiguration(gitWasiRecipe, {
       profile: true,
       forkProfile: "continuation",
+      sockets: true,
     })
     assert.equal(receipt.libcRecipeIdentity, config.identity)
     assert.equal(
@@ -197,6 +206,7 @@ test(
     )
     assert.equal(receipt.processObjectSha256, sha256Hex(readFileSync(config.processObject)))
     assert.equal(receipt.forkObjectSha256, sha256Hex(readFileSync(config.forkObject)))
+    assert.equal(receipt.socketsObjectSha256, sha256Hex(readFileSync(config.socketsObject)))
     assert.deepEqual(JSON.parse(readPkg("dist/git.source.json")), lock)
     const prepared = validatePreparedProgram(derivation, bytes).receipt
     assert.equal(prepared.profile, "supervised-thread")
@@ -231,12 +241,7 @@ test(
     ]) {
       assert.ok(procImports.includes(required), `git.wasm missing runtime_proc.${required}`)
     }
-    assert.ok(
-      !imports.some(
-        (entry) =>
-          entry.module === "runtime_net" || entry.module === "wafflify" || entry.name === "flock",
-      ),
-    )
+    assert.ok(!imports.some((entry) => entry.module === "wafflify" || entry.name === "flock"))
     assert.ok(
       !procImports.some((name) => ["fork_begin", "fork_exit", "fork_restore"].includes(name)),
     )

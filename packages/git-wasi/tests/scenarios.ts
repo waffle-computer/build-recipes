@@ -239,7 +239,16 @@ export const LOCAL_SCENARIOS: readonly GitScenario[] = [
   {
     name: "diff-no-index",
     area: "diff",
-    steps: [w("x", "1\n2\n"), w("y", "1\n3\n"), g("diff", "--no-index", "x", "y")],
+    steps: [
+      {
+        kind: "git",
+        args: ["config", "--local", "--get", "core.repositoryformatversion"],
+        expectExit: 128,
+      },
+      w("x", "1\n2\n"),
+      w("y", "1\n3\n"),
+      g("diff", "--no-index", "x", "y"),
+    ],
   },
   {
     name: "diff-external",

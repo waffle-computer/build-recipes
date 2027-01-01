@@ -1,4 +1,5 @@
 import type { FamilyAcceptanceCase, FamilyAcceptanceSession } from "../acceptance/session.ts"
+import { cacheCase } from "../../packages/git-wasi/tests/credential-cache.ts"
 import { FAMILY } from "../release-schema.ts"
 import {
   ATTRIBUTES,
@@ -256,4 +257,5 @@ export const gitThreadCases: readonly FamilyAcceptanceCase[] = [
     family: FAMILY.GIT_WASI,
     run: maintenance,
   },
+  cacheCase,
 ]
