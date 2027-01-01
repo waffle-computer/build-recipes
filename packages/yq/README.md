@@ -31,7 +31,7 @@ One module, `github.com/hashicorp/hcl/v2`, is under the Mozilla Public License 2
 
 ## Differences from Linux
 
-- Go begins the kernel's messages with a capital letter in a program for WASI: `open a.yaml: No such file or directory`.
+- Go has other texts for the kernel's errors in a WASI program. They begin with a capital letter, as in `open a.yaml: No such file or directory`, and some have other words, such as `Too many symbolic links` for `too many levels of symbolic links`. `yq -i ''` says `Invalid argument`, where Linux reports a missing file.
 - yq never colors its output by itself, because the module that looks for a terminal always answers no. `-C` turns colors on.
 - `tz("Asia/Tokyo")` needs `ZONEINFO=/usr/share/zoneinfo` in the environment. Go's library looks for no time zones in a WASI program. `tz("UTC")` works without.
 - The `system` operator can't start programs, even with `--security-enable-system-operator`. Go has no processes for WASI.
