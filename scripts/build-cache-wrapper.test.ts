@@ -1,30 +1,30 @@
-import { expect, setDefaultTimeout, test } from "bun:test"
-import { spawnSync } from "node:child_process"
-import { mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs"
-import { tmpdir } from "node:os"
-import { join, resolve } from "node:path"
+import { expect, setDefaultTimeout, test } from "bun:test";
+import { spawnSync } from "node:child_process";
+import { mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
 
 /** The tests start other processes, which can take seconds on a busy machine. */
-setDefaultTimeout(60_000)
+setDefaultTimeout(60_000);
 
-const wrapper = resolve(import.meta.dirname, "with-build-cache.sh")
+const wrapper = resolve(import.meta.dirname, "with-build-cache.sh");
 
 test.skipIf(process.platform === "win32")(
   "a mounted but unwritable cache falls back without overriding an explicit directory",
   () => {
-    const scratch = mkdtempSync(join(tmpdir(), "waffle-build-cache-"))
+    const scratch = mkdtempSync(join(tmpdir(), "waffle-build-cache-"));
     try {
       const tool = (toolName: string, body: string) =>
-        writeFileSync(join(scratch, toolName), `#!/bin/sh\n${body}\n`, { mode: 0o755 })
-      tool("mountpoint", "exit 0")
-      tool("mkdir", "exit 1")
-      tool("sccache", 'test "$1" = --stop-server && echo "$SCCACHE_SERVER_UDS"')
-      const explicit = join(scratch, "custom cache")
+        writeFileSync(join(scratch, toolName), `#!/bin/sh\n${body}\n`, { mode: 0o755 });
+      tool("mountpoint", "exit 0");
+      tool("mkdir", "exit 1");
+      tool("sccache", 'test "$1" = --stop-server && echo "$SCCACHE_SERVER_UDS"');
+      const explicit = join(scratch, "custom cache");
       const cases = [
         [undefined, "unset"],
         ["", "unset"],
         [explicit, explicit],
-      ] as const
+      ] as const;
       for (const [value, expected] of cases) {
         const result = spawnSync(
           "bash",
@@ -42,16 +42,16 @@ test.skipIf(process.platform === "win32")(
               SCCACHE_DIR: value,
             },
           },
-        )
-        expect(result.status, result.stderr).toBe(47)
-        const [selected, server, stopped] = result.stdout.trim().split("\n")
-        expect(selected).toBe(expected)
-        expect(server?.startsWith(join(scratch, "sc."))).toBe(true)
-        expect(stopped).toBe(server)
-        expect(readdirSync(scratch).some((entry) => entry.startsWith("sc."))).toBe(false)
+        );
+        expect(result.status, result.stderr).toBe(47);
+        const [selected, server, stopped] = result.stdout.trim().split("\n");
+        expect(selected).toBe(expected);
+        expect(server?.startsWith(join(scratch, "sc."))).toBe(true);
+        expect(stopped).toBe(server);
+        expect(readdirSync(scratch).some((entry) => entry.startsWith("sc."))).toBe(false);
       }
     } finally {
-      rmSync(scratch, { recursive: true, force: true })
+      rmSync(scratch, { recursive: true, force: true });
     }
   },
-)
+);

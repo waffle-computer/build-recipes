@@ -1,4 +1,4 @@
-import assert from "node:assert/strict"
+import assert from "node:assert/strict";
 import {
   existsSync,
   mkdirSync,
@@ -7,17 +7,17 @@ import {
   rmSync,
   symlinkSync,
   writeFileSync,
-} from "node:fs"
-import { tmpdir } from "node:os"
-import { dirname, extname, join, resolve } from "node:path"
-import { fileURLToPath } from "node:url"
-import { waffle } from "@waffle-os/runtime/vite"
-import { build as viteBuild } from "vite"
+} from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, extname, join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+import { waffle } from "@waffle-os/runtime/vite";
+import { build as viteBuild } from "vite";
 import {
   chromiumWebGpuLaunchOptions,
   verifyWebGpuAdapter,
   WEBGPU_ADAPTER_MODE,
-} from "../packages/webgpu-sdk/tests/chromium-webgpu-adapter.ts"
+} from "../packages/webgpu-sdk/tests/chromium-webgpu-adapter.ts";
 import {
   CONSUMER_TRANSPORT,
   ENCODED_SHA256_MISMATCH_PREFIX,
@@ -36,8 +36,8 @@ import {
   verifyProgramPayloadBytes,
   type ConsumerTransport,
   type ResolvedCatalogPayload,
-} from "./program-registry-consumer-client.ts"
-import { navigateTestPage } from "../tools/browser/navigate-test-page.ts"
+} from "./program-registry-consumer-client.ts";
+import { navigateTestPage } from "../tools/browser/navigate-test-page.ts";
 import {
   BROWSER_ENGINE,
   CATALOG_MAX_BYTES,
@@ -45,7 +45,7 @@ import {
   type ProgramReleaseCatalog,
   type ReleaseFamily,
   type ReleaseProgram,
-} from "../tools/release-schema.ts"
+} from "../tools/release-schema.ts";
 import {
   assertProbeExpectation,
   KNOWN_REFUSAL_MARKERS,
@@ -56,7 +56,7 @@ import {
   type ConsumerCommandSpec,
   type ProbeExpectation,
   type RefusalReason,
-} from "./qualification-policy.ts"
+} from "./qualification-policy.ts";
 
 export {
   CONSUMER_TRANSPORT,
@@ -76,60 +76,60 @@ export {
   verifyProgramPayloadBytes,
   type ConsumerTransport,
   type ResolvedCatalogPayload,
-}
+};
 
 export interface ConsumerQualificationRun {
-  readonly catalogUrl: string
-  readonly catalogSha256: string
-  readonly transport?: ConsumerTransport
-  readonly command: ConsumerCommandSpec
-  readonly expectation: ProbeExpectation
-  readonly failureUrl: string
-  readonly httpErrorUrl: string
+  readonly catalogUrl: string;
+  readonly catalogSha256: string;
+  readonly transport?: ConsumerTransport;
+  readonly command: ConsumerCommandSpec;
+  readonly expectation: ProbeExpectation;
+  readonly failureUrl: string;
+  readonly httpErrorUrl: string;
 }
 
 export interface ConsumerQualificationOptions extends ConsumerQualificationRun {
-  readonly engine: BrowserEngine
-  readonly scratchRoot?: string
+  readonly engine: BrowserEngine;
+  readonly scratchRoot?: string;
 }
 
 export interface ConsumerQualificationBatchOptions {
-  readonly engine: BrowserEngine
-  readonly runs: readonly ConsumerQualificationRun[]
-  readonly scratchRoot?: string
+  readonly engine: BrowserEngine;
+  readonly runs: readonly ConsumerQualificationRun[];
+  readonly scratchRoot?: string;
 }
 
 export interface ConsumerPageOutcome {
-  readonly isolated: boolean
+  readonly isolated: boolean;
   readonly support: {
-    readonly worker: boolean
-    readonly sharedArrayBuffer: boolean
-  }
-  readonly catalogStatus: number
-  readonly catalogSha256: string
-  readonly transport: ConsumerTransport
-  readonly upfrontFetches: readonly string[]
-  readonly fetchedUrls: readonly string[]
+    readonly worker: boolean;
+    readonly sharedArrayBuffer: boolean;
+  };
+  readonly catalogStatus: number;
+  readonly catalogSha256: string;
+  readonly transport: ConsumerTransport;
+  readonly upfrontFetches: readonly string[];
+  readonly fetchedUrls: readonly string[];
   readonly command: {
     /** The runtime's exit kind, or a sentinel when `runtime.run()` threw or reported no exit. */
-    readonly exitKind: string
+    readonly exitKind: string;
     /** Exit code of an ordinary exit; -1 otherwise. */
-    readonly status: number
-    readonly stdout: string
-    readonly stderr: string
-    readonly stopRequested: string | null
-    readonly startFailure: string
-  }
-  readonly failureRejected: boolean
-  readonly failureMessage: string
-  readonly httpErrorRejectedAsIntegrity: boolean
-  readonly httpErrorMessage: string
-  readonly disposed: boolean
+    readonly status: number;
+    readonly stdout: string;
+    readonly stderr: string;
+    readonly stopRequested: string | null;
+    readonly startFailure: string;
+  };
+  readonly failureRejected: boolean;
+  readonly failureMessage: string;
+  readonly httpErrorRejectedAsIntegrity: boolean;
+  readonly httpErrorMessage: string;
+  readonly disposed: boolean;
 }
 
 export interface ConsumerQualificationResult extends ConsumerPageOutcome {
-  readonly engine: BrowserEngine
-  readonly version: string
+  readonly engine: BrowserEngine;
+  readonly version: string;
 }
 
 const MIME_TYPES: Readonly<Record<string, string>> = {
@@ -139,21 +139,21 @@ const MIME_TYPES: Readonly<Record<string, string>> = {
   ".css": "text/css; charset=utf-8",
   ".wasm": "application/wasm",
   ".json": "application/json",
-}
+};
 
-const CONSUMER_CLIENT_MODULE = resolve(import.meta.dirname, "program-registry-consumer-client.ts")
+const CONSUMER_CLIENT_MODULE = resolve(import.meta.dirname, "program-registry-consumer-client.ts");
 const WAYLAND_COMPOSITOR_MODULE = resolve(
   import.meta.dirname,
   "../packages/wink/tests/wayland-compositor.ts",
-)
-const WAYLAND_SOCKET_NAME = "wayland-0"
-const WAYLAND_RUNTIME_DIR = "/run"
-const DISPLAY_CANVAS_SIZE = 256
-const NAVIGATION_TIMEOUT_MS = 30_000
+);
+const WAYLAND_SOCKET_NAME = "wayland-0";
+const WAYLAND_RUNTIME_DIR = "/run";
+const DISPLAY_CANVAS_SIZE = 256;
+const NAVIGATION_TIMEOUT_MS = 30_000;
 
 function consumerEntrySource(): string {
-  const clientImport = JSON.stringify(CONSUMER_CLIENT_MODULE)
-  const compositorImport = JSON.stringify(WAYLAND_COMPOSITOR_MODULE)
+  const clientImport = JSON.stringify(CONSUMER_CLIENT_MODULE);
+  const compositorImport = JSON.stringify(WAYLAND_COMPOSITOR_MODULE);
   return `import { createRuntime, probeRuntimeSupport } from "@waffle-os/runtime";
 import { defineProgramPackage, installPrograms } from "@waffle-os/runtime/programs";
 import { startWinkWaylandCompositor } from ${compositorImport};
@@ -404,22 +404,22 @@ async function qualify() {
 }
 
 globalThis.registryQualification = qualify();
-`
+`;
 }
 
 function installedRuntimeRoot(): string {
-  let directory = dirname(fileURLToPath(import.meta.resolve("@waffle-os/runtime")))
+  let directory = dirname(fileURLToPath(import.meta.resolve("@waffle-os/runtime")));
   while (!existsSync(resolve(directory, "package.json"))) {
-    directory = dirname(directory)
+    directory = dirname(directory);
   }
-  return realpathSync(directory)
+  return realpathSync(directory);
 }
 
 function ensureConsumerRuntimeLink(projectDir: string): void {
-  const target = join(projectDir, "node_modules", "@waffle-os", "runtime")
-  if (existsSync(target)) return
-  mkdirSync(dirname(target), { recursive: true })
-  symlinkSync(installedRuntimeRoot(), target, "dir")
+  const target = join(projectDir, "node_modules", "@waffle-os", "runtime");
+  if (existsSync(target)) return;
+  mkdirSync(dirname(target), { recursive: true });
+  symlinkSync(installedRuntimeRoot(), target, "dir");
 }
 
 /**
@@ -427,19 +427,19 @@ function ensureConsumerRuntimeLink(projectDir: string): void {
  * also builds the runtime's Workers and tools into the site.
  */
 export async function buildConsumerViteSite(projectDir: string): Promise<string> {
-  const root = resolve(projectDir)
-  mkdirSync(root, { recursive: true })
-  ensureConsumerRuntimeLink(root)
+  const root = resolve(projectDir);
+  mkdirSync(root, { recursive: true });
+  ensureConsumerRuntimeLink(root);
   writeFileSync(
     join(root, "package.json"),
     `${JSON.stringify({ name: "waffle-registry-consumer", private: true, type: "module" }, null, 2)}\n`,
-  )
+  );
   writeFileSync(
     join(root, "index.html"),
     '<!doctype html><html><body><script type="module" src="/main.ts"></script></body></html>\n',
-  )
-  writeFileSync(join(root, "main.ts"), consumerEntrySource())
-  const outDir = join(root, "dist")
+  );
+  writeFileSync(join(root, "main.ts"), consumerEntrySource());
+  const outDir = join(root, "dist");
   await viteBuild({
     root,
     logLevel: "silent",
@@ -449,25 +449,25 @@ export async function buildConsumerViteSite(projectDir: string): Promise<string>
       emptyOutDir: true,
       target: "esnext",
     },
-  })
-  assert.ok(existsSync(join(outDir, "index.html")), "Vite build did not emit dist/index.html")
-  return outDir
+  });
+  assert.ok(existsSync(join(outDir, "index.html")), "Vite build did not emit dist/index.html");
+  return outDir;
 }
 
 function serveIsolatedDist(siteDir: string) {
-  const resolvedSite = resolve(siteDir)
+  const resolvedSite = resolve(siteDir);
   return Bun.serve({
     port: 0,
     hostname: "127.0.0.1",
     fetch(request) {
-      const { pathname } = new URL(request.url)
-      const rel = pathname === "/" ? "index.html" : pathname.slice(1)
-      const filePath = resolve(resolvedSite, rel)
+      const { pathname } = new URL(request.url);
+      const rel = pathname === "/" ? "index.html" : pathname.slice(1);
+      const filePath = resolve(resolvedSite, rel);
       if (!filePath.startsWith(`${resolvedSite}/`)) {
-        return new Response("Forbidden", { status: 403 })
+        return new Response("Forbidden", { status: 403 });
       }
       if (!existsSync(filePath)) {
-        return new Response("Not Found", { status: 404 })
+        return new Response("Not Found", { status: 404 });
       }
       return new Response(Bun.file(filePath), {
         headers: {
@@ -477,9 +477,9 @@ function serveIsolatedDist(siteDir: string) {
           "Cross-Origin-Resource-Policy": "same-origin",
           "Cache-Control": "no-store",
         },
-      })
+      });
     },
-  })
+  });
 }
 
 export function selectConsumerProgram(
@@ -487,24 +487,24 @@ export function selectConsumerProgram(
   familyName: string,
   programId: string,
 ): { readonly family: ReleaseFamily; readonly program: ReleaseProgram } {
-  const family = catalog.families.find((entry) => entry.name === familyName)
-  assert.ok(family, `Catalog missing family ${familyName}`)
-  const program = family.programs.find((entry) => entry.id === programId)
-  assert.ok(program, `Catalog family ${familyName} missing program ${programId}`)
-  return { family, program }
+  const family = catalog.families.find((entry) => entry.name === familyName);
+  assert.ok(family, `Catalog missing family ${familyName}`);
+  const program = family.programs.find((entry) => entry.id === programId);
+  assert.ok(program, `Catalog family ${familyName} missing program ${programId}`);
+  return { family, program };
 }
 
 function assertAllowedStderrOnly(stderr: string, allowedPatterns: readonly RegExp[]): void {
-  let residual = stderr
+  let residual = stderr;
   for (const pattern of allowedPatterns) {
-    const flags = pattern.flags.includes("g") ? pattern.flags : `${pattern.flags}g`
-    residual = residual.replace(new RegExp(pattern.source, flags), "")
+    const flags = pattern.flags.includes("g") ? pattern.flags : `${pattern.flags}g`;
+    residual = residual.replace(new RegExp(pattern.source, flags), "");
   }
   assert.equal(
     residual.trim(),
     "",
     `Unexpected stderr diagnostics outside allowed patterns: ${JSON.stringify(residual)}`,
-  )
+  );
 }
 
 function assertRunOutcome(
@@ -515,39 +515,39 @@ function assertRunOutcome(
     command.status,
     spec.expectedStatus,
     `Unexpected command status: stderr=${command.stderr} startFailure=${command.startFailure}`,
-  )
+  );
   if (spec.expectedStdout !== undefined) {
-    assert.equal(command.stdout, spec.expectedStdout)
+    assert.equal(command.stdout, spec.expectedStdout);
   }
   if (spec.expectedStdoutContains !== undefined) {
     assert.ok(
       command.stdout.includes(spec.expectedStdoutContains),
       `Expected stdout to include ${JSON.stringify(spec.expectedStdoutContains)}, got ${JSON.stringify(command.stdout)}`,
-    )
+    );
   }
   if (spec.allowedStderrPatterns !== undefined) {
-    assertAllowedStderrOnly(command.stderr, spec.allowedStderrPatterns)
-    return
+    assertAllowedStderrOnly(command.stderr, spec.allowedStderrPatterns);
+    return;
   }
-  assert.equal(command.stderr, spec.expectedStderr ?? "")
+  assert.equal(command.stderr, spec.expectedStderr ?? "");
 }
 
 function matchedRefusalReasons(
   stderr: string,
   expectation: Extract<ProbeExpectation, { readonly outcome: typeof PROBE_OUTCOME.REFUSE }>,
 ): readonly RefusalReason[] {
-  const matched = new Set<RefusalReason>()
+  const matched = new Set<RefusalReason>();
   if (stderr.includes(expectation.stderrContains)) {
-    matched.add(expectation.reason)
+    matched.add(expectation.reason);
   }
   for (const entry of KNOWN_REFUSAL_MARKERS) {
     if (stderr.includes(entry.marker)) {
-      matched.add(entry.reason)
+      matched.add(entry.reason);
     }
   }
-  const reasons = Array.from(matched)
-  reasons.sort()
-  return reasons
+  const reasons = Array.from(matched);
+  reasons.sort();
+  return reasons;
 }
 
 /**
@@ -560,80 +560,80 @@ export function assertCommandOutcome(
   spec: ConsumerCommandSpec,
   expectation: ProbeExpectation,
 ): void {
-  assertProbeExpectation(expectation, `${spec.family}/${spec.programId}`)
+  assertProbeExpectation(expectation, `${spec.family}/${spec.programId}`);
   assert.equal(
     command.stopRequested,
     null,
     `Command hit the hang cap (${command.stopRequested}) instead of exiting`,
-  )
+  );
   assert.equal(
     command.exitKind,
     ORDINARY_EXIT_KIND,
     `Command did not exit normally (${command.exitKind}): stderr=${command.stderr} startFailure=${command.startFailure}`,
-  )
+  );
   if (expectation.outcome === PROBE_OUTCOME.RUN) {
-    assertRunOutcome(command, spec)
-    return
+    assertRunOutcome(command, spec);
+    return;
   }
   assert.equal(
     command.status,
     expectation.status,
     `Refusal (${expectation.reason}) exited ${command.status}, expected ${expectation.status}`,
-  )
+  );
   assert.ok(
     command.stderr.includes(expectation.stderrContains),
     `Refusal (${expectation.reason}) did not report ${JSON.stringify(expectation.stderrContains)} on stderr: ${JSON.stringify(command.stderr)}`,
-  )
-  const matchedReasons = matchedRefusalReasons(command.stderr, expectation)
+  );
+  const matchedReasons = matchedRefusalReasons(command.stderr, expectation);
   assert.deepEqual(
     matchedReasons,
     [expectation.reason],
     `Refusal (${expectation.reason}) matched contradictory refusal reasons [${matchedReasons.join(", ")}] on stderr: ${JSON.stringify(command.stderr)}`,
-  )
+  );
 }
 
 function assertConsumerPageOutcome(
   outcome: ConsumerPageOutcome,
   options: ConsumerQualificationOptions,
 ): void {
-  assert.equal(outcome.isolated, true, "Consumer page is not cross-origin isolated")
-  assert.equal(outcome.support.worker, true, "probeRuntimeSupport: module worker failed")
-  assert.equal(outcome.support.sharedArrayBuffer, true, "probeRuntimeSupport: no SAB")
-  assert.equal(outcome.catalogStatus, 200, "Consumer catalog status")
-  assert.equal(outcome.catalogSha256, options.catalogSha256, "Consumer catalog digest")
-  assert.deepEqual(outcome.upfrontFetches, [], "Lazy install fetched payloads upfront")
-  assert.ok(outcome.fetchedUrls.length > 0, "Expected lazy fetch on command execution")
-  assertCommandOutcome(outcome.command, options.command, options.expectation)
+  assert.equal(outcome.isolated, true, "Consumer page is not cross-origin isolated");
+  assert.equal(outcome.support.worker, true, "probeRuntimeSupport: module worker failed");
+  assert.equal(outcome.support.sharedArrayBuffer, true, "probeRuntimeSupport: no SAB");
+  assert.equal(outcome.catalogStatus, 200, "Consumer catalog status");
+  assert.equal(outcome.catalogSha256, options.catalogSha256, "Consumer catalog digest");
+  assert.deepEqual(outcome.upfrontFetches, [], "Lazy install fetched payloads upfront");
+  assert.ok(outcome.fetchedUrls.length > 0, "Expected lazy fetch on command execution");
+  assertCommandOutcome(outcome.command, options.command, options.expectation);
   assert.equal(
     outcome.failureRejected,
     true,
     `Corrupt payload probe did not fail encoded SHA-256 check: ${outcome.failureMessage}`,
-  )
+  );
   assert.ok(
     outcome.failureMessage.startsWith(ENCODED_SHA256_MISMATCH_PREFIX),
     `Expected encoded SHA-256 integrity mismatch message, got: ${outcome.failureMessage}`,
-  )
+  );
   assert.equal(
     outcome.httpErrorRejectedAsIntegrity,
     false,
     `HTTP error probe must never pass as an integrity mismatch: ${outcome.httpErrorMessage}`,
-  )
+  );
   assert.ok(
     outcome.httpErrorMessage.startsWith(HTTP_ERROR_PREFIX),
     `Expected HTTP error message from page probe, got: ${outcome.httpErrorMessage}`,
-  )
-  assert.equal(outcome.disposed, true, "Consumer runtime did not dispose cleanly")
+  );
+  assert.equal(outcome.disposed, true, "Consumer runtime did not dispose cleanly");
 }
 
 function assertConsumerRunInputs(run: ConsumerQualificationRun): void {
   assert.ok(
     typeof run.failureUrl === "string" && run.failureUrl.trim().length > 0,
     "qualifyConsumer requires a non-empty failureUrl pointing at an altered-byte fixture",
-  )
+  );
   assert.ok(
     typeof run.httpErrorUrl === "string" && run.httpErrorUrl.trim().length > 0,
     "qualifyConsumer requires a non-empty httpErrorUrl pointing at an HTTP error fixture",
-  )
+  );
 }
 
 export async function runSingleConsumerProbe(
@@ -642,10 +642,10 @@ export async function runSingleConsumerProbe(
   engine: BrowserEngine,
   run: ConsumerQualificationRun,
 ): Promise<ConsumerQualificationResult> {
-  const transport = run.transport ?? CONSUMER_TRANSPORT.RAW
-  const context = await browser.newContext()
+  const transport = run.transport ?? CONSUMER_TRANSPORT.RAW;
+  const context = await browser.newContext();
   try {
-    const page = await context.newPage()
+    const page = await context.newPage();
     const query = new URLSearchParams({
       catalog: run.catalogUrl,
       sha256: run.catalogSha256,
@@ -658,22 +658,22 @@ export async function runSingleConsumerProbe(
       ...(run.command.graphicsDisplay ? { graphicsDisplay: "1" } : {}),
       failureUrl: run.failureUrl,
       httpErrorUrl: run.httpErrorUrl,
-    })
+    });
     if (engine === BROWSER_ENGINE.CHROMIUM && run.command.graphicsDisplay) {
-      await navigateTestPage(page, origin, NAVIGATION_TIMEOUT_MS)
-      await verifyWebGpuAdapter(WEBGPU_ADAPTER_MODE.SWIFTSHADER, page)
+      await navigateTestPage(page, origin, NAVIGATION_TIMEOUT_MS);
+      await verifyWebGpuAdapter(WEBGPU_ADAPTER_MODE.SWIFTSHADER, page);
     }
-    await navigateTestPage(page, `${origin}/?${query.toString()}`, NAVIGATION_TIMEOUT_MS)
+    await navigateTestPage(page, `${origin}/?${query.toString()}`, NAVIGATION_TIMEOUT_MS);
     await page.waitForFunction(() => "registryQualification" in globalThis, undefined, {
       timeout: 60_000,
-    })
+    });
     const outcome = (await page.evaluate(
       () => (globalThis as { registryQualification?: Promise<unknown> }).registryQualification,
-    )) as ConsumerPageOutcome
-    assertConsumerPageOutcome(outcome, { ...run, engine })
-    return { engine, version: browser.version(), ...outcome }
+    )) as ConsumerPageOutcome;
+    assertConsumerPageOutcome(outcome, { ...run, engine });
+    return { engine, version: browser.version(), ...outcome };
   } finally {
-    await context.close()
+    await context.close();
   }
 }
 
@@ -682,9 +682,9 @@ async function runConsumerProbeBatch(
   origin: string,
   runs: readonly ConsumerQualificationRun[],
 ): Promise<ConsumerQualificationResult[]> {
-  const playwright = await import("playwright")
+  const playwright = await import("playwright");
   const needsSwiftShader =
-    engine === BROWSER_ENGINE.CHROMIUM && runs.some((run) => run.command.graphicsDisplay === true)
+    engine === BROWSER_ENGINE.CHROMIUM && runs.some((run) => run.command.graphicsDisplay === true);
   const launchOptions = needsSwiftShader
     ? {
         ...chromiumWebGpuLaunchOptions(WEBGPU_ADAPTER_MODE.SWIFTSHADER),
@@ -697,16 +697,16 @@ async function runConsumerProbeBatch(
         handleSIGINT: false,
         handleSIGTERM: false,
         handleSIGHUP: false,
-      }
-  const browser = await playwright[engine].launch(launchOptions)
+      };
+  const browser = await playwright[engine].launch(launchOptions);
   try {
-    const results: ConsumerQualificationResult[] = []
+    const results: ConsumerQualificationResult[] = [];
     for (const run of runs) {
-      results.push(await runSingleConsumerProbe(browser, origin, engine, run))
+      results.push(await runSingleConsumerProbe(browser, origin, engine, run));
     }
-    return results
+    return results;
   } finally {
-    await browser.close()
+    await browser.close();
   }
 }
 
@@ -717,22 +717,22 @@ async function runConsumerProbeBatch(
 export async function qualifyConsumers(
   options: ConsumerQualificationBatchOptions,
 ): Promise<ConsumerQualificationResult[]> {
-  assert.ok(options.runs.length > 0, "qualifyConsumers requires at least one consumer probe run")
+  assert.ok(options.runs.length > 0, "qualifyConsumers requires at least one consumer probe run");
   for (const run of options.runs) {
-    assertConsumerRunInputs(run)
+    assertConsumerRunInputs(run);
   }
-  const scratchParent = options.scratchRoot ?? process.env.RUNNER_TEMP ?? tmpdir()
-  mkdirSync(scratchParent, { recursive: true })
-  const projectDir = mkdtempSync(join(scratchParent, "waffle-registry-consumer-"))
-  let server: ReturnType<typeof Bun.serve> | undefined
+  const scratchParent = options.scratchRoot ?? process.env.RUNNER_TEMP ?? tmpdir();
+  mkdirSync(scratchParent, { recursive: true });
+  const projectDir = mkdtempSync(join(scratchParent, "waffle-registry-consumer-"));
+  let server: ReturnType<typeof Bun.serve> | undefined;
   try {
-    const siteDir = await buildConsumerViteSite(projectDir)
-    server = serveIsolatedDist(siteDir)
-    const origin = `http://127.0.0.1:${server.port}`
-    return await runConsumerProbeBatch(options.engine, origin, options.runs)
+    const siteDir = await buildConsumerViteSite(projectDir);
+    server = serveIsolatedDist(siteDir);
+    const origin = `http://127.0.0.1:${server.port}`;
+    return await runConsumerProbeBatch(options.engine, origin, options.runs);
   } finally {
-    await server?.stop(true)
-    rmSync(projectDir, { recursive: true, force: true })
+    await server?.stop(true);
+    rmSync(projectDir, { recursive: true, force: true });
   }
 }
 
@@ -750,6 +750,6 @@ export async function qualifyConsumer(
     engine: options.engine,
     runs: [options],
     scratchRoot: options.scratchRoot,
-  })
-  return results[0]!
+  });
+  return results[0]!;
 }

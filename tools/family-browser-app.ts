@@ -1,10 +1,10 @@
-import { createRuntime, type Runtime } from "@waffle-os/runtime"
-import { createPythonPayload } from "../packages/python/src/python-payload.ts"
-import type { PythonStdlib } from "../packages/python/src/stdlib-tar.ts"
-import type { FamilyAcceptanceSession } from "./acceptance/session.ts"
-import { acceptanceCasesForFamilies } from "./family-acceptance.ts"
-import { errorText } from "./acceptance/error-text.ts"
-import { FamilyBrowserRoute } from "./browser/family-browser-routes.ts"
+import { createRuntime, type Runtime } from "@waffle-os/runtime";
+import { createPythonPayload } from "../packages/python/src/python-payload.ts";
+import type { PythonStdlib } from "../packages/python/src/stdlib-tar.ts";
+import type { FamilyAcceptanceSession } from "./acceptance/session.ts";
+import { acceptanceCasesForFamilies } from "./family-acceptance.ts";
+import { errorText } from "./acceptance/error-text.ts";
+import { FamilyBrowserRoute } from "./browser/family-browser-routes.ts";
 import {
   executeBrowserQualificationManifest,
   type BrowserBorrowedStdlibMember,
@@ -15,18 +15,18 @@ import {
   type BrowserPythonStdlibDescriptor,
   type BrowserQualificationManifest,
   type PythonScopeHooks,
-} from "./browser/family-browser-scopes.ts"
-import { DnsWorld, pageDnsTransport } from "./network-fixtures/dns-world.ts"
-import { pageTransport, UdpEgressWorld } from "./network-fixtures/udp-egress-world.ts"
+} from "./browser/family-browser-scopes.ts";
+import { DnsWorld, pageDnsTransport } from "./network-fixtures/dns-world.ts";
+import { pageTransport, UdpEgressWorld } from "./network-fixtures/udp-egress-world.ts";
 import {
   fetchVerifiedPayloadFiles,
   hydrateMountedPayloads,
   readResponseBytesBounded,
   sha256HexWeb,
   type MountedPayloadFiles,
-} from "./payloads/browser-payload.ts"
-import type { PythonStdlibDescriptor } from "./payloads/python-descriptor.ts"
-import { FAMILY } from "./release-schema.ts"
+} from "./payloads/browser-payload.ts";
+import type { PythonStdlibDescriptor } from "./payloads/python-descriptor.ts";
+import { FAMILY } from "./release-schema.ts";
 
 export type {
   BrowserBorrowedStdlibMember,
@@ -35,74 +35,74 @@ export type {
   BrowserProgramDescriptor,
   BrowserPythonStdlibDescriptor,
   BrowserQualificationManifest,
-}
+};
 
-const OWNED_PYTHON_PROBE_PATH = "/usr/local/lib/python3.15/os.py"
-const PYTHON_WASM_ROUTE = "/dist/python/python.wasm"
-const HTTP_OK = 200
+const OWNED_PYTHON_PROBE_PATH = "/usr/local/lib/python3.15/os.py";
+const PYTHON_WASM_ROUTE = "/dist/python/python.wasm";
+const HTTP_OK = 200;
 
 function decodeBase64(encoded: string): Uint8Array {
-  const binary = atob(encoded)
-  const bytes = new Uint8Array(binary.length)
+  const binary = atob(encoded);
+  const bytes = new Uint8Array(binary.length);
   for (let index = 0; index < binary.length; index += 1) {
-    bytes[index] = binary.charCodeAt(index)
+    bytes[index] = binary.charCodeAt(index);
   }
-  return bytes
+  return bytes;
 }
 
 function bytesEqual(left: Uint8Array, right: Uint8Array): boolean {
-  if (left.byteLength !== right.byteLength) return false
+  if (left.byteLength !== right.byteLength) return false;
   for (let index = 0; index < left.byteLength; index += 1) {
-    if (left[index] !== right[index]) return false
+    if (left[index] !== right[index]) return false;
   }
-  return true
+  return true;
 }
 
 function extractFetchUrlString(input: RequestInfo | URL): string {
-  if (typeof input === "string") return input
-  if (input instanceof URL) return input.href
-  return input.url
+  if (typeof input === "string") return input;
+  if (input instanceof URL) return input.href;
+  return input.url;
 }
 
 function installAssetFetchObserver(): {
-  readonly observedAssetPaths: string[]
-  readonly restore: () => void
+  readonly observedAssetPaths: string[];
+  readonly restore: () => void;
 } {
-  const observedAssetPaths: string[] = []
-  const originalFetch = globalThis.fetch.bind(globalThis)
+  const observedAssetPaths: string[] = [];
+  const originalFetch = globalThis.fetch.bind(globalThis);
   globalThis.fetch = ((input: RequestInfo | URL, init?: RequestInit) => {
-    const parsed = new URL(extractFetchUrlString(input), location.href)
+    const parsed = new URL(extractFetchUrlString(input), location.href);
     if (parsed.pathname.startsWith("/dist/") || parsed.pathname.startsWith("/evidence/")) {
-      observedAssetPaths.push(parsed.pathname)
+      observedAssetPaths.push(parsed.pathname);
     }
-    return originalFetch(input, init)
-  }) as typeof fetch
+    return originalFetch(input, init);
+  }) as typeof fetch;
   return {
     observedAssetPaths,
     restore: () => {
-      globalThis.fetch = originalFetch
+      globalThis.fetch = originalFetch;
     },
-  }
+  };
 }
 
 async function fetchVerifiedWasm(program: BrowserHelper): Promise<Uint8Array> {
-  const response = await fetch(program.url)
+  const response = await fetch(program.url);
   if (response.status !== HTTP_OK) {
-    throw new Error(`Failed to fetch ${program.url}: HTTP ${response.status}`)
+    throw new Error(`Failed to fetch ${program.url}: HTTP ${response.status}`);
   }
-  const bytes = await readResponseBytesBounded(response, program.bytes, program.id)
+  const bytes = await readResponseBytesBounded(response, program.bytes, program.id);
   if (bytes.byteLength !== program.bytes) {
     throw new Error(
       `Verified byte length mismatch for ${program.id}: ${bytes.byteLength} !== ${program.bytes}`,
-    )
+    );
   }
-  const actualSha = await sha256HexWeb(bytes)
+  const actualSha = await sha256HexWeb(bytes);
   if (actualSha !== program.sha256) {
     throw new Error(
       `Verified SHA-256 mismatch for ${program.id}: ${actualSha} !== ${program.sha256}`,
-    )
+    );
   }
-  return bytes
+  return bytes;
 }
 
 function toPythonStdlib(descriptor: PythonStdlibDescriptor): PythonStdlib {
@@ -113,41 +113,41 @@ function toPythonStdlib(descriptor: PythonStdlibDescriptor): PythonStdlib {
     tarBytes: descriptor.tarBytes,
     payloadFiles: descriptor.payloadCount,
     payloadBytes: descriptor.payloadBytes,
-  }
+  };
 }
 
 async function seedBorrowedPythonMember(
   session: FamilyAcceptanceSession,
   borrowed: BrowserBorrowedStdlibMember,
 ): Promise<void> {
-  const existingOwned = await session.filesystem.lookup(OWNED_PYTHON_PROBE_PATH)
+  const existingOwned = await session.filesystem.lookup(OWNED_PYTHON_PROBE_PATH);
   if (existingOwned !== undefined) {
-    throw new Error("Python stdlib was hydrated before first execution")
+    throw new Error("Python stdlib was hydrated before first execution");
   }
-  const existingBorrowed = await session.filesystem.lookup(borrowed.path)
+  const existingBorrowed = await session.filesystem.lookup(borrowed.path);
   if (existingBorrowed !== undefined) {
-    throw new Error(`Python stdlib member ${borrowed.path} already existed before seeding`)
+    throw new Error(`Python stdlib member ${borrowed.path} already existed before seeding`);
   }
-  const parent = borrowed.path.slice(0, borrowed.path.lastIndexOf("/"))
-  if (parent.length > 0) await session.filesystem.mkdirp(parent)
-  await session.filesystem.writeFile(borrowed.path, decodeBase64(borrowed.contentBase64))
+  const parent = borrowed.path.slice(0, borrowed.path.lastIndexOf("/"));
+  if (parent.length > 0) await session.filesystem.mkdirp(parent);
+  await session.filesystem.writeFile(borrowed.path, decodeBase64(borrowed.contentBase64));
 }
 
 function verifyPythonFetchCounts(
   observedAssetPaths: readonly string[],
   pythonStdlib: BrowserPythonStdlibDescriptor,
 ): void {
-  const archiveFetches = observedAssetPaths.filter((entry) => entry === pythonStdlib.url)
+  const archiveFetches = observedAssetPaths.filter((entry) => entry === pythonStdlib.url);
   if (archiveFetches.length !== 1) {
     throw new Error(
       `Expected exactly 1 lazy fetch of ${pythonStdlib.url}, observed ${archiveFetches.length}`,
-    )
+    );
   }
-  const wasmFetches = observedAssetPaths.filter((entry) => entry === PYTHON_WASM_ROUTE)
+  const wasmFetches = observedAssetPaths.filter((entry) => entry === PYTHON_WASM_ROUTE);
   if (wasmFetches.length !== 1) {
     throw new Error(
       `Expected exactly 1 lazy fetch of ${PYTHON_WASM_ROUTE}, observed ${wasmFetches.length}`,
-    )
+    );
   }
 }
 
@@ -156,25 +156,25 @@ async function verifyPythonDisposalCleanup(
   pythonPayload: ReturnType<typeof createPythonPayload>,
   borrowed: BrowserBorrowedStdlibMember,
 ): Promise<void> {
-  const presentBeforeDispose = await runtime.filesystem.lookup(OWNED_PYTHON_PROBE_PATH)
+  const presentBeforeDispose = await runtime.filesystem.lookup(OWNED_PYTHON_PROBE_PATH);
   if (presentBeforeDispose === undefined) {
     throw new Error(
       `Owned stdlib file ${OWNED_PYTHON_PROBE_PATH} was missing before Python payload disposal`,
-    )
+    );
   }
-  const expectedBorrowedBytes = decodeBase64(borrowed.contentBase64)
-  await pythonPayload.dispose()
-  const removed = await runtime.filesystem.lookup(OWNED_PYTHON_PROBE_PATH)
+  const expectedBorrowedBytes = decodeBase64(borrowed.contentBase64);
+  await pythonPayload.dispose();
+  const removed = await runtime.filesystem.lookup(OWNED_PYTHON_PROBE_PATH);
   if (removed !== undefined) {
     throw new Error(
       `Python payload disposal did not remove owned stdlib file ${OWNED_PYTHON_PROBE_PATH}`,
-    )
+    );
   }
-  const keptBytes = await runtime.filesystem.readFile(borrowed.path)
+  const keptBytes = await runtime.filesystem.readFile(borrowed.path);
   if (!keptBytes || !bytesEqual(keptBytes, expectedBorrowedBytes)) {
     throw new Error(
       `Borrowed stdlib member ${borrowed.path} did not survive Python disposal intact`,
-    )
+    );
   }
 }
 
@@ -184,16 +184,16 @@ async function setupBrowserPython(
 ): Promise<PythonScopeHooks> {
   const pythonPayload = createPythonPayload(runtime, toPythonStdlib(pythonStdlib.descriptor), {
     archiveUrl: new URL(pythonStdlib.url, location.href),
-  })
-  const dns = new DnsWorld(pageDnsTransport())
-  const udp = new UdpEgressWorld(pageTransport())
+  });
+  const dns = new DnsWorld(pageDnsTransport());
+  const udp = new UdpEgressWorld(pageTransport());
   try {
-    await udp.start()
+    await udp.start();
   } catch (error) {
-    udp.dispose()
-    dns.dispose()
-    await pythonPayload.dispose().catch(() => {})
-    throw error
+    udp.dispose();
+    dns.dispose();
+    await pythonPayload.dispose().catch(() => {});
+    throw error;
   }
   return {
     network: { dns, udp, tag: FAMILY.PYTHON },
@@ -203,11 +203,11 @@ async function setupBrowserPython(
     verifyDisposal: (targetRuntime) =>
       verifyPythonDisposalCleanup(targetRuntime, pythonPayload, pythonStdlib.borrowedMember),
     dispose: async () => {
-      await pythonPayload.dispose().catch(() => {})
-      udp.dispose()
-      dns.dispose()
+      await pythonPayload.dispose().catch(() => {});
+      udp.dispose();
+      dns.dispose();
     },
-  }
+  };
 }
 
 async function hydrateBrowserPayloads(
@@ -226,26 +226,26 @@ async function hydrateBrowserPayloads(
         },
         [],
         new URL(payload.url, location.href).href,
-      )
-      return { label: payload.filename, mountPath: payload.mountPath, files }
+      );
+      return { label: payload.filename, mountPath: payload.mountPath, files };
     }),
-  )
-  await hydrateMountedPayloads(runtime.filesystem, mounted)
+  );
+  await hydrateMountedPayloads(runtime.filesystem, mounted);
 }
 
 async function main(): Promise<void> {
-  const observer = installAssetFetchObserver()
-  let disposed = false
+  const observer = installAssetFetchObserver();
+  let disposed = false;
   try {
-    const manifestResponse = await fetch(FamilyBrowserRoute.MANIFEST)
+    const manifestResponse = await fetch(FamilyBrowserRoute.MANIFEST);
     if (!manifestResponse.ok) {
       throw new Error(
         `Failed to fetch ${FamilyBrowserRoute.MANIFEST}: HTTP ${manifestResponse.status}`,
-      )
+      );
     }
-    const manifest = (await manifestResponse.json()) as BrowserQualificationManifest
-    const families = manifest.families.map((entry) => entry.family)
-    const cases = acceptanceCasesForFamilies(families)
+    const manifest = (await manifestResponse.json()) as BrowserQualificationManifest;
+    const families = manifest.families.map((entry) => entry.family);
+    const cases = acceptanceCasesForFamilies(families);
     const outcome = await executeBrowserQualificationManifest({
       manifest,
       cases,
@@ -254,26 +254,26 @@ async function main(): Promise<void> {
       observedAssetPaths: observer.observedAssetPaths,
       setupPython: setupBrowserPython,
       hydratePayloads: hydrateBrowserPayloads,
-    })
-    disposed = outcome.disposed
+    });
+    disposed = outcome.disposed;
     document.body.textContent = JSON.stringify({
       ok: true,
       families,
       completed: outcome.completed,
       fetchedPrograms: outcome.fetchedPrograms,
       observedAssetFetches: observer.observedAssetPaths,
-    })
+    });
   } catch (error) {
-    disposed = false
+    disposed = false;
     document.body.textContent = JSON.stringify({
       ok: false,
       error: errorText(error),
-    })
+    });
   } finally {
-    document.body.dataset.disposed = String(disposed)
-    document.body.dataset.done = "true"
-    observer.restore()
+    document.body.dataset.disposed = String(disposed);
+    document.body.dataset.done = "true";
+    observer.restore();
   }
 }
 
-await main()
+await main();

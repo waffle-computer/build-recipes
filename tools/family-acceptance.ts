@@ -1,11 +1,11 @@
-import { gitThreadCases } from "./threads/git-acceptance.ts"
-import { initHostctlAcceptanceCases } from "./browser/init-hostctl-acceptance.ts"
-import { initShutdownAcceptanceCases } from "./browser/init-shutdown-acceptance.ts"
-import { asyncioCase } from "../packages/python/test/asyncio-case.ts"
-import { subprocessCases, type SubprocessMode } from "../packages/python/test/subprocess-case.ts"
-import { assertKnownNetworkGap, KNOWN_NETWORK_GAP } from "./network-fixtures/known-gap.ts"
-import { coreutilsAcceptanceCases } from "./browser/coreutils-acceptance.ts"
-import { shellAcceptanceCases } from "./browser/shell-acceptance.ts"
+import { gitThreadCases } from "./threads/git-acceptance.ts";
+import { initHostctlAcceptanceCases } from "./browser/init-hostctl-acceptance.ts";
+import { initShutdownAcceptanceCases } from "./browser/init-shutdown-acceptance.ts";
+import { asyncioCase } from "../packages/python/test/asyncio-case.ts";
+import { subprocessCases, type SubprocessMode } from "../packages/python/test/subprocess-case.ts";
+import { assertKnownNetworkGap, KNOWN_NETWORK_GAP } from "./network-fixtures/known-gap.ts";
+import { coreutilsAcceptanceCases } from "./browser/coreutils-acceptance.ts";
+import { shellAcceptanceCases } from "./browser/shell-acceptance.ts";
 import {
   assert,
   commandRequest,
@@ -17,119 +17,121 @@ import {
   type FamilyAcceptanceCase,
   type FamilyAcceptanceSession,
   type PythonBrowserNetworkContext,
-} from "./acceptance/session.ts"
-import { BTOP_PROGRAM_ID, FAMILY, PYTHON_CONTRACT, type KnownFamily } from "./release-schema.ts"
+} from "./acceptance/session.ts";
+import { BTOP_PROGRAM_ID, FAMILY, PYTHON_CONTRACT, type KnownFamily } from "./release-schema.ts";
 
-const encoder = new TextEncoder()
-const decoder = new TextDecoder()
+const encoder = new TextEncoder();
+const decoder = new TextDecoder();
 
 async function runAwkAcceptance(session: FamilyAcceptanceSession): Promise<void> {
-  await session.filesystem.mkdirp("/accept-awk")
-  await session.filesystem.writeFile("/accept-awk/data.txt", "alpha 10\nbeta 32\n")
-  const sum = commandRequest(["awk", "{ sum += $2 } END { print sum }", "data.txt"], "/accept-awk")
-  expectExecution(await session.exec(sum), 0, "42\n")
+  await session.filesystem.mkdirp("/accept-awk");
+  await session.filesystem.writeFile("/accept-awk/data.txt", "alpha 10\nbeta 32\n");
+  const sum = commandRequest(["awk", "{ sum += $2 } END { print sum }", "data.txt"], "/accept-awk");
+  expectExecution(await session.exec(sum), 0, "42\n");
 
-  const bad = commandRequest(["awk", "{ print $1 }", "missing.txt"], "/accept-awk")
-  const badResult = await session.exec(bad)
-  expectExit(badResult.exit, 2)
-  assert(decoder.decode(badResult.stderr).length > 0, "awk missing file should write stderr")
+  const bad = commandRequest(["awk", "{ print $1 }", "missing.txt"], "/accept-awk");
+  const badResult = await session.exec(bad);
+  expectExit(badResult.exit, 2);
+  assert(decoder.decode(badResult.stderr).length > 0, "awk missing file should write stderr");
 }
 
 async function runBtopAcceptance(session: FamilyAcceptanceSession): Promise<void> {
-  const configOption = "--config"
-  const help = commandRequest([BTOP_PROGRAM_ID, "--help"])
-  assert(await session.filesystem.lookup(help.executable), "Missing installed btop command")
-  const usage = await session.exec(help)
-  expectCommandExit(usage, help.argv, 0)
-  expectBytes(usage.stderr, "", "btop help stderr")
-  const text = decoder.decode(usage.stdout)
-  assert(text.includes(BTOP_PROGRAM_ID) && text.includes(configOption), "Missing btop config help")
+  const configOption = "--config";
+  const help = commandRequest([BTOP_PROGRAM_ID, "--help"]);
+  assert(await session.filesystem.lookup(help.executable), "Missing installed btop command");
+  const usage = await session.exec(help);
+  expectCommandExit(usage, help.argv, 0);
+  expectBytes(usage.stderr, "", "btop help stderr");
+  const text = decoder.decode(usage.stdout);
+  assert(text.includes(BTOP_PROGRAM_ID) && text.includes(configOption), "Missing btop config help");
 
-  const missing = commandRequest([BTOP_PROGRAM_ID, configOption])
-  const error = await session.exec(missing)
-  expectCommandExit(error, missing.argv, 1)
-  expectBytes(error.stderr, "", "btop config stderr")
+  const missing = commandRequest([BTOP_PROGRAM_ID, configOption]);
+  const error = await session.exec(missing);
+  expectCommandExit(error, missing.argv, 1);
+  expectBytes(error.stderr, "", "btop config stderr");
   assert(
     decoder.decode(error.stdout).includes("Config requires an argument"),
     "Missing btop config argument diagnostic",
-  )
+  );
 }
 
 async function runFastfetchAcceptance(session: FamilyAcceptanceSession): Promise<void> {
-  await session.filesystem.mkdirp("/etc")
-  await session.filesystem.writeFile("/etc/os-release", 'NAME="Test guest"\nID=test\n')
-  const request = commandRequest([FAMILY.FASTFETCH])
-  const result = await session.exec(request)
-  expectCommandExit(result, request.argv, 0)
-  expectBytes(result.stderr, "", "fastfetch stderr")
-  const output = decoder.decode(result.stdout)
-  assert(output.includes("▀") && output.includes("▄"), "Missing half-block waffle")
-  assert(output.includes("OS    Test guest"), "Missing guest OS name")
-  assert(output.includes("Arch  wasm32"), "Missing guest architecture")
+  await session.filesystem.mkdirp("/etc");
+  await session.filesystem.writeFile("/etc/os-release", 'NAME="Test guest"\nID=test\n');
+  const request = commandRequest([FAMILY.FASTFETCH]);
+  const result = await session.exec(request);
+  expectCommandExit(result, request.argv, 0);
+  expectBytes(result.stderr, "", "fastfetch stderr");
+  const output = decoder.decode(result.stdout);
+  assert(output.includes("▀") && output.includes("▄"), "Missing half-block waffle");
+  assert(output.includes("OS    Test guest"), "Missing guest OS name");
+  assert(output.includes("Arch  wasm32"), "Missing guest architecture");
 }
 
 async function runDiffutilsAcceptance(session: FamilyAcceptanceSession): Promise<void> {
-  await session.filesystem.mkdirp("/accept-diff")
-  await session.filesystem.writeFile("/accept-diff/a.txt", "one\ntwo\n")
-  await session.filesystem.writeFile("/accept-diff/b.txt", "one\nthree\n")
+  await session.filesystem.mkdirp("/accept-diff");
+  await session.filesystem.writeFile("/accept-diff/a.txt", "one\ntwo\n");
+  await session.filesystem.writeFile("/accept-diff/b.txt", "one\nthree\n");
 
-  const diff = commandRequest(["diff", "-u", "a.txt", "b.txt"], "/accept-diff")
-  const diffRes = await session.exec(diff)
-  expectExit(diffRes.exit, 1)
-  const diffText = decoder.decode(diffRes.stdout)
-  assert(diffText.includes("-two\n+three\n"), `Unexpected diff output: ${diffText}`)
+  const diff = commandRequest(["diff", "-u", "a.txt", "b.txt"], "/accept-diff");
+  const diffRes = await session.exec(diff);
+  expectExit(diffRes.exit, 1);
+  const diffText = decoder.decode(diffRes.stdout);
+  assert(diffText.includes("-two\n+three\n"), `Unexpected diff output: ${diffText}`);
 
-  const cmpEqual = commandRequest(["cmp", "-s", "a.txt", "a.txt"], "/accept-diff")
-  expectExecution(await session.exec(cmpEqual), 0, "")
+  const cmpEqual = commandRequest(["cmp", "-s", "a.txt", "a.txt"], "/accept-diff");
+  expectExecution(await session.exec(cmpEqual), 0, "");
 
-  const cmpDiff = commandRequest(["cmp", "-s", "a.txt", "b.txt"], "/accept-diff")
-  expectExecution(await session.exec(cmpDiff), 1, "")
+  const cmpDiff = commandRequest(["cmp", "-s", "a.txt", "b.txt"], "/accept-diff");
+  expectExecution(await session.exec(cmpDiff), 1, "");
 }
 
 async function runGrepAcceptance(session: FamilyAcceptanceSession): Promise<void> {
-  const match = stdinCommandRequest(["grep", "-i", "waffle"], "hello\nWaffle OS\nbye\n")
-  expectExecution(await session.exec(match), 0, "Waffle OS\n")
+  const match = stdinCommandRequest(["grep", "-i", "waffle"], "hello\nWaffle OS\nbye\n");
+  expectExecution(await session.exec(match), 0, "Waffle OS\n");
 
-  const noMatch = stdinCommandRequest(["grep", "absent"], "hello\nworld\n")
-  expectExecution(await session.exec(noMatch), 1, "")
+  const noMatch = stdinCommandRequest(["grep", "absent"], "hello\nworld\n");
+  expectExecution(await session.exec(noMatch), 1, "");
 }
 
 async function runJqAcceptance(session: FamilyAcceptanceSession): Promise<void> {
   const filter = stdinCommandRequest(["jq", "-c", "[.items[] | . + 1]"], '{"items":[1,2,3]}', "/", {
     NO_COLOR: "1",
-  })
-  expectExecution(await session.exec(filter), 0, "[2,3,4]\n")
+  });
+  expectExecution(await session.exec(filter), 0, "[2,3,4]\n");
 
-  const syntaxErr = stdinCommandRequest(["jq", "[unclosed"], "{}", "/", { NO_COLOR: "1" })
-  const syntaxRes = await session.exec(syntaxErr)
+  const syntaxErr = stdinCommandRequest(["jq", "[unclosed"], "{}", "/", { NO_COLOR: "1" });
+  const syntaxRes = await session.exec(syntaxErr);
   assert(
     syntaxRes.exit.kind === "exited" && syntaxRes.exit.code !== 0,
     "jq syntax error should exit non-zero",
-  )
+  );
 }
 
 async function runTarAcceptance(session: FamilyAcceptanceSession): Promise<void> {
-  await session.filesystem.mkdirp("/accept-tar/src/sub")
-  await session.filesystem.mkdirp("/accept-tar/out")
-  await session.filesystem.writeFile("/accept-tar/src/hello.txt", "hello-tar\n")
-  await session.filesystem.writeFile("/accept-tar/src/sub/nested.txt", "nested-tar\n")
+  await session.filesystem.mkdirp("/accept-tar/src/sub");
+  await session.filesystem.mkdirp("/accept-tar/out");
+  await session.filesystem.writeFile("/accept-tar/src/hello.txt", "hello-tar\n");
+  await session.filesystem.writeFile("/accept-tar/src/sub/nested.txt", "nested-tar\n");
 
   const create = commandRequest(
     ["tar", "-czf", "/accept-tar/bundle.tar.gz", "-C", "/accept-tar/src", "hello.txt", "sub"],
     "/accept-tar",
-  )
-  expectExecution(await session.exec(create), 0, "")
+  );
+  expectExecution(await session.exec(create), 0, "");
 
   const extract = commandRequest(
     ["tar", "-xzf", "/accept-tar/bundle.tar.gz", "-C", "/accept-tar/out"],
     "/accept-tar",
-  )
-  expectExecution(await session.exec(extract), 0, "")
+  );
+  expectExecution(await session.exec(extract), 0, "");
 
-  const hello = decoder.decode(await session.filesystem.readFile("/accept-tar/out/hello.txt"))
-  const nested = decoder.decode(await session.filesystem.readFile("/accept-tar/out/sub/nested.txt"))
-  assert(hello === "hello-tar\n", `Unexpected tar hello.txt: ${JSON.stringify(hello)}`)
-  assert(nested === "nested-tar\n", `Unexpected tar nested.txt: ${JSON.stringify(nested)}`)
+  const hello = decoder.decode(await session.filesystem.readFile("/accept-tar/out/hello.txt"));
+  const nested = decoder.decode(
+    await session.filesystem.readFile("/accept-tar/out/sub/nested.txt"),
+  );
+  assert(hello === "hello-tar\n", `Unexpected tar hello.txt: ${JSON.stringify(hello)}`);
+  assert(nested === "nested-tar\n", `Unexpected tar nested.txt: ${JSON.stringify(nested)}`);
 }
 
 function expectCommandExit(result: Execution, argv: readonly string[], expectedCode: number): void {
@@ -138,11 +140,11 @@ function expectCommandExit(result: Execution, argv: readonly string[], expectedC
     `Unexpected exit for ${JSON.stringify(argv)}: ${JSON.stringify(result.exit)}; ` +
       `stdout=${JSON.stringify(decoder.decode(result.stdout))}; ` +
       `stderr=${JSON.stringify(decoder.decode(result.stderr))}`,
-  )
+  );
 }
 
 async function runGitWasiAcceptance(session: FamilyAcceptanceSession): Promise<void> {
-  await session.filesystem.mkdirp("/accept-git")
+  await session.filesystem.mkdirp("/accept-git");
   const gitEnv = {
     HOME: "/accept-git",
     GIT_EXEC_PATH: "/usr/bin",
@@ -159,105 +161,105 @@ async function runGitWasiAcceptance(session: FamilyAcceptanceSession): Promise<v
     GIT_EDITOR: ":",
     GIT_PAGER: "cat",
     GIT_MERGE_AUTOEDIT: "no",
-  }
+  };
 
-  const init = commandRequest(["git", "init", "-b", "main"], "/accept-git", gitEnv)
-  expectCommandExit(await session.exec(init), init.argv, 0)
+  const init = commandRequest(["git", "init", "-b", "main"], "/accept-git", gitEnv);
+  expectCommandExit(await session.exec(init), init.argv, 0);
 
-  await session.filesystem.writeFile("/accept-git/note.txt", "initial\n")
-  const add = commandRequest(["git", "add", "note.txt"], "/accept-git", gitEnv)
-  expectCommandExit(await session.exec(add), add.argv, 0)
+  await session.filesystem.writeFile("/accept-git/note.txt", "initial\n");
+  const add = commandRequest(["git", "add", "note.txt"], "/accept-git", gitEnv);
+  expectCommandExit(await session.exec(add), add.argv, 0);
 
-  const commit = commandRequest(["git", "commit", "-m", "initial"], "/accept-git", gitEnv)
-  expectCommandExit(await session.exec(commit), commit.argv, 0)
+  const commit = commandRequest(["git", "commit", "-m", "initial"], "/accept-git", gitEnv);
+  expectCommandExit(await session.exec(commit), commit.argv, 0);
 
-  const log = commandRequest(["git", "log", "--format=%s", "-n", "1"], "/accept-git", gitEnv)
-  const logRes = await session.exec(log)
-  expectCommandExit(logRes, log.argv, 0)
-  assert(decoder.decode(logRes.stdout) === "initial\n", "git log did not return initial commit")
+  const log = commandRequest(["git", "log", "--format=%s", "-n", "1"], "/accept-git", gitEnv);
+  const logRes = await session.exec(log);
+  expectCommandExit(logRes, log.argv, 0);
+  assert(decoder.decode(logRes.stdout) === "initial\n", "git log did not return initial commit");
 
-  const status = commandRequest(["git", "status", "--porcelain"], "/accept-git", gitEnv)
-  const result = await session.exec(status)
-  expectCommandExit(result, status.argv, 0)
-  expectBytes(result.stdout, "", "git status")
-  expectBytes(result.stderr, "", "git status stderr")
+  const status = commandRequest(["git", "status", "--porcelain"], "/accept-git", gitEnv);
+  const result = await session.exec(status);
+  expectCommandExit(result, status.argv, 0);
+  expectBytes(result.stdout, "", "git status");
+  expectBytes(result.stderr, "", "git status stderr");
 }
 
 async function runCoreutilsAcceptance(session: FamilyAcceptanceSession): Promise<void> {
-  await session.filesystem.mkdirp("/accept-coreutils")
-  await session.filesystem.writeFile("/accept-coreutils/lines.txt", "beta\nalpha\nbeta\n")
+  await session.filesystem.mkdirp("/accept-coreutils");
+  await session.filesystem.writeFile("/accept-coreutils/lines.txt", "beta\nalpha\nbeta\n");
 
-  const echo = commandRequest(["echo", "-n", "waffle-ok"], "/accept-coreutils")
-  expectExecution(await session.exec(echo), 0, "waffle-ok")
+  const echo = commandRequest(["echo", "-n", "waffle-ok"], "/accept-coreutils");
+  expectExecution(await session.exec(echo), 0, "waffle-ok");
 
-  const sort = commandRequest(["sort", "-u", "lines.txt"], "/accept-coreutils")
-  expectExecution(await session.exec(sort), 0, "alpha\nbeta\n")
+  const sort = commandRequest(["sort", "-u", "lines.txt"], "/accept-coreutils");
+  expectExecution(await session.exec(sort), 0, "alpha\nbeta\n");
 
-  const sha = commandRequest(["sha256sum", "lines.txt"], "/accept-coreutils")
-  const shaRes = await session.exec(sha)
-  expectCommandExit(shaRes, sha.argv, 0)
+  const sha = commandRequest(["sha256sum", "lines.txt"], "/accept-coreutils");
+  const shaRes = await session.exec(sha);
+  expectCommandExit(shaRes, sha.argv, 0);
   assert(
     decoder.decode(shaRes.stdout).endsWith("  lines.txt\n"),
     `Unexpected sha256sum output: ${decoder.decode(shaRes.stdout)}`,
-  )
+  );
 
   // dd runs its progress report and its alarm on threads of their own.
-  await session.filesystem.writeFile("/accept-coreutils/dd.in", "threaded-dd-payload\n")
-  const dd = commandRequest(["dd", "if=dd.in", "of=dd.out", "bs=8"], "/accept-coreutils")
-  expectCommandExit(await session.exec(dd), dd.argv, 0)
-  const ddOut = decoder.decode(await session.filesystem.readFile("/accept-coreutils/dd.out"))
-  assert(ddOut === "threaded-dd-payload\n", `Unexpected dd output: ${JSON.stringify(ddOut)}`)
+  await session.filesystem.writeFile("/accept-coreutils/dd.in", "threaded-dd-payload\n");
+  const dd = commandRequest(["dd", "if=dd.in", "of=dd.out", "bs=8"], "/accept-coreutils");
+  expectCommandExit(await session.exec(dd), dd.argv, 0);
+  const ddOut = decoder.decode(await session.filesystem.readFile("/accept-coreutils/dd.out"));
+  assert(ddOut === "threaded-dd-payload\n", `Unexpected dd output: ${JSON.stringify(ddOut)}`);
 }
 
 async function runFindutilsAcceptance(session: FamilyAcceptanceSession): Promise<void> {
-  await session.filesystem.mkdirp("/accept-find/sub")
-  await session.filesystem.writeFile("/accept-find/sub/item.txt", "found\n")
+  await session.filesystem.mkdirp("/accept-find/sub");
+  await session.filesystem.writeFile("/accept-find/sub/item.txt", "found\n");
 
-  const find = commandRequest(["find", "sub", "-type", "f", "-print"], "/accept-find")
-  expectExecution(await session.exec(find), 0, "sub/item.txt\n")
+  const find = commandRequest(["find", "sub", "-type", "f", "-print"], "/accept-find");
+  expectExecution(await session.exec(find), 0, "sub/item.txt\n");
 
-  const xargs = stdinCommandRequest(["xargs", "-n1", "find"], "sub\n", "/accept-find")
-  const xargsRes = await session.exec(xargs)
-  expectCommandExit(xargsRes, xargs.argv, 0)
+  const xargs = stdinCommandRequest(["xargs", "-n1", "find"], "sub\n", "/accept-find");
+  const xargsRes = await session.exec(xargs);
+  expectCommandExit(xargsRes, xargs.argv, 0);
   assert(
     decoder.decode(xargsRes.stdout) === "sub\nsub/item.txt\n",
     `Unexpected xargs+find output: ${JSON.stringify(decoder.decode(xargsRes.stdout))}`,
-  )
+  );
 }
 
 async function runRipgrepAcceptance(session: FamilyAcceptanceSession): Promise<void> {
-  const dirs = ["dir1", "dir2", "dir3", "dir4"] as const
+  const dirs = ["dir1", "dir2", "dir3", "dir4"] as const;
   for (const dir of dirs) {
-    await session.filesystem.mkdirp(`/accept-rg/${dir}`)
-    await session.filesystem.writeFile(`/accept-rg/${dir}/hit.txt`, `${dir}\nwaffle-hit\n`)
+    await session.filesystem.mkdirp(`/accept-rg/${dir}`);
+    await session.filesystem.writeFile(`/accept-rg/${dir}/hit.txt`, `${dir}\nwaffle-hit\n`);
   }
-  const expectedSorted = dirs.map((dir) => `${dir}/hit.txt:2:waffle-hit`)
+  const expectedSorted = dirs.map((dir) => `${dir}/hit.txt:2:waffle-hit`);
 
   // Without a path rg would search its stdin, which is an empty pipe here.
   const rg = commandRequest(
     ["rg", "--no-heading", "-n", "--sort", "path", "waffle-hit"].concat(dirs),
     "/accept-rg",
-  )
-  expectExecution(await session.exec(rg), 0, `${expectedSorted.join("\n")}\n`)
+  );
+  expectExecution(await session.exec(rg), 0, `${expectedSorted.join("\n")}\n`);
 
   // `--sort` would make rg-threads search on one thread, so its lines are sorted here.
   const threaded = commandRequest(
     ["rg-threads", "-j2", "--no-heading", "-n", "waffle-hit"].concat(dirs),
     "/accept-rg",
-  )
-  const threadedResult = await session.exec(threaded)
-  expectCommandExit(threadedResult, threaded.argv, 0)
-  expectBytes(threadedResult.stderr, "", "rg-threads stderr")
-  const actualSorted = decoder.decode(threadedResult.stdout).trim().split("\n").toSorted()
+  );
+  const threadedResult = await session.exec(threaded);
+  expectCommandExit(threadedResult, threaded.argv, 0);
+  expectBytes(threadedResult.stderr, "", "rg-threads stderr");
+  const actualSorted = decoder.decode(threadedResult.stdout).trim().split("\n").toSorted();
   assert(
     JSON.stringify(actualSorted) === JSON.stringify(expectedSorted),
     `Unexpected rg-threads output: ${JSON.stringify(actualSorted)}`,
-  )
+  );
 }
 
 async function runSedAcceptance(session: FamilyAcceptanceSession): Promise<void> {
-  const replace = stdinCommandRequest(["sed", "s/world/waffle/g"], "hello world\n")
-  expectExecution(await session.exec(replace), 0, "hello waffle\n")
+  const replace = stdinCommandRequest(["sed", "s/world/waffle/g"], "hello world\n");
+  expectExecution(await session.exec(replace), 0, "hello waffle\n");
 }
 
 const PYTHON_NET_SCRIPT = String.raw`import http.client, socket, sys
@@ -320,7 +322,7 @@ def loopback():
     udp_loopback(socket.AF_INET6, "::1")
 
 {"resolution": resolution, "udp-echo": udp_echo, "loopback": loopback, "tcp": tcp}[sys.argv[1]]()
-`
+`;
 
 const PYTHON_NETWORK_CASES = [
   {
@@ -346,13 +348,13 @@ const PYTHON_NETWORK_CASES = [
     mode: "tcp",
     stdout: "request: GET /hello HTTP/1.1\nresponse: 200 hi from waffle\n",
   },
-] as const
+] as const;
 
 async function runPythonNetworkAcceptance(
   session: FamilyAcceptanceSession,
   pythonNetwork: PythonBrowserNetworkContext,
 ): Promise<void> {
-  await session.filesystem.writeFile("/accept-python/net.py", PYTHON_NET_SCRIPT)
+  await session.filesystem.writeFile("/accept-python/net.py", PYTHON_NET_SCRIPT);
   for (const item of PYTHON_NETWORK_CASES) {
     // The session connects what it starts to the lab network.
     const run = await session.exec({
@@ -360,76 +362,76 @@ async function runPythonNetworkAcceptance(
       argv: [PYTHON_CONTRACT.installPath, "/accept-python/net.py", item.mode],
       cwd: "/accept-python",
       env: { PYTHONDONTWRITEBYTECODE: "1", LC_ALL: "C.UTF-8" },
-    })
-    const stdout = decoder.decode(run.stdout)
-    const stderr = decoder.decode(run.stderr)
+    });
+    const stdout = decoder.decode(run.stdout);
+    const stderr = decoder.decode(run.stderr);
     if (item.mode === KNOWN_NETWORK_GAP.mode) {
-      const status = run.exit.kind === "exited" ? run.exit.code : -1
-      assertKnownNetworkGap({ status, stdout, stderr })
-      continue
+      const status = run.exit.kind === "exited" ? run.exit.code : -1;
+      assertKnownNetworkGap({ status, stdout, stderr });
+      continue;
     }
     assert(
       run.exit.kind === "exited" && run.exit.code === 0 && stderr === "" && stdout === item.stdout,
       `Python network mode ${item.mode} failed: exit=${JSON.stringify(run.exit)} stdout=${JSON.stringify(stdout)} stderr=${JSON.stringify(stderr)}`,
-    )
+    );
   }
-  const asked = (name: string) => pythonNetwork.dns.callsFor(name).length
+  const asked = (name: string) => pythonNetwork.dns.callsFor(name).length;
   assert(
     asked("localhost") === 0 && asked("192.0.2.1") === 0,
     "hosts/numeric resolution unexpectedly queried lab DNS",
-  )
+  );
   for (const name of ["a.test", "v4.test", "nx.test"]) {
-    assert(asked(name) > 0, `lab DNS record was never asked for ${name}`)
+    assert(asked(name) > 0, `lab DNS record was never asked for ${name}`);
   }
   assert(
     pythonNetwork.udp.opened.length === 0,
     "A UDP association was opened although its known gap is open",
-  )
-  assert(await pythonNetwork.udp.allClosed(30_000), "Python UDP association outlived its socket")
+  );
+  assert(await pythonNetwork.udp.allClosed(30_000), "Python UDP association outlived its socket");
 }
 
 async function runPythonAsyncioAcceptance(session: FamilyAcceptanceSession): Promise<void> {
-  await session.filesystem.writeFile("/accept-python/async-servers.py", asyncioCase.script)
+  await session.filesystem.writeFile("/accept-python/async-servers.py", asyncioCase.script);
   const run = await session.runtime.run(
     PYTHON_CONTRACT.installPath,
     ["/accept-python/async-servers.py"],
     { cwd: "/accept-python", env: { PYTHONDONTWRITEBYTECODE: "1" }, deadlineMs: 60_000 },
-  )
-  const stdout = decoder.decode(run.stdout.bytes)
-  const stderr = decoder.decode(run.stderr.bytes)
+  );
+  const stdout = decoder.decode(run.stdout.bytes);
+  const stderr = decoder.decode(run.stderr.bytes);
   assert(
     run.exit?.kind === "exited" && run.exit.code === 0 && stdout === asyncioCase.stdout,
     `Python asyncio failed: exit=${JSON.stringify(run.exit)} stdout=${JSON.stringify(stdout)} stderr=${JSON.stringify(stderr)}`,
-  )
+  );
 }
 
 async function runPythonSubprocessAcceptance(
   session: FamilyAcceptanceSession,
   modes: readonly SubprocessMode[],
 ): Promise<void> {
-  await session.filesystem.mkdirp("/accept-python")
-  await session.filesystem.writeFile("/accept-python/children.py", subprocessCases.script)
+  await session.filesystem.mkdirp("/accept-python");
+  await session.filesystem.writeFile("/accept-python/children.py", subprocessCases.script);
   for (const { mode, stdout } of modes) {
     const run = await session.runtime.run(
       PYTHON_CONTRACT.installPath,
       ["/accept-python/children.py", mode],
       { cwd: "/accept-python", env: { PYTHONDONTWRITEBYTECODE: "1" }, deadlineMs: 120_000 },
-    )
-    const actual = decoder.decode(run.stdout.bytes)
-    const stderr = decoder.decode(run.stderr.bytes)
+    );
+    const actual = decoder.decode(run.stdout.bytes);
+    const stderr = decoder.decode(run.stderr.bytes);
     assert(
       run.exit?.kind === "exited" &&
         run.exit.code === 0 &&
         stderr === "" &&
         actual === `${stdout.join("\n")}\n`,
       `Python subprocess mode ${mode} failed: exit=${JSON.stringify(run.exit)} stdout=${JSON.stringify(actual)} stderr=${JSON.stringify(stderr)}`,
-    )
+    );
   }
 }
 
 async function runPythonAcceptance(session: FamilyAcceptanceSession): Promise<void> {
-  await session.filesystem.mkdirp("/accept-python")
-  await session.filesystem.writeFile("/accept-python/input.txt", "hello-python\n")
+  await session.filesystem.mkdirp("/accept-python");
+  await session.filesystem.writeFile("/accept-python/input.txt", "hello-python\n");
 
   const core = await session.runtime.run(
     PYTHON_CONTRACT.installPath,
@@ -442,16 +444,16 @@ async function runPythonAcceptance(session: FamilyAcceptanceSession): Promise<vo
       env: { PYTHONDONTWRITEBYTECODE: "1", PWD: "/stale-pwd" },
       deadlineMs: 60_000,
     },
-  )
+  );
   assert(
     core.exit?.kind === "exited" && core.exit.code === 0,
     `Python core run failed: ${JSON.stringify(core.exit)} stderr=${decoder.decode(core.stderr.bytes)}`,
-  )
+  );
   assert(
     decoder.decode(core.stdout.bytes) ===
       `${PYTHON_CONTRACT.installPath}\n/accept-python\n/stale-pwd\n{"sum": 7, "text": "hello-python"}\n`,
     `Unexpected Python core stdout: ${JSON.stringify(decoder.decode(core.stdout.bytes))}`,
-  )
+  );
 
   for (const alias of PYTHON_CONTRACT.aliases) {
     const aliasRun = await session.runtime.run(
@@ -466,23 +468,23 @@ async function runPythonAcceptance(session: FamilyAcceptanceSession): Promise<vo
         stdin: encoder.encode("alias ok\n"),
         deadlineMs: 60_000,
       },
-    )
+    );
     assert(
       aliasRun.exit?.kind === "exited" &&
         aliasRun.exit.code === 7 &&
         decoder.decode(aliasRun.stdout.bytes) === "ALIAS OK\n" &&
         decoder.decode(aliasRun.stderr.bytes) === "py-err\n",
       `Python alias ${alias} failed: exit=${JSON.stringify(aliasRun.exit)}`,
-    )
+    );
   }
 
-  await runPythonAsyncioAcceptance(session)
-  await runPythonSubprocessAcceptance(session, subprocessCases.modes)
+  await runPythonAsyncioAcceptance(session);
+  await runPythonSubprocessAcceptance(session, subprocessCases.modes);
   assert(
     session.pythonNetwork !== undefined,
     "Python browser acceptance requires in-page DNS and UDP egress context",
-  )
-  await runPythonNetworkAcceptance(session, session.pythonNetwork)
+  );
+  await runPythonNetworkAcceptance(session, session.pythonNetwork);
 }
 
 const BASE_FAMILY_ACCEPTANCE_CASES: readonly FamilyAcceptanceCase[] = [
@@ -513,7 +515,7 @@ const BASE_FAMILY_ACCEPTANCE_CASES: readonly FamilyAcceptanceCase[] = [
     family: "git-wasi",
     run: runGitWasiAcceptance,
   },
-]
+];
 
 const TAIL_FAMILY_ACCEPTANCE_CASES: readonly FamilyAcceptanceCase[] = [
   { name: "grep stdin match and non-match", family: "grep", run: runGrepAcceptance },
@@ -536,7 +538,7 @@ const TAIL_FAMILY_ACCEPTANCE_CASES: readonly FamilyAcceptanceCase[] = [
   },
   { name: "sed stream substitution", family: "sed", run: runSedAcceptance },
   { name: "tar gzip create and extract roundtrip", family: "tar", run: runTarAcceptance },
-]
+];
 
 export const CANONICAL_FAMILY_ACCEPTANCE_CASES: readonly FamilyAcceptanceCase[] =
   BASE_FAMILY_ACCEPTANCE_CASES.concat(
@@ -546,15 +548,15 @@ export const CANONICAL_FAMILY_ACCEPTANCE_CASES: readonly FamilyAcceptanceCase[] 
     shellAcceptanceCases,
     coreutilsAcceptanceCases,
     TAIL_FAMILY_ACCEPTANCE_CASES,
-  )
+  );
 
 export function acceptanceCasesForFamilies(
   families: readonly KnownFamily[],
 ): FamilyAcceptanceCase[] {
-  const selected = new Set<KnownFamily>(families)
+  const selected = new Set<KnownFamily>(families);
   return CANONICAL_FAMILY_ACCEPTANCE_CASES.filter((entry) =>
     ([entry.family] as readonly KnownFamily[])
       .concat(entry.needs ?? [])
       .every((family) => selected.has(family)),
-  )
+  );
 }

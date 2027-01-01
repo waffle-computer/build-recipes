@@ -1,18 +1,18 @@
-import assert from "node:assert/strict"
-import { execFileSync } from "node:child_process"
-import { createHash } from "node:crypto"
-import { existsSync, readFileSync, realpathSync } from "node:fs"
-import { resolve } from "node:path"
-import { pathToFileURL } from "node:url"
+import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import { createHash } from "node:crypto";
+import { existsSync, readFileSync, realpathSync } from "node:fs";
+import { resolve } from "node:path";
+import { pathToFileURL } from "node:url";
 import {
   WASI_THREADS_TARGET,
   runtimeBuildInputs,
   wasiTarget,
   type WasiTarget,
-} from "@waffle-os/runtime/tooling"
-import { programLocaleImplementation } from "../program-locales/prepare.ts"
-import { FAMILY, type CanonicalFamily, type KnownFamily } from "../release-schema.ts"
-import { readCommittedSdkLock } from "../runtime-bootstrap.ts"
+} from "@waffle-os/runtime/tooling";
+import { programLocaleImplementation } from "../program-locales/prepare.ts";
+import { FAMILY, type CanonicalFamily, type KnownFamily } from "../release-schema.ts";
+import { readCommittedSdkLock } from "../runtime-bootstrap.ts";
 import {
   BLENDER_STATIC_LIBRARIES,
   FAMILY_STATIC_LIBRARIES,
@@ -20,7 +20,7 @@ import {
   STATIC_LIBS_LOCK_PATH,
   staticLibraryClosure,
   staticLibrarySourceInputs,
-} from "../static-libraries.ts"
+} from "../static-libraries.ts";
 import {
   effectiveBuildEnv,
   hashTrackedInputs,
@@ -37,61 +37,61 @@ import {
   type TrackedFileDigest,
   type WasiSdkFingerprint,
   type WasmOptFingerprint,
-} from "./primitives.ts"
-import { extractBuildFamilyProducerRecipe } from "./workflow.ts"
+} from "./primitives.ts";
+import { extractBuildFamilyProducerRecipe } from "./workflow.ts";
 import {
   isStagedProgramFamily,
   sha256,
   stagedProgramFamilies,
   type StagedProgramFamily,
-} from "./snapshot.ts"
+} from "./snapshot.ts";
 export {
   isStagedProgramFamily,
   stagedProgramFamilies,
   type StagedProgramFamily,
-} from "./snapshot.ts"
+} from "./snapshot.ts";
 
 export interface FamilyKeySpec {
-  readonly family: StagedProgramFamily
-  readonly targets: readonly WasiTarget[]
-  readonly cpp?: boolean
-  readonly needsCargo: boolean
-  readonly needsNativeCc: boolean
-  readonly needsBison: boolean
-  readonly needsCmakeNinja: boolean
-  readonly needsLocales: boolean
-  readonly needsPythonDriver: boolean
-  readonly requiredAnchors: readonly string[]
-  readonly trackedInputPaths: readonly string[]
+  readonly family: StagedProgramFamily;
+  readonly targets: readonly WasiTarget[];
+  readonly cpp?: boolean;
+  readonly needsCargo: boolean;
+  readonly needsNativeCc: boolean;
+  readonly needsBison: boolean;
+  readonly needsCmakeNinja: boolean;
+  readonly needsLocales: boolean;
+  readonly needsPythonDriver: boolean;
+  readonly requiredAnchors: readonly string[];
+  readonly trackedInputPaths: readonly string[];
 }
 
 export interface FamilyStagedKeyToolchains {
-  readonly node: NodeToolchainFingerprint
-  readonly bun: { readonly version: string; readonly revision: string }
-  readonly wasiSdk: WasiSdkFingerprint
-  readonly wasmOpt: WasmOptFingerprint
-  readonly compiler?: CompilerFingerprint
-  readonly cargo?: CargoToolchainFingerprint
-  readonly cc?: HostToolFingerprint
-  readonly bison?: HostToolFingerprint
-  readonly cmake?: HostToolFingerprint
-  readonly ninja?: HostToolFingerprint
-  readonly python3?: HostToolFingerprint
-  readonly locales?: unknown
+  readonly node: NodeToolchainFingerprint;
+  readonly bun: { readonly version: string; readonly revision: string };
+  readonly wasiSdk: WasiSdkFingerprint;
+  readonly wasmOpt: WasmOptFingerprint;
+  readonly compiler?: CompilerFingerprint;
+  readonly cargo?: CargoToolchainFingerprint;
+  readonly cc?: HostToolFingerprint;
+  readonly bison?: HostToolFingerprint;
+  readonly cmake?: HostToolFingerprint;
+  readonly ninja?: HostToolFingerprint;
+  readonly python3?: HostToolFingerprint;
+  readonly locales?: unknown;
 }
 
 export interface ProgramStagedKeyOptions {
-  readonly root?: string
-  readonly env?: NodeJS.ProcessEnv
-  readonly workflowText?: string
-  readonly buildFamilyActionText?: string
-  readonly toolchains?: FamilyStagedKeyToolchains
-  readonly fileHashes?: readonly TrackedFileDigest[]
-  readonly localeImplementation?: () => unknown
-  readonly requiredAnchors?: readonly string[]
+  readonly root?: string;
+  readonly env?: NodeJS.ProcessEnv;
+  readonly workflowText?: string;
+  readonly buildFamilyActionText?: string;
+  readonly toolchains?: FamilyStagedKeyToolchains;
+  readonly fileHashes?: readonly TrackedFileDigest[];
+  readonly localeImplementation?: () => unknown;
+  readonly requiredAnchors?: readonly string[];
 }
 
-const workspaceRoot = resolve(import.meta.dirname, "../..")
+const workspaceRoot = resolve(import.meta.dirname, "../..");
 
 export const SHARED_ROOT_SOURCE_FILES: readonly string[] = [
   "LICENSE",
@@ -100,17 +100,17 @@ export const SHARED_ROOT_SOURCE_FILES: readonly string[] = [
   "package.json",
   "bun.lock",
   "tsconfig.json",
-]
+];
 
-export const SHARED_SOURCE_PREFIXES: readonly string[] = ["tools/", "scripts/"]
+export const SHARED_SOURCE_PREFIXES: readonly string[] = ["tools/", "scripts/"];
 
 export const SHARED_RUST_ROOT_FILES: readonly string[] = [
   "Cargo.toml",
   "Cargo.lock",
   "rust-toolchain.toml",
-]
+];
 
-export const SHARED_RUST_CRATE_DIRS: readonly string[] = ["packages/program-support"]
+export const SHARED_RUST_CRATE_DIRS: readonly string[] = ["packages/program-support"];
 
 const RUST_SOURCE_FAMILIES: ReadonlySet<CanonicalFamily> = new Set([
   "coreutils",
@@ -119,24 +119,24 @@ const RUST_SOURCE_FAMILIES: ReadonlySet<CanonicalFamily> = new Set([
   FAMILY.INIT,
   "ripgrep",
   "sed",
-])
+]);
 
 const BLENDER_EXTRA_SOURCE_TREES = [
   "packages/python",
   "packages/wink",
   "packages/epoxy-wink",
   "packages/webgpu-sdk",
-] as const
+] as const;
 
 export function requiredSourceInputsForFamily(family: KnownFamily): {
-  readonly requiredFiles: readonly string[]
-  readonly requiredTrees: readonly string[]
-  readonly requiredTrackedPrefixes: readonly string[]
+  readonly requiredFiles: readonly string[];
+  readonly requiredTrees: readonly string[];
+  readonly requiredTrackedPrefixes: readonly string[];
 } {
   if (family === FAMILY.BLENDER) {
-    const lock = readStaticLibraryLock(workspaceRoot)
-    const libs = staticLibraryClosure(lock, BLENDER_STATIC_LIBRARIES)
-    const libTrees = libs.map((lib) => `packages/static-libs/libraries/${lib}`)
+    const lock = readStaticLibraryLock(workspaceRoot);
+    const libs = staticLibraryClosure(lock, BLENDER_STATIC_LIBRARIES);
+    const libTrees = libs.map((lib) => `packages/static-libs/libraries/${lib}`);
     return {
       requiredFiles: SHARED_ROOT_SOURCE_FILES.concat([STATIC_LIBS_LOCK_PATH]),
       requiredTrees: [`packages/${family}`].concat(
@@ -145,10 +145,10 @@ export function requiredSourceInputsForFamily(family: KnownFamily): {
         libTrees,
       ),
       requiredTrackedPrefixes: SHARED_SOURCE_PREFIXES,
-    }
+    };
   }
-  const isRust = RUST_SOURCE_FAMILIES.has(family)
-  const staticLibraries = staticLibrarySourceInputs(family)
+  const isRust = RUST_SOURCE_FAMILIES.has(family);
+  const staticLibraries = staticLibrarySourceInputs(family);
   return {
     requiredFiles: (isRust
       ? SHARED_ROOT_SOURCE_FILES.concat(SHARED_RUST_ROOT_FILES)
@@ -159,7 +159,7 @@ export function requiredSourceInputsForFamily(family: KnownFamily): {
       : [`packages/${family}`]
     ).concat(staticLibraries.trees),
     requiredTrackedPrefixes: SHARED_SOURCE_PREFIXES,
-  }
+  };
 }
 
 /**
@@ -173,32 +173,32 @@ export function computeFamilyInputDigest(
   sourceCommit: string,
 ): string {
   const { requiredFiles, requiredTrees, requiredTrackedPrefixes } =
-    requiredSourceInputsForFamily(family)
-  const requiredFileSet = new Set(requiredFiles)
-  const prefixes = requiredTrees.map((tree) => `${tree}/`).concat(requiredTrackedPrefixes)
+    requiredSourceInputsForFamily(family);
+  const requiredFileSet = new Set(requiredFiles);
+  const prefixes = requiredTrees.map((tree) => `${tree}/`).concat(requiredTrackedPrefixes);
   const rawTree = execFileSync("git", ["ls-tree", "-r", "-z", sourceCommit], {
     cwd: repoRoot,
     encoding: "utf8",
     maxBuffer: 32 * 1024 * 1024,
-  })
-  const pairs: string[] = []
+  });
+  const pairs: string[] = [];
   for (const record of rawTree.split("\0")) {
-    if (record.length === 0) continue
-    const tabIndex = record.indexOf("\t")
-    if (tabIndex <= 0) continue
-    const header = record.slice(0, tabIndex).split(" ")
-    if (header[1] !== "blob") continue
-    const relPath = record.slice(tabIndex + 1)
+    if (record.length === 0) continue;
+    const tabIndex = record.indexOf("\t");
+    if (tabIndex <= 0) continue;
+    const header = record.slice(0, tabIndex).split(" ");
+    if (header[1] !== "blob") continue;
+    const relPath = record.slice(tabIndex + 1);
     if (requiredFileSet.has(relPath) || prefixes.some((prefix) => relPath.startsWith(prefix))) {
-      pairs.push(`${header[2]} ${relPath}\n`)
+      pairs.push(`${header[2]} ${relPath}\n`);
     }
   }
-  assert.ok(pairs.length > 0, `No tracked build inputs found for ${family} at ${sourceCommit}`)
-  pairs.sort()
-  const hash = createHash("sha256")
-  hash.update(`waffle-family-input-digest/1\n${family}\n${sourceCommit}\n`)
-  for (const line of pairs) hash.update(line)
-  return hash.digest("hex")
+  assert.ok(pairs.length > 0, `No tracked build inputs found for ${family} at ${sourceCommit}`);
+  pairs.sort();
+  const hash = createHash("sha256");
+  hash.update(`waffle-family-input-digest/1\n${family}\n${sourceCommit}\n`);
+  for (const line of pairs) hash.update(line);
+  return hash.digest("hex");
 }
 
 const sharedBaseInputs: readonly string[] = [
@@ -228,12 +228,12 @@ const sharedBaseInputs: readonly string[] = [
   "tools/threads/usual-forks.ts",
   "tools/wafflify-cli.ts",
   "tools/licenses",
-]
+];
 
 const sharedRustInputs: readonly string[] = SHARED_RUST_ROOT_FILES.concat(
   [".github/actions/rust-build-cache", "tools/program-locales"],
   SHARED_RUST_CRATE_DIRS,
-)
+);
 
 export const familyKeySpecs: Readonly<Record<StagedProgramFamily, FamilyKeySpec>> = {
   awk: {
@@ -473,7 +473,7 @@ export const familyKeySpecs: Readonly<Record<StagedProgramFamily, FamilyKeySpec>
       "packages/tar",
     ]),
   },
-}
+};
 
 function measureFamilyToolchains(
   spec: FamilyKeySpec,
@@ -481,12 +481,12 @@ function measureFamilyToolchains(
   env: NodeJS.ProcessEnv,
   localeImplementation?: () => unknown,
 ): FamilyStagedKeyToolchains {
-  const cargoTool = spec.needsCargo ? measureCargoToolchain(root, env) : undefined
+  const cargoTool = spec.needsCargo ? measureCargoToolchain(root, env) : undefined;
   if (spec.needsLocales) {
     assert.ok(
       localeImplementation,
       `Family ${spec.family} requires localeImplementation provider for cache key calculation`,
-    )
+    );
   }
   return {
     node: measureNodeToolchain(root, env),
@@ -506,29 +506,29 @@ function measureFamilyToolchains(
       ? { python3: measureHostTool("python3", ["--version"], root, env) }
       : {}),
     ...(spec.needsLocales && localeImplementation ? { locales: localeImplementation() } : {}),
-  }
+  };
 }
 
 export function programStagedCacheKey(
   family: StagedProgramFamily,
   options: ProgramStagedKeyOptions = {},
 ): string {
-  const spec = familyKeySpecs[family]
-  const root = realpathSync(resolve(options.root ?? workspaceRoot))
-  const env = options.env ?? process.env
-  const runnerOs = requiredEnv(env, "RUNNER_OS")
-  const runnerArch = requiredEnv(env, "RUNNER_ARCH")
-  const imageOs = requiredEnv(env, "ImageOS")
-  const imageVersion = requiredEnv(env, "ImageVersion")
+  const spec = familyKeySpecs[family];
+  const root = realpathSync(resolve(options.root ?? workspaceRoot));
+  const env = options.env ?? process.env;
+  const runnerOs = requiredEnv(env, "RUNNER_OS");
+  const runnerArch = requiredEnv(env, "RUNNER_ARCH");
+  const imageOs = requiredEnv(env, "ImageOS");
+  const imageVersion = requiredEnv(env, "ImageVersion");
   const workflowText =
-    options.workflowText ?? readFileSync(resolve(root, ".github/workflows/ci.yml"), "utf8")
-  const buildActionPath = resolve(root, ".github/actions/build-family/action.yml")
+    options.workflowText ?? readFileSync(resolve(root, ".github/workflows/ci.yml"), "utf8");
+  const buildActionPath = resolve(root, ".github/actions/build-family/action.yml");
   const buildFamilyActionText =
     options.buildFamilyActionText ??
-    (existsSync(buildActionPath) ? readFileSync(buildActionPath, "utf8") : undefined)
+    (existsSync(buildActionPath) ? readFileSync(buildActionPath, "utf8") : undefined);
 
-  const lock = readCommittedSdkLock(root)
-  const sdkInputs = runtimeBuildInputs()
+  const lock = readCommittedSdkLock(root);
+  const sdkInputs = runtimeBuildInputs();
   const payload = {
     schema: `waffle-recipes-staged-key/v1/${family}`,
     targets: spec.targets,
@@ -570,33 +570,33 @@ export function programStagedCacheKey(
         spec.trackedInputPaths.concat(staticLibraryTrackedPaths(family)),
         family,
       ),
-  }
+  };
 
-  const digest = sha256(JSON.stringify(payload))
-  return `${runnerOs}-${runnerArch}-${imageOs}-${imageVersion}-${family}-staged-v1-${digest}`
+  const digest = sha256(JSON.stringify(payload));
+  return `${runnerOs}-${runnerArch}-${imageOs}-${imageVersion}-${family}-staged-v1-${digest}`;
 }
 
 function staticLibraryTrackedPaths(family: CanonicalFamily): readonly string[] {
-  const inputs = staticLibrarySourceInputs(family)
-  return inputs.files.concat(inputs.trees).filter((path) => path !== STATIC_LIBS_LOCK_PATH)
+  const inputs = staticLibrarySourceInputs(family);
+  return inputs.files.concat(inputs.trees).filter((path) => path !== STATIC_LIBS_LOCK_PATH);
 }
 
 function familyStaticLibraryPins(root: string, family: CanonicalFamily) {
-  const libraries = FAMILY_STATIC_LIBRARIES[family] ?? []
-  if (libraries.length === 0) return []
-  const lock = readStaticLibraryLock(root)
-  return libraries.map((library) => ({ library, pin: lock[library] }))
+  const libraries = FAMILY_STATIC_LIBRARIES[family] ?? [];
+  if (libraries.length === 0) return [];
+  const lock = readStaticLibraryLock(root);
+  return libraries.map((library) => ({ library, pin: lock[library] }));
 }
 
 const isEntrypoint =
   Boolean(process.argv[1]) &&
-  pathToFileURL(realpathSync(process.argv[1] as string)).href === import.meta.url
+  pathToFileURL(realpathSync(process.argv[1] as string)).href === import.meta.url;
 
 if (isEntrypoint) {
-  const family = process.argv[2]
+  const family = process.argv[2];
   assert.ok(
     process.argv.length === 3 && family && isStagedProgramFamily(family),
     `Usage: bun tools/staged-cache/program-key.ts <${stagedProgramFamilies.join("|")}>`,
-  )
-  console.log(programStagedCacheKey(family, { root: workspaceRoot }))
+  );
+  console.log(programStagedCacheKey(family, { root: workspaceRoot }));
 }

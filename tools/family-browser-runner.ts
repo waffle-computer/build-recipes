@@ -1,111 +1,118 @@
-import assert from "node:assert/strict"
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs"
-import { arch, cpus, platform, release, tmpdir } from "node:os"
-import { join, resolve, sep } from "node:path"
-import { gunzipSync } from "node:zlib"
-import { chromium, firefox, webkit, type Browser, type BrowserContext, type Page } from "playwright"
-import playwrightPkg from "playwright/package.json" with { type: "json" }
-import { StdlibTar } from "../packages/python/src/stdlib-tar.ts"
+import assert from "node:assert/strict";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { arch, cpus, platform, release, tmpdir } from "node:os";
+import { join, resolve, sep } from "node:path";
+import { gunzipSync } from "node:zlib";
+import {
+  chromium,
+  firefox,
+  webkit,
+  type Browser,
+  type BrowserContext,
+  type Page,
+} from "playwright";
+import playwrightPkg from "playwright/package.json" with { type: "json" };
+import { StdlibTar } from "../packages/python/src/stdlib-tar.ts";
 import type {
   BrowserBorrowedStdlibMember,
   BrowserPayloadDescriptor,
   BrowserQualificationManifest,
-} from "./family-browser-app.ts"
-import { browserHelpers } from "./family-spec.ts"
+} from "./family-browser-app.ts";
+import { browserHelpers } from "./family-spec.ts";
 import {
   PYTHON_PRODUCER_FILENAME,
   PYTHON_STDLIB_FILENAME,
   verifyPythonProducerReceipt,
   type PythonStdlibDescriptor,
-} from "./payloads/python-descriptor.ts"
-import { FAMILY, FAMILY_PAYLOAD_REQUIRES, MEDIA_TYPES } from "./release-schema.ts"
-import { FamilyBrowserRoute } from "./browser/family-browser-routes.ts"
-import { navigateTestPage } from "./browser/navigate-test-page.ts"
-import { buildTestPage } from "./browser/test-page.ts"
-import type { VerifiedFamilyBundle } from "./family-bundle.ts"
+} from "./payloads/python-descriptor.ts";
+import { FAMILY, FAMILY_PAYLOAD_REQUIRES, MEDIA_TYPES } from "./release-schema.ts";
+import { FamilyBrowserRoute } from "./browser/family-browser-routes.ts";
+import { navigateTestPage } from "./browser/navigate-test-page.ts";
+import { buildTestPage } from "./browser/test-page.ts";
+import type { VerifiedFamilyBundle } from "./family-bundle.ts";
 
-const ENGINES = { chromium, firefox, webkit } as const
-export type FamilyBrowser = keyof typeof ENGINES
+const ENGINES = { chromium, firefox, webkit } as const;
+export type FamilyBrowser = keyof typeof ENGINES;
 
 const PLAYWRIGHT_SIGNALS_OFF = {
   handleSIGINT: false,
   handleSIGTERM: false,
   handleSIGHUP: false,
-} as const
+} as const;
 
 const ISOLATION_HEADERS = {
   "Cross-Origin-Opener-Policy": "same-origin",
   "Cross-Origin-Embedder-Policy": "require-corp",
   "Cross-Origin-Resource-Policy": "same-origin",
   "Cache-Control": "no-store",
-} as const
+} as const;
 
-const SHELL_HTML = `<!doctype html><body><script type="module" src="${FamilyBrowserRoute.APP}"></script></body>`
-const CLOSE_TIMEOUT_MS = 15_000
+const SHELL_HTML = `<!doctype html><body><script type="module" src="${FamilyBrowserRoute.APP}"></script></body>`;
+const CLOSE_TIMEOUT_MS = 15_000;
 
 async function bounded<T>(operation: Promise<T>, timeoutMs: number, label: string): Promise<T> {
-  let timer: ReturnType<typeof setTimeout> | undefined
+  let timer: ReturnType<typeof setTimeout> | undefined;
   const timeout = new Promise<never>((_, reject) => {
     timer = setTimeout(
       () => reject(new Error(`${label} timed out after ${timeoutMs}ms`)),
       timeoutMs,
-    )
-  })
+    );
+  });
   try {
-    return await Promise.race([operation, timeout])
+    return await Promise.race([operation, timeout]);
   } finally {
-    clearTimeout(timer)
+    clearTimeout(timer);
   }
 }
 
-const BORROWED_PYTHON_STDLIB_MEMBER = "usr/local/lib/python3.15/this.py"
+const BORROWED_PYTHON_STDLIB_MEMBER = "usr/local/lib/python3.15/this.py";
 
 function extractBorrowedPythonStdlibMember(
   stdlibPath: string,
   descriptor: PythonStdlibDescriptor,
 ): BrowserBorrowedStdlibMember {
-  const tarBytes = gunzipSync(readFileSync(stdlibPath), { maxOutputLength: descriptor.tarBytes })
+  const tarBytes = gunzipSync(readFileSync(stdlibPath), { maxOutputLength: descriptor.tarBytes });
   const parser = new StdlibTar({
     tarBytes: descriptor.tarBytes,
     payloadFiles: descriptor.payloadCount,
     payloadBytes: descriptor.payloadBytes,
-  })
-  parser.push(tarBytes)
-  const files = parser.finish()
-  const memberBytes = files.get(BORROWED_PYTHON_STDLIB_MEMBER)
+  });
+  parser.push(tarBytes);
+  const files = parser.finish();
+  const memberBytes = files.get(BORROWED_PYTHON_STDLIB_MEMBER);
   assert.ok(
     memberBytes && memberBytes.byteLength > 0,
     `Python stdlib archive missing borrowed member ${BORROWED_PYTHON_STDLIB_MEMBER}`,
-  )
+  );
   return {
     path: `/${BORROWED_PYTHON_STDLIB_MEMBER}`,
     contentBase64: Buffer.from(memberBytes).toString("base64"),
-  }
+  };
 }
 
 function servePythonStdlib(
   bundle: VerifiedFamilyBundle,
   routes: Map<string, { readonly body: Blob | string; readonly contentType: string }>,
 ): {
-  readonly url: string
-  readonly descriptor: PythonStdlibDescriptor
-  readonly borrowedMember: BrowserBorrowedStdlibMember
+  readonly url: string;
+  readonly descriptor: PythonStdlibDescriptor;
+  readonly borrowedMember: BrowserBorrowedStdlibMember;
 } {
   const { descriptor } = verifyPythonProducerReceipt(
     bundle.publicDir,
     readFileSync(join(bundle.publicDir, PYTHON_PRODUCER_FILENAME)),
-  )
-  const stdlibPath = join(bundle.publicDir, PYTHON_STDLIB_FILENAME)
-  const stdlibUrl = `/dist/${bundle.manifest.family}/${PYTHON_STDLIB_FILENAME}`
+  );
+  const stdlibPath = join(bundle.publicDir, PYTHON_STDLIB_FILENAME);
+  const stdlibUrl = `/dist/${bundle.manifest.family}/${PYTHON_STDLIB_FILENAME}`;
   routes.set(stdlibUrl, {
     body: Bun.file(stdlibPath, { type: "application/gzip" }),
     contentType: "application/gzip",
-  })
+  });
   return {
     url: stdlibUrl,
     descriptor,
     borrowedMember: extractBorrowedPythonStdlibMember(stdlibPath, descriptor),
-  }
+  };
 }
 
 function serveFamilyPayloads(
@@ -113,13 +120,13 @@ function serveFamilyPayloads(
   routes: Map<string, { readonly body: Blob | string; readonly contentType: string }>,
 ): readonly BrowserPayloadDescriptor[] {
   return bundle.manifest.payloads.map((payload) => {
-    const url = `/dist/${bundle.manifest.family}/${payload.filename}`
+    const url = `/dist/${bundle.manifest.family}/${payload.filename}`;
     if (!routes.has(url)) {
-      const payloadPath = join(bundle.publicDir, payload.filename)
+      const payloadPath = join(bundle.publicDir, payload.filename);
       routes.set(url, {
         body: Bun.file(payloadPath, { type: MEDIA_TYPES.gzip }),
         contentType: MEDIA_TYPES.gzip,
-      })
+      });
     }
     return {
       name: payload.name,
@@ -127,28 +134,28 @@ function serveFamilyPayloads(
       mountPath: payload.mountPath,
       url,
       descriptor: payload.descriptor,
-    }
-  })
+    };
+  });
 }
 
 function buildServedAssetsAndManifest(bundles: readonly VerifiedFamilyBundle[]): {
-  readonly routes: Map<string, { readonly body: Blob | string; readonly contentType: string }>
-  readonly manifest: BrowserQualificationManifest
+  readonly routes: Map<string, { readonly body: Blob | string; readonly contentType: string }>;
+  readonly manifest: BrowserQualificationManifest;
 } {
-  const routes = new Map<string, { readonly body: Blob | string; readonly contentType: string }>()
+  const routes = new Map<string, { readonly body: Blob | string; readonly contentType: string }>();
   const families = bundles.map((bundle) => {
-    const publicByName = new Map(bundle.manifest.publicFiles.map((file) => [file.filename, file]))
+    const publicByName = new Map(bundle.manifest.publicFiles.map((file) => [file.filename, file]));
     const programs = bundle.manifest.programs.map((program) => {
-      const wasmRecord = publicByName.get(program.wasm)
-      assert.ok(wasmRecord, `Missing wasm file record ${program.wasm}`)
+      const wasmRecord = publicByName.get(program.wasm);
+      assert.ok(wasmRecord, `Missing wasm file record ${program.wasm}`);
       const serve = (wasm: string): string => {
-        const url = `/dist/${bundle.manifest.family}/${wasm}`
+        const url = `/dist/${bundle.manifest.family}/${wasm}`;
         routes.set(url, {
           body: Bun.file(join(bundle.publicDir, wasm), { type: "application/wasm" }),
           contentType: "application/wasm",
-        })
-        return url
-      }
+        });
+        return url;
+      };
       return {
         id: program.id,
         path: program.path,
@@ -160,24 +167,24 @@ function buildServedAssetsAndManifest(bundles: readonly VerifiedFamilyBundle[]):
           ...program.prepared,
           copies: program.copies.map((file) => serve(file.wasm)),
         },
-      }
-    })
+      };
+    });
     const helpers = browserHelpers(bundle.manifest.family).map(
       ({ id, path, aliases, evidence }) => {
-        const record = bundle.manifest.evidenceFiles?.find((file) => file.path === evidence)
-        assert.ok(record, `Missing verified fixture ${evidence}`)
-        const url = `/${evidence}`
+        const record = bundle.manifest.evidenceFiles?.find((file) => file.path === evidence);
+        assert.ok(record, `Missing verified fixture ${evidence}`);
+        const url = `/${evidence}`;
         routes.set(url, {
           body: Bun.file(join(bundle.bundleDir, evidence)),
           contentType: "application/wasm",
-        })
-        return { id, path, aliases, url, bytes: record.bytes, sha256: record.sha256 }
+        });
+        return { id, path, aliases, url, bytes: record.bytes, sha256: record.sha256 };
       },
-    )
+    );
     const pythonStdlib =
-      bundle.manifest.family === FAMILY.PYTHON ? servePythonStdlib(bundle, routes) : undefined
-    const payloads = serveFamilyPayloads(bundle, routes)
-    const requires = FAMILY_PAYLOAD_REQUIRES[bundle.manifest.family]
+      bundle.manifest.family === FAMILY.PYTHON ? servePythonStdlib(bundle, routes) : undefined;
+    const payloads = serveFamilyPayloads(bundle, routes);
+    const requires = FAMILY_PAYLOAD_REQUIRES[bundle.manifest.family];
     return {
       family: bundle.manifest.family,
       programs,
@@ -185,9 +192,9 @@ function buildServedAssetsAndManifest(bundles: readonly VerifiedFamilyBundle[]):
       ...(pythonStdlib ? { pythonStdlib } : {}),
       ...(payloads.length > 0 ? { payloads } : {}),
       ...(requires.length > 0 ? { requires } : {}),
-    }
-  })
-  return { routes, manifest: { families } }
+    };
+  });
+  return { routes, manifest: { families } };
 }
 
 function startIsolationServer(
@@ -197,10 +204,10 @@ function startIsolationServer(
     hostname: "127.0.0.1",
     port: 0,
     fetch(request) {
-      const { pathname } = new URL(request.url)
-      const route = routes.get(pathname)
+      const { pathname } = new URL(request.url);
+      const route = routes.get(pathname);
       if (!route) {
-        return new Response("Not Found", { status: 404, headers: ISOLATION_HEADERS })
+        return new Response("Not Found", { status: 404, headers: ISOLATION_HEADERS });
       }
       return new Response(route.body, {
         status: 200,
@@ -208,34 +215,34 @@ function startIsolationServer(
           ...ISOLATION_HEADERS,
           "Content-Type": route.contentType,
         },
-      })
+      });
     },
-  })
+  });
 }
 
 export interface BrowserQualificationRunResult {
-  readonly engine: FamilyBrowser
-  readonly version: string
-  readonly playwright: string
-  readonly browserBuild?: string
-  readonly platform: string
-  readonly release: string
-  readonly arch: string
-  readonly cpu?: string
-  readonly bun: string
+  readonly engine: FamilyBrowser;
+  readonly version: string;
+  readonly playwright: string;
+  readonly browserBuild?: string;
+  readonly platform: string;
+  readonly release: string;
+  readonly arch: string;
+  readonly cpu?: string;
+  readonly bun: string;
   readonly workers: {
-    readonly created: number
-    readonly closed: number
-  }
-  readonly heapBefore?: unknown
-  readonly heapAfter?: unknown
+    readonly created: number;
+    readonly closed: number;
+  };
+  readonly heapBefore?: unknown;
+  readonly heapAfter?: unknown;
   readonly pageResult: {
-    readonly ok: true
-    readonly families: readonly string[]
-    readonly completed: readonly string[]
-    readonly fetchedPrograms: readonly string[]
-    readonly observedAssetFetches: readonly string[]
-  }
+    readonly ok: true;
+    readonly families: readonly string[];
+    readonly completed: readonly string[];
+    readonly fetchedPrograms: readonly string[];
+    readonly observedAssetFetches: readonly string[];
+  };
 }
 
 export async function runQualificationPage(
@@ -243,56 +250,56 @@ export async function runQualificationPage(
   origin: string,
   engine: FamilyBrowser,
 ): Promise<{
-  readonly workers: BrowserQualificationRunResult["workers"]
-  readonly heapBefore?: unknown
-  readonly heapAfter?: unknown
-  readonly pageResult: BrowserQualificationRunResult["pageResult"]
+  readonly workers: BrowserQualificationRunResult["workers"];
+  readonly heapBefore?: unknown;
+  readonly heapAfter?: unknown;
+  readonly pageResult: BrowserQualificationRunResult["pageResult"];
 }> {
-  const errors: string[] = []
-  const workers = { created: 0, closed: 0 }
+  const errors: string[] = [];
+  const workers = { created: 0, closed: 0 };
   page.on("worker", (worker) => {
-    workers.created += 1
+    workers.created += 1;
     worker.once("close", () => {
-      workers.closed += 1
-    })
-  })
-  page.on("pageerror", (error) => errors.push(String(error)))
+      workers.closed += 1;
+    });
+  });
+  page.on("pageerror", (error) => errors.push(String(error)));
   page.on("response", (response) => {
-    if (!response.ok()) errors.push(`${response.status()} ${response.url()}`)
-  })
+    if (!response.ok()) errors.push(`${response.status()} ${response.url()}`);
+  });
   page.on("console", (message) => {
-    if (message.type() === "error") errors.push(message.text())
-  })
+    if (message.type() === "error") errors.push(message.text());
+  });
 
-  const cdp = engine === "chromium" ? await page.context().newCDPSession(page) : undefined
-  const heapBefore = cdp ? await cdp.send("Runtime.getHeapUsage") : undefined
+  const cdp = engine === "chromium" ? await page.context().newCDPSession(page) : undefined;
+  const heapBefore = cdp ? await cdp.send("Runtime.getHeapUsage") : undefined;
   try {
-    await navigateTestPage(page, origin, 30_000)
-    await page.waitForSelector('body[data-done="true"]', { timeout: 300_000 })
+    await navigateTestPage(page, origin, 30_000);
+    await page.waitForSelector('body[data-done="true"]', { timeout: 300_000 });
   } catch (error) {
     throw new Error(
       `Browser qualification page did not finish (${String(error)}); page errors: ${JSON.stringify(errors)}`,
       { cause: error },
-    )
+    );
   }
 
-  const rawText = await page.locator("body").innerText()
+  const rawText = await page.locator("body").innerText();
   const parsed = JSON.parse(rawText) as
     | BrowserQualificationRunResult["pageResult"]
-    | { readonly ok: false; readonly error: string }
+    | { readonly ok: false; readonly error: string };
   assert.ok(
     parsed && parsed.ok,
     `Browser qualification failed on ${engine}: ${JSON.stringify({ parsed, errors }, null, 2)}`,
-  )
-  const disposed = await page.locator("body").getAttribute("data-disposed")
-  assert.equal(disposed, "true", "Runtime did not report disposed=true")
-  assert.deepEqual(errors, [], `Unexpected browser errors on ${engine}: ${JSON.stringify(errors)}`)
-  const locks = await page.evaluate(() => navigator.locks.query())
-  assert.deepEqual(locks.held, [], "Web Locks survived disposal")
-  assert.deepEqual(locks.pending, [], "Pending Web Locks survived disposal")
-  const heapAfter = cdp ? await cdp.send("Runtime.getHeapUsage") : undefined
-  await cdp?.detach()
-  return { workers, heapBefore, heapAfter, pageResult: parsed }
+  );
+  const disposed = await page.locator("body").getAttribute("data-disposed");
+  assert.equal(disposed, "true", "Runtime did not report disposed=true");
+  assert.deepEqual(errors, [], `Unexpected browser errors on ${engine}: ${JSON.stringify(errors)}`);
+  const locks = await page.evaluate(() => navigator.locks.query());
+  assert.deepEqual(locks.held, [], "Web Locks survived disposal");
+  assert.deepEqual(locks.pending, [], "Pending Web Locks survived disposal");
+  const heapAfter = cdp ? await cdp.send("Runtime.getHeapUsage") : undefined;
+  await cdp?.detach();
+  return { workers, heapBefore, heapAfter, pageResult: parsed };
 }
 
 async function closeBounded(
@@ -301,27 +308,27 @@ async function closeBounded(
   server: ReturnType<typeof Bun.serve> | undefined,
   scratch: string,
 ): Promise<void> {
-  const failures: unknown[] = []
+  const failures: unknown[] = [];
   if (context) {
     await bounded(context.close(), CLOSE_TIMEOUT_MS, "context close").catch((err: unknown) =>
       failures.push(err),
-    )
+    );
   }
   if (browser) {
     await bounded(browser.close(), CLOSE_TIMEOUT_MS, "browser close").catch((err: unknown) =>
       failures.push(err),
-    )
+    );
   }
   if (server) {
     try {
-      await server.stop(true)
+      await server.stop(true);
     } catch (error) {
-      failures.push(error)
+      failures.push(error);
     }
   }
-  rmSync(scratch, { recursive: true, force: true })
+  rmSync(scratch, { recursive: true, force: true });
   if (failures.length > 0) {
-    throw new AggregateError(failures, "Browser qualification teardown failed")
+    throw new AggregateError(failures, "Browser qualification teardown failed");
   }
 }
 
@@ -329,48 +336,51 @@ export function parseFamilyBrowser(name: string): FamilyBrowser {
   assert.ok(
     name === "chromium" || name === "firefox" || name === "webkit",
     `Unknown browser engine: "${name}"`,
-  )
-  return name
+  );
+  return name;
 }
 
 export async function runFamilyBrowserQualification(options: {
-  readonly engine: FamilyBrowser
-  readonly bundles: readonly VerifiedFamilyBundle[]
-  readonly scratchRoot?: string
+  readonly engine: FamilyBrowser;
+  readonly bundles: readonly VerifiedFamilyBundle[];
+  readonly scratchRoot?: string;
 }): Promise<BrowserQualificationRunResult> {
-  assert.ok(options.bundles.length > 0, "Browser qualification requires at least one family bundle")
+  assert.ok(
+    options.bundles.length > 0,
+    "Browser qualification requires at least one family bundle",
+  );
   const scratchParent =
-    options.scratchRoot ?? process.env.RUNNER_TEMP ?? process.env.TMPDIR ?? tmpdir()
-  mkdirSync(scratchParent, { recursive: true })
-  const scratch = mkdtempSync(join(scratchParent, `waffle-browser-${options.engine}-`))
-  let server: ReturnType<typeof Bun.serve> | undefined
-  let browser: Browser | undefined
-  let context: BrowserContext | undefined
+    options.scratchRoot ?? process.env.RUNNER_TEMP ?? process.env.TMPDIR ?? tmpdir();
+  mkdirSync(scratchParent, { recursive: true });
+  const scratch = mkdtempSync(join(scratchParent, `waffle-browser-${options.engine}-`));
+  let server: ReturnType<typeof Bun.serve> | undefined;
+  let browser: Browser | undefined;
+  let context: BrowserContext | undefined;
   try {
-    const bundleOut = join(scratch, "bundles")
-    mkdirSync(bundleOut, { recursive: true })
-    const entryPath = resolve(import.meta.dirname, "family-browser-app.ts")
-    const pageFiles = await buildTestPage(entryPath, bundleOut)
-    const { routes, manifest } = buildServedAssetsAndManifest(options.bundles)
+    const bundleOut = join(scratch, "bundles");
+    mkdirSync(bundleOut, { recursive: true });
+    const entryPath = resolve(import.meta.dirname, "family-browser-app.ts");
+    const pageFiles = await buildTestPage(entryPath, bundleOut);
+    const { routes, manifest } = buildServedAssetsAndManifest(options.bundles);
     for (const [route, path] of pageFiles) {
-      const body = Bun.file(path)
-      routes.set(route, { body, contentType: body.type })
+      const body = Bun.file(path);
+      routes.set(route, { body, contentType: body.type });
     }
-    routes.set("/", { body: SHELL_HTML, contentType: "text/html; charset=utf-8" })
+    routes.set("/", { body: SHELL_HTML, contentType: "text/html; charset=utf-8" });
     routes.set(FamilyBrowserRoute.MANIFEST, {
       body: JSON.stringify(manifest),
       contentType: "application/json",
-    })
+    });
 
-    server = startIsolationServer(routes)
-    const origin = `http://127.0.0.1:${server.port}`
-    const launcher = ENGINES[options.engine]
+    server = startIsolationServer(routes);
+    const origin = `http://127.0.0.1:${server.port}`;
+    const launcher = ENGINES[options.engine];
     if (options.engine === "firefox") {
-      const executable = launcher.executablePath()
+      const executable = launcher.executablePath();
       assert.ok(
         existsSync(executable),
         `Firefox executable missing at ${executable}. Run bunx playwright install firefox.`,
-      )
+      );
     }
     browser = await launcher.launch({
       ...PLAYWRIGHT_SIGNALS_OFF,
@@ -378,14 +388,14 @@ export async function runFamilyBrowserQualification(options: {
       timeout: 30_000,
       downloadsPath: scratch,
       tracesDir: scratch,
-    })
-    context = await browser.newContext()
-    const page = await context.newPage()
-    const run = await runQualificationPage(page, origin, options.engine)
+    });
+    context = await browser.newContext();
+    const page = await context.newPage();
+    const run = await runQualificationPage(page, origin, options.engine);
     const browserBuild = launcher
       .executablePath()
       .split(sep)
-      .find((part) => part.startsWith(`${options.engine}-`))
+      .find((part) => part.startsWith(`${options.engine}-`));
     return {
       engine: options.engine,
       version: browser.version(),
@@ -399,8 +409,8 @@ export async function runFamilyBrowserQualification(options: {
       ...(cpus()[0]?.model ? { cpu: cpus()[0]!.model } : {}),
       bun: Bun.version,
       ...run,
-    }
+    };
   } finally {
-    await closeBounded(context, browser, server, scratch)
+    await closeBounded(context, browser, server, scratch);
   }
 }

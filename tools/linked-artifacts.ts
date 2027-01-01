@@ -1,6 +1,6 @@
-import assert from "node:assert/strict"
-import { readFileSync } from "node:fs"
-import { basename } from "node:path"
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { basename } from "node:path";
 import {
   ProgramOptimizationLevel,
   VerificationMode,
@@ -8,7 +8,7 @@ import {
   WASI_THREADS_TARGET,
   wasiTarget,
   type WasiTarget,
-} from "@waffle-os/runtime/tooling"
+} from "@waffle-os/runtime/tooling";
 import {
   BASH_PROGRAM_ID,
   BLENDER_LINKED_ROUTE_ID,
@@ -20,42 +20,42 @@ import {
   GIT_PROGRAM_ID,
   HOSTCTL_PROGRAM_ID,
   INIT_PROGRAM_ID,
-} from "./release-schema.ts"
-import { linkedImports } from "./linked-imports/programs.ts"
+} from "./release-schema.ts";
+import { linkedImports } from "./linked-imports/programs.ts";
 
 const WASM_JS_KIND = {
   FUNCTION: "function",
   MEMORY: "memory",
-} as const
+} as const;
 
 const WASM_MODULE_NAME = {
   ENV: "env",
   WASI: "wasi",
-} as const
+} as const;
 
-const WASI_THREAD_SPAWN = "thread-spawn"
-const WASI_THREAD_START = "wasi_thread_start"
-const BTOP_THREAD_MAXIMUM_PAGES = 512
+const WASI_THREAD_SPAWN = "thread-spawn";
+const WASI_THREAD_START = "wasi_thread_start";
+const BTOP_THREAD_MAXIMUM_PAGES = 512;
 /** 3.75 GiB (3840 MiB / 64 KiB pages): matches BLENDER_MAX_MEMORY_BYTES in packages/blender/scripts/options.ts. */
-export const BLENDER_THREAD_MAXIMUM_PAGES = 61440
+export const BLENDER_THREAD_MAXIMUM_PAGES = 61440;
 
 export const FORK_PROFILE = {
   CONTINUATION: CONTINUATION_FORK,
-} as const
+} as const;
 
-export type ForkProfilePolicy = (typeof FORK_PROFILE)[keyof typeof FORK_PROFILE]
+export type ForkProfilePolicy = (typeof FORK_PROFILE)[keyof typeof FORK_PROFILE];
 
 export interface LinkedRoute {
-  readonly id: string
-  readonly packageName: string
-  readonly commands: readonly string[]
-  readonly rawCommandAliases?: Readonly<Record<string, string>>
-  readonly target: WasiTarget
-  readonly threadMaximumPages?: number
-  readonly sharedMemory?: boolean
-  readonly forkProfile?: ForkProfilePolicy
+  readonly id: string;
+  readonly packageName: string;
+  readonly commands: readonly string[];
+  readonly rawCommandAliases?: Readonly<Record<string, string>>;
+  readonly target: WasiTarget;
+  readonly threadMaximumPages?: number;
+  readonly sharedMemory?: boolean;
+  readonly forkProfile?: ForkProfilePolicy;
   /** The level `wasm-opt` runs at. The build and its offline replay both use it. Size when omitted. */
-  readonly optimizationLevel?: ProgramOptimizationLevel
+  readonly optimizationLevel?: ProgramOptimizationLevel;
 }
 
 export const LINKED_ARTIFACTS: readonly LinkedRoute[] = [
@@ -234,13 +234,13 @@ export const LINKED_ARTIFACTS: readonly LinkedRoute[] = [
     target: wasiTarget,
   },
   { id: "jq-upstream-c", packageName: "jq", commands: ["jq"], target: wasiTarget },
-]
+];
 
 function resolveCanonicalCommand(route: LinkedRoute, rawOrCanonical: string): string {
-  if (route.commands.includes(rawOrCanonical)) return rawOrCanonical
-  const aliased = route.rawCommandAliases?.[rawOrCanonical]
-  assert.ok(aliased, `Command "${rawOrCanonical}" does not belong to route ${route.id}`)
-  return aliased
+  if (route.commands.includes(rawOrCanonical)) return rawOrCanonical;
+  const aliased = route.rawCommandAliases?.[rawOrCanonical];
+  assert.ok(aliased, `Command "${rawOrCanonical}" does not belong to route ${route.id}`);
+  return aliased;
 }
 
 export function resolveCanonicalCommandForRoute(
@@ -249,47 +249,47 @@ export function resolveCanonicalCommandForRoute(
   commandName?: string,
 ): string {
   const inputName =
-    commandName ?? (route.commands.length === 1 ? route.commands[0]! : basename(filePath, ".wasm"))
-  return resolveCanonicalCommand(route, inputName)
+    commandName ?? (route.commands.length === 1 ? route.commands[0]! : basename(filePath, ".wasm"));
+  return resolveCanonicalCommand(route, inputName);
 }
 
 function verifyRouteImports(route: LinkedRoute, filePath: string, commandName?: string): void {
-  const bytes = readFileSync(filePath)
-  const module = new WebAssembly.Module(new Uint8Array(bytes))
-  const declarations = WebAssembly.Module.imports(module)
-  const fnImports = declarations.filter((entry) => entry.kind === WASM_JS_KIND.FUNCTION)
-  const nonFnImports = declarations.filter((entry) => entry.kind !== WASM_JS_KIND.FUNCTION)
-  const expectsImportedMemory = route.target === WASI_THREADS_TARGET || route.sharedMemory === true
+  const bytes = readFileSync(filePath);
+  const module = new WebAssembly.Module(new Uint8Array(bytes));
+  const declarations = WebAssembly.Module.imports(module);
+  const fnImports = declarations.filter((entry) => entry.kind === WASM_JS_KIND.FUNCTION);
+  const nonFnImports = declarations.filter((entry) => entry.kind !== WASM_JS_KIND.FUNCTION);
+  const expectsImportedMemory = route.target === WASI_THREADS_TARGET || route.sharedMemory === true;
   const expectedMemory = {
     module: WASM_MODULE_NAME.ENV,
     name: "memory",
     kind: WASM_JS_KIND.MEMORY,
-  }
+  };
   assert.deepEqual(
     nonFnImports,
     expectsImportedMemory ? [expectedMemory] : [],
     `Non-function imports of ${filePath}`,
-  )
-  const canonicalCommand = resolveCanonicalCommandForRoute(route, filePath, commandName)
-  const key = `${route.id}/${canonicalCommand}`
-  const expected = linkedImports.get(key)
-  assert.ok(expected, `Missing import contract for ${key}`)
-  const actual = fnImports.map((entry) => `${entry.module}.${entry.name}`).toSorted()
-  assert.deepEqual(actual, expected, `Retained function imports of ${key}`)
+  );
+  const canonicalCommand = resolveCanonicalCommandForRoute(route, filePath, commandName);
+  const key = `${route.id}/${canonicalCommand}`;
+  const expected = linkedImports.get(key);
+  assert.ok(expected, `Missing import contract for ${key}`);
+  const actual = fnImports.map((entry) => `${entry.module}.${entry.name}`).toSorted();
+  assert.deepEqual(actual, expected, `Retained function imports of ${key}`);
 
   const threaded = fnImports.some(
     (entry) => entry.module === WASM_MODULE_NAME.WASI && entry.name === WASI_THREAD_SPAWN,
-  )
+  );
   assert.equal(
     threaded,
     route.target === WASI_THREADS_TARGET,
     `${filePath}: wasi.thread-spawn import disagrees with ${route.id}`,
-  )
-  if (!threaded) return
+  );
+  if (!threaded) return;
   const hasThreadStart = WebAssembly.Module.exports(module).some(
     (entry) => entry.kind === WASM_JS_KIND.FUNCTION && entry.name === WASI_THREAD_START,
-  )
-  assert.ok(hasThreadStart, `${filePath}: missing ${WASI_THREAD_START} export for ${route.id}`)
+  );
+  assert.ok(hasThreadStart, `${filePath}: missing ${WASI_THREAD_START} export for ${route.id}`);
 }
 
 export function findLinkedRoute(
@@ -303,7 +303,7 @@ export function findLinkedRoute(
       entry.target === target &&
       (entry.commands.includes(commandName) ||
         entry.rawCommandAliases?.[commandName] !== undefined),
-  )
+  );
 }
 
 export function guestVerification(route: LinkedRoute) {
@@ -313,7 +313,7 @@ export function guestVerification(route: LinkedRoute) {
     ...(route.sharedMemory ? { sharedMemory: true } : {}),
     ...(route.forkProfile ? { forkProfile: route.forkProfile } : {}),
     ...(route.threadMaximumPages ? { threadMaximumPages: route.threadMaximumPages } : {}),
-  }
+  };
 }
 
 export function verifyProgramImports(
@@ -322,16 +322,16 @@ export function verifyProgramImports(
   filePath: string,
   target: WasiTarget = wasiTarget,
 ): void {
-  const route = findLinkedRoute(family, commandName, target)
-  assert.ok(route, `Unknown program contract ${family}/${commandName} (${target})`)
-  verifyRouteImports(route, filePath, commandName)
+  const route = findLinkedRoute(family, commandName, target);
+  assert.ok(route, `Unknown program contract ${family}/${commandName} (${target})`);
+  verifyRouteImports(route, filePath, commandName);
 }
 
 export interface LinkedInventoryArtifact {
-  readonly routeId: string
-  readonly wasmPath: string
-  readonly commandName?: string
-  readonly filesystemAdapter?: string
+  readonly routeId: string;
+  readonly wasmPath: string;
+  readonly commandName?: string;
+  readonly filesystemAdapter?: string;
 }
 
 export function verifyLinkedInventoryArtifacts(
@@ -339,13 +339,13 @@ export function verifyLinkedInventoryArtifacts(
   options: { readonly sdk?: string } = {},
 ): void {
   for (const artifact of artifacts) {
-    const route = LINKED_ARTIFACTS.find((entry) => entry.id === artifact.routeId)
-    assert.ok(route, `Unknown linked artifact route: ${artifact.routeId}`)
-    verifyRouteImports(route, artifact.wasmPath, artifact.commandName)
+    const route = LINKED_ARTIFACTS.find((entry) => entry.id === artifact.routeId);
+    assert.ok(route, `Unknown linked artifact route: ${artifact.routeId}`);
+    verifyRouteImports(route, artifact.wasmPath, artifact.commandName);
     verifyWasiGuest(artifact.wasmPath, {
       sdk: options.sdk,
       filesystemAdapter: artifact.filesystemAdapter,
       ...guestVerification(route),
-    })
+    });
   }
 }

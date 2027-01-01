@@ -10,6 +10,6 @@ export const FixtureName = {
   PAGER: "pager-fixture",
   CWD_SUCCESSOR: "cwd-successor",
   NOEXEC: "noexec-tool",
-} as const
+} as const;
 
-export type FixtureId = (typeof FixtureName)[keyof typeof FixtureName]
+export type FixtureId = (typeof FixtureName)[keyof typeof FixtureName];

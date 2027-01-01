@@ -3,7 +3,7 @@ import {
   STATIC_LIBRARY_GROUP,
   type StaticLibrary,
   type StaticLibraryGroup,
-} from "../tools/static-libraries.ts"
+} from "../tools/static-libraries.ts";
 
 /**
  * The library whose test parts have CI jobs of their own, one job for each part. They take 20 to 35
@@ -15,7 +15,7 @@ export const SEPARATE_LIBRARY_TESTS = {
   group: STATIC_LIBRARY_GROUP.IMAGE,
   parts: [1, 2, 3, 4],
 } as const satisfies {
-  readonly library: StaticLibrary
-  readonly group: StaticLibraryGroup
-  readonly parts: readonly number[]
-}
+  readonly library: StaticLibrary;
+  readonly group: StaticLibraryGroup;
+  readonly parts: readonly number[];
+};

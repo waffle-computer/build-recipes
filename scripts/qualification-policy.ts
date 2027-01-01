@@ -9,25 +9,25 @@ import {
   INIT_PROGRAM_ID,
   type BrowserEngine,
   type KnownFamily,
-} from "../tools/release-schema.ts"
+} from "../tools/release-schema.ts";
 
-export const PROBE_OUTCOME = { RUN: "run", REFUSE: "refuse" } as const
-export type ProbeOutcome = (typeof PROBE_OUTCOME)[keyof typeof PROBE_OUTCOME]
+export const PROBE_OUTCOME = { RUN: "run", REFUSE: "refuse" } as const;
+export type ProbeOutcome = (typeof PROBE_OUTCOME)[keyof typeof PROBE_OUTCOME];
 
 /** Named reasons a program may honestly refuse to run on a hosted engine. */
 export const REFUSAL_REASON = {
   WEBGPU_UNAVAILABLE: "webgpu-unavailable",
   GL_FLOOR: "gl-floor",
   MEMORY_ADMISSION: "memory-admission",
-} as const
-export type RefusalReason = (typeof REFUSAL_REASON)[keyof typeof REFUSAL_REASON]
+} as const;
+export type RefusalReason = (typeof REFUSAL_REASON)[keyof typeof REFUSAL_REASON];
 
 /** Lab hardware whose receipts release assembly can require for a family. */
 export const HARDWARE_PROFILE = {
   PC_NVIDIA_VULKAN: "pc-nvidia-vulkan",
   M1_METAL: "m1-metal",
-} as const
-export type HardwareProfile = (typeof HARDWARE_PROFILE)[keyof typeof HARDWARE_PROFILE]
+} as const;
+export type HardwareProfile = (typeof HARDWARE_PROFILE)[keyof typeof HARDWARE_PROFILE];
 
 /**
  * A hosted-engine expectation for one probe. `run` asserts the command's status and output;
@@ -37,32 +37,32 @@ export type HardwareProfile = (typeof HARDWARE_PROFILE)[keyof typeof HARDWARE_PR
 export type ProbeExpectation =
   | { readonly outcome: typeof PROBE_OUTCOME.RUN }
   | {
-      readonly outcome: typeof PROBE_OUTCOME.REFUSE
-      readonly reason: RefusalReason
-      readonly status: number
-      readonly stderrContains: string
-    }
+      readonly outcome: typeof PROBE_OUTCOME.REFUSE;
+      readonly reason: RefusalReason;
+      readonly status: number;
+      readonly stderrContains: string;
+    };
 
 /** The runtime's exit kind for a guest that returned from `main` or called `exit`. */
-export const ORDINARY_EXIT_KIND = "exited"
+export const ORDINARY_EXIT_KIND = "exited";
 /** Recorded when `runtime.run()` itself threw, so no guest exit exists. */
-export const RUN_THREW_EXIT_KIND = "run-threw"
+export const RUN_THREW_EXIT_KIND = "run-threw";
 /** Recorded when the runtime reported no exit at all. */
-export const NO_EXIT_KIND = "none"
+export const NO_EXIT_KIND = "none";
 
-const REFUSAL_REASON_SET: ReadonlySet<string> = new Set(Object.values(REFUSAL_REASON))
+const REFUSAL_REASON_SET: ReadonlySet<string> = new Set(Object.values(REFUSAL_REASON));
 
 /** Reject refusal expectations that a crash, a clean exit or any stderr could satisfy. */
 export function assertProbeExpectation(expectation: ProbeExpectation, label: string): void {
-  if (expectation.outcome === PROBE_OUTCOME.RUN) return
+  if (expectation.outcome === PROBE_OUTCOME.RUN) return;
   if (!REFUSAL_REASON_SET.has(expectation.reason)) {
-    throw new Error(`${label}: unknown refusal reason "${expectation.reason}"`)
+    throw new Error(`${label}: unknown refusal reason "${expectation.reason}"`);
   }
   if (!Number.isSafeInteger(expectation.status) || expectation.status <= 0) {
-    throw new Error(`${label}: refusal status must be a positive exit code`)
+    throw new Error(`${label}: refusal status must be a positive exit code`);
   }
   if (expectation.stderrContains.trim().length === 0) {
-    throw new Error(`${label}: refusal must name a non-empty stderr marker`)
+    throw new Error(`${label}: refusal must name a non-empty stderr marker`);
   }
 }
 
@@ -76,9 +76,9 @@ export function refuseExpectation(
     reason,
     status,
     stderrContains,
-  }
-  assertProbeExpectation(expectation, `refusal (${reason})`)
-  return expectation
+  };
+  assertProbeExpectation(expectation, `refusal (${reason})`);
+  return expectation;
 }
 
 export const BLENDER_HARDWARE_GL_CHECKS = [
@@ -86,24 +86,24 @@ export const BLENDER_HARDWARE_GL_CHECKS = [
   "shaderStorageBlocksAtLeast12",
   "arbShaderDrawParameters",
   "arbClipControl",
-] as const
+] as const;
 
 /** The hardware suite whose counts come only from a scored scene matrix (`scene-matrix.ts`). */
-export const SCENE_MATRIX_SUITE = "eevee-render"
+export const SCENE_MATRIX_SUITE = "eevee-render";
 
 export const BLENDER_HARDWARE_SUITES = [
   "gui-first-light",
   "workbench-modeling",
   SCENE_MATRIX_SUITE,
-] as const
+] as const;
 
-export const BLENDER_BACKGROUND_PROBE = "background"
-export const BLENDER_GUI_PROBE = "gui-refusal"
+export const BLENDER_BACKGROUND_PROBE = "background";
+export const BLENDER_GUI_PROBE = "gui-refusal";
 
 export const BLENDER_GL_FLOOR_MARKER =
-  "GHOST_ContextWink: Blender needs OpenGL 4.3, this WebGPU adapter supports"
+  "GHOST_ContextWink: Blender needs OpenGL 4.3, this WebGPU adapter supports";
 export const BLENDER_WEBGPU_UNAVAILABLE_MARKER =
-  "GHOST_ContextWink: no OpenGL: no WebGPU adapter or device"
+  "GHOST_ContextWink: no OpenGL: no WebGPU adapter or device";
 
 /**
  * Documented non-fatal Blender background stderr diagnostics for features excluded on WASI:
@@ -114,38 +114,38 @@ export const BLENDER_WEBGPU_UNAVAILABLE_MARKER =
 export const BLENDER_ALLOWED_BACKGROUND_STDERR: readonly RegExp[] = [
   /^Unable to find the Python binary, the multiprocessing module may not be functional!\r?\n?/gm,
   /^Traceback \(most recent call last\):\r?\n  File "\/usr\/share\/blender\/5\.2\/scripts\/modules\/addon_utils\.py", line \d+, in enable\r?\n(?:    [^\r\n]+\r?\n)+  File "\/usr\/share\/blender\/5\.2\/scripts\/addons_core\/bl_pkg\/__init__\.py", line \d+, in register\r?\n(?:    [^\r\n]+\r?\n)+(?:  File "\/(?:usr\/share\/blender\/5\.2\/scripts|usr\/local\/lib\/python3\.15\/multiprocessing)\/[^\r\n]+\r?\n(?:    [^\r\n]+\r?\n)+)*ModuleNotFoundError: Unsupported platform for standard library module '_multiprocessing'\r?\n?/gm,
-]
+];
 
 export interface ConsumerCommandSpec {
-  readonly family: string
-  readonly programId: string
-  readonly path: string
-  readonly argv: readonly string[]
-  readonly env?: Readonly<Record<string, string>>
-  readonly graphicsDisplay?: boolean
-  readonly expectedStatus: number
-  readonly expectedStdout?: string
-  readonly expectedStdoutContains?: string
-  readonly expectedStderr?: string
+  readonly family: string;
+  readonly programId: string;
+  readonly path: string;
+  readonly argv: readonly string[];
+  readonly env?: Readonly<Record<string, string>>;
+  readonly graphicsDisplay?: boolean;
+  readonly expectedStatus: number;
+  readonly expectedStdout?: string;
+  readonly expectedStdoutContains?: string;
+  readonly expectedStderr?: string;
   /** Patterns matching strictly understood non-fatal diagnostics; all residual stderr must be empty. */
-  readonly allowedStderrPatterns?: readonly RegExp[]
+  readonly allowedStderrPatterns?: readonly RegExp[];
 }
 
 export interface ConsumerProbe extends ConsumerCommandSpec {
-  readonly name: string
-  readonly expect: Readonly<Record<BrowserEngine, ProbeExpectation>>
+  readonly name: string;
+  readonly expect: Readonly<Record<BrowserEngine, ProbeExpectation>>;
 }
 
 /** The two images that `run-scenes.py` compares every frame with. */
-export const COMPARISON_SIDES = ["reference", "native"] as const
-export type ComparisonSide = (typeof COMPARISON_SIDES)[number]
+export const COMPARISON_SIDES = ["reference", "native"] as const;
+export type ComparisonSide = (typeof COMPARISON_SIDES)[number];
 
 /** How far a known failure is off. More than this fails the suite, also in a comparison that passes. */
 export interface RecordedDifference {
   /** Pixels over the threshold. */
-  readonly failingPixels: number
+  readonly failingPixels: number;
   /** In steps of an 8-bit channel. */
-  readonly largestDifference: number
+  readonly largestDifference: number;
 }
 
 /**
@@ -158,18 +158,18 @@ export interface RecordedDifference {
  * entries name, message by message, so one loss more or less, or for another reason, refuses it.
  */
 export interface KnownLimitation {
-  readonly id: string
-  readonly reason: string
-  readonly profile: HardwareProfile
-  readonly suite: string
-  readonly adapter: { readonly vendor: string; readonly architecture: string }
+  readonly id: string;
+  readonly reason: string;
+  readonly profile: HardwareProfile;
+  readonly suite: string;
+  readonly adapter: { readonly vendor: string; readonly architecture: string };
   readonly scene?: {
     /** Category and scene, such as `integrator/shading_offset`. */
-    readonly test: string
-    readonly recorded: Readonly<Record<ComparisonSide, RecordedDifference>>
+    readonly test: string;
+    readonly recorded: Readonly<Record<ComparisonSide, RecordedDifference>>;
     /** Every line of the launch's log that `lostWork` in `wink-log.ts` finds, once per loss. */
-    readonly lostWork?: readonly [string, ...string[]]
-  }
+    readonly lostWork?: readonly [string, ...string[]];
+  };
 }
 
 /**
@@ -180,26 +180,26 @@ export interface KnownLimitation {
  * `knownLimitations` are the only grants for a test that did not pass.
  */
 export interface HardwareRequirement {
-  readonly profiles: readonly HardwareProfile[]
-  readonly glChecks: readonly string[]
-  readonly suites: readonly string[]
-  readonly sceneInventorySha256?: Readonly<Record<HardwareProfile, string>>
-  readonly knownLimitations?: readonly KnownLimitation[]
+  readonly profiles: readonly HardwareProfile[];
+  readonly glChecks: readonly string[];
+  readonly suites: readonly string[];
+  readonly sceneInventorySha256?: Readonly<Record<HardwareProfile, string>>;
+  readonly knownLimitations?: readonly KnownLimitation[];
 }
 
 export interface FamilyQualificationPolicy {
-  readonly probes: readonly ConsumerProbe[]
-  readonly hardware: HardwareRequirement
+  readonly probes: readonly ConsumerProbe[];
+  readonly hardware: HardwareRequirement;
 }
 
 export const NO_HARDWARE_REQUIREMENT: HardwareRequirement = {
   profiles: [],
   glChecks: [],
   suites: [],
-}
+};
 
-export const RUN_EXPECTATION: ProbeExpectation = { outcome: PROBE_OUTCOME.RUN }
-export const SMOKE_PROBE = "smoke"
+export const RUN_EXPECTATION: ProbeExpectation = { outcome: PROBE_OUTCOME.RUN };
+export const SMOKE_PROBE = "smoke";
 
 function hostedRunPolicy(command: ConsumerCommandSpec): FamilyQualificationPolicy {
   return {
@@ -211,7 +211,7 @@ function hostedRunPolicy(command: ConsumerCommandSpec): FamilyQualificationPolic
       },
     ],
     hardware: NO_HARDWARE_REQUIREMENT,
-  }
+  };
 }
 
 /** Per-family hosted-engine probe expectations and required lab hardware profiles. */
@@ -539,11 +539,11 @@ export const QUALIFICATION_POLICY_BY_FAMILY: Readonly<
     expectedStatus: 0,
     expectedStdoutContains: "bsdtar",
   }),
-}
+};
 
 export interface KnownRefusalMarker {
-  readonly reason: RefusalReason
-  readonly marker: string
+  readonly reason: RefusalReason;
+  readonly marker: string;
 }
 
 function appendProbeRefusalMarkers(
@@ -552,11 +552,11 @@ function appendProbeRefusalMarkers(
   markers: KnownRefusalMarker[],
 ): void {
   for (const expectation of Object.values(probe.expect)) {
-    if (expectation.outcome !== PROBE_OUTCOME.REFUSE) continue
-    const key = `${expectation.reason}\0${expectation.stderrContains}`
-    if (seen.has(key)) continue
-    seen.add(key)
-    markers.push({ reason: expectation.reason, marker: expectation.stderrContains })
+    if (expectation.outcome !== PROBE_OUTCOME.REFUSE) continue;
+    const key = `${expectation.reason}\0${expectation.stderrContains}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    markers.push({ reason: expectation.reason, marker: expectation.stderrContains });
   }
 }
 
@@ -565,15 +565,15 @@ export function collectKnownRefusalMarkers(
     Record<string, FamilyQualificationPolicy>
   > = QUALIFICATION_POLICY_BY_FAMILY,
 ): readonly KnownRefusalMarker[] {
-  const seen = new Set<string>()
-  const markers: KnownRefusalMarker[] = []
+  const seen = new Set<string>();
+  const markers: KnownRefusalMarker[] = [];
   for (const policy of Object.values(policyByFamily)) {
     for (const probe of policy.probes) {
-      appendProbeRefusalMarkers(probe, seen, markers)
+      appendProbeRefusalMarkers(probe, seen, markers);
     }
   }
-  return markers
+  return markers;
 }
 
 /** Distinct refusal markers declared across all family policies, used to detect contradictory refusals. */
-export const KNOWN_REFUSAL_MARKERS: readonly KnownRefusalMarker[] = collectKnownRefusalMarkers()
+export const KNOWN_REFUSAL_MARKERS: readonly KnownRefusalMarker[] = collectKnownRefusalMarkers();

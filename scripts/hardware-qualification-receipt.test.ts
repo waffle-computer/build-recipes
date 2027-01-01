@@ -1,9 +1,9 @@
-import { execFileSync, spawnSync } from "node:child_process"
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
-import { tmpdir } from "node:os"
-import { dirname, join, resolve } from "node:path"
-import { describe, expect, setDefaultTimeout, test } from "bun:test"
-import { FAMILY } from "../tools/release-schema.ts"
+import { execFileSync, spawnSync } from "node:child_process";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join, resolve } from "node:path";
+import { describe, expect, setDefaultTimeout, test } from "bun:test";
+import { FAMILY } from "../tools/release-schema.ts";
 import {
   HARDWARE_RECEIPT_ROOT,
   HARDWARE_RECEIPT_SCHEMA,
@@ -12,9 +12,9 @@ import {
   verifyHardwareQualification,
   type HardwareReceiptFile,
   type VerifyHardwareQualificationOptions,
-} from "./hardware-qualification-receipt.ts"
-import { summarizeKnownFailure } from "./known-scene-failure.ts"
-import { verifyCommittedHardwareReceipts } from "./program-release.ts"
+} from "./hardware-qualification-receipt.ts";
+import { summarizeKnownFailure } from "./known-scene-failure.ts";
+import { verifyCommittedHardwareReceipts } from "./program-release.ts";
 import {
   BLENDER_HARDWARE_GL_CHECKS,
   BLENDER_HARDWARE_SUITES,
@@ -26,7 +26,7 @@ import {
   type HardwareRequirement,
   type KnownLimitation,
   type RecordedDifference,
-} from "./qualification-policy.ts"
+} from "./qualification-policy.ts";
 import {
   blenderReceiptInput,
   failAsPolicyRecords,
@@ -35,23 +35,23 @@ import {
   passingMatrix,
   writeMatrix,
   type FixtureMatrix,
-} from "./scene-matrix-fixture.ts"
+} from "./scene-matrix-fixture.ts";
 
-const RELEASED_SHA = "a".repeat(64)
-const OTHER_SHA = "b".repeat(64)
-const ANCESTOR_COMMIT = "1".repeat(40)
-const UNRELATED_COMMIT = "2".repeat(40)
-const PROGRAM_ID = "awk"
-const REQUIRED_GL_CHECK = "framebufferComplete"
-const REQUIRED_SUITE = "conformance"
+const RELEASED_SHA = "a".repeat(64);
+const OTHER_SHA = "b".repeat(64);
+const ANCESTOR_COMMIT = "1".repeat(40);
+const UNRELATED_COMMIT = "2".repeat(40);
+const PROGRAM_ID = "awk";
+const REQUIRED_GL_CHECK = "framebufferComplete";
+const REQUIRED_SUITE = "conformance";
 // The scene folders hold hundreds of files, which a busy disk writes slowly.
-setDefaultTimeout(60_000)
+setDefaultTimeout(60_000);
 
 function suite(overrides: Readonly<Record<string, unknown>> = {}): Record<string, unknown> {
-  const none = { failed: 0, skipped: [], knownFailures: [] }
-  const merged = { name: REQUIRED_SUITE, passed: 10, ...none, ...overrides }
-  const { passed, failed, skipped, knownFailures } = merged
-  return { planned: passed + failed + skipped.length + knownFailures.length, ...merged }
+  const none = { failed: 0, skipped: [], knownFailures: [] };
+  const merged = { name: REQUIRED_SUITE, passed: 10, ...none, ...overrides };
+  const { passed, failed, skipped, knownFailures } = merged;
+  return { planned: passed + failed + skipped.length + knownFailures.length, ...merged };
 }
 
 function receiptFile(
@@ -79,18 +79,18 @@ function receiptFile(
     sceneInventorySha256: null,
     verdict: HARDWARE_VERDICT.PASS,
     ...overrides,
-  }
+  };
   return {
     path: `${HARDWARE_RECEIPT_ROOT}/${FAMILY.AWK}/${profile}.json`,
     text: `${JSON.stringify(receipt, null, 2)}\n`,
-  }
+  };
 }
 
 function requirement(
   profiles: readonly HardwareProfile[],
   overrides: Partial<HardwareRequirement> = {},
 ): HardwareRequirement {
-  return { profiles, glChecks: [REQUIRED_GL_CHECK], suites: [REQUIRED_SUITE], ...overrides }
+  return { profiles, glChecks: [REQUIRED_GL_CHECK], suites: [REQUIRED_SUITE], ...overrides };
 }
 
 function verify(
@@ -104,8 +104,8 @@ function verify(
     releasedWasmSha256: new Map([[PROGRAM_ID, RELEASED_SHA]]),
     receipts,
     isReleaseAncestor: (commit) => commit === ANCESTOR_COMMIT,
-  }
-  return verifyHardwareQualification(options)
+  };
+  return verifyHardwareQualification(options);
 }
 
 describe("hardware qualification receipts", () => {
@@ -113,16 +113,16 @@ describe("hardware qualification receipts", () => {
     const bound = verify(
       [receiptFile(HARDWARE_PROFILE.PC_NVIDIA_VULKAN), receiptFile(HARDWARE_PROFILE.M1_METAL)],
       [HARDWARE_PROFILE.PC_NVIDIA_VULKAN, HARDWARE_PROFILE.M1_METAL],
-    )
+    );
     expect(bound.map((receipt) => receipt.profile)).toEqual([
       HARDWARE_PROFILE.PC_NVIDIA_VULKAN,
       HARDWARE_PROFILE.M1_METAL,
-    ])
-  })
+    ]);
+  });
 
   test("requires nothing from families without hardware profiles", () => {
-    expect(verify([], [], NO_HARDWARE_REQUIREMENT)).toEqual([])
-  })
+    expect(verify([], [], NO_HARDWARE_REQUIREMENT)).toEqual([]);
+  });
 
   test("rejects a missing required profile", () => {
     expect(() =>
@@ -130,33 +130,33 @@ describe("hardware qualification receipts", () => {
         [receiptFile(HARDWARE_PROFILE.PC_NVIDIA_VULKAN)],
         [HARDWARE_PROFILE.PC_NVIDIA_VULKAN, HARDWARE_PROFILE.M1_METAL],
       ),
-    ).toThrow(/awk: missing hardware receipt for required profile "m1-metal"/)
-  })
+    ).toThrow(/awk: missing hardware receipt for required profile "m1-metal"/);
+  });
 
   test("rejects a receipt for a different wasm sha256", () => {
     expect(() =>
       verify([receiptFile(HARDWARE_PROFILE.PC_NVIDIA_VULKAN, { wasmSha256: OTHER_SHA })]),
-    ).toThrow(/no "pc-nvidia-vulkan" hardware receipt matches the released wasm sha256/)
-  })
+    ).toThrow(/no "pc-nvidia-vulkan" hardware receipt matches the released wasm sha256/);
+  });
 
   test("rejects a receipt for a program the release does not ship", () => {
     expect(() =>
       verify([receiptFile(HARDWARE_PROFILE.PC_NVIDIA_VULKAN, { program: "gawk" })]),
-    ).toThrow(/matches the released wasm sha256/)
-  })
+    ).toThrow(/matches the released wasm sha256/);
+  });
 
   test("rejects a source commit that is not an ancestor of the release commit", () => {
     expect(() =>
       verify([receiptFile(HARDWARE_PROFILE.PC_NVIDIA_VULKAN, { sourceCommit: UNRELATED_COMMIT })]),
-    ).toThrow(/sourceCommit 2{40} is not an ancestor of the release commit/)
-  })
+    ).toThrow(/sourceCommit 2{40} is not an ancestor of the release commit/);
+  });
 
   test("rejects a failing verdict", () => {
-    const failing = { verdict: HARDWARE_VERDICT.FAIL, suites: [suite({ failed: 1 })] }
+    const failing = { verdict: HARDWARE_VERDICT.FAIL, suites: [suite({ failed: 1 })] };
     expect(() => verify([receiptFile(HARDWARE_PROFILE.PC_NVIDIA_VULKAN, failing)])).toThrow(
       /verdict is "fail"$/,
-    )
-  })
+    );
+  });
 
   test("rejects a pass verdict that contradicts the recorded evidence", () => {
     const cases: readonly [Readonly<Record<string, unknown>>, RegExp][] = [
@@ -175,40 +175,40 @@ describe("hardware qualification receipts", () => {
         { suites: [suite({ planned: 11 })] },
         /planned disagrees with its passed, failed, skipped and known failing/,
       ],
-    ]
+    ];
     for (const [overrides, message] of cases) {
       expect(() => verify([receiptFile(HARDWARE_PROFILE.PC_NVIDIA_VULKAN, overrides)])).toThrow(
         message,
-      )
+      );
     }
-  })
+  });
 
   test("rejects a pass verdict with empty or incomplete evidence", () => {
     const gl = (checks: Readonly<Record<string, boolean>>) => ({
       gl: { version: "3.3", profile: "core", checks },
-    })
+    });
     const cases: readonly [Readonly<Record<string, unknown>>, RegExp][] = [
       [gl({}), /passes with no GL checks/],
       [gl({ depthTexture: true }), /missing required GL checks: framebufferComplete/],
       [{ suites: [suite({ passed: 0 })] }, /passes with suites that ran no tests: conformance/],
       [{ suites: [suite({ name: "smoke" })] }, /missing required suites: conformance/],
-    ]
+    ];
     for (const [overrides, message] of cases) {
       expect(() => verify([receiptFile(HARDWARE_PROFILE.PC_NVIDIA_VULKAN, overrides)])).toThrow(
         message,
-      )
+      );
     }
-  })
+  });
 
   test("rejects a hardware requirement that names no evidence to check", () => {
-    const receipts = [receiptFile(HARDWARE_PROFILE.PC_NVIDIA_VULKAN)]
+    const receipts = [receiptFile(HARDWARE_PROFILE.PC_NVIDIA_VULKAN)];
     expect(() => verify(receipts, [HARDWARE_PROFILE.PC_NVIDIA_VULKAN], { glChecks: [] })).toThrow(
       /names profiles but no required GL checks/,
-    )
+    );
     expect(() => verify(receipts, [HARDWARE_PROFILE.PC_NVIDIA_VULKAN], { suites: [] })).toThrow(
       /names profiles but no required suites/,
-    )
-  })
+    );
+  });
 
   test("only parses stale receipts for earlier artifacts of the same profile", () => {
     const bound = verify([
@@ -219,56 +219,61 @@ describe("hardware qualification receipts", () => {
         verdict: HARDWARE_VERDICT.FAIL,
       }),
       receiptFile(HARDWARE_PROFILE.PC_NVIDIA_VULKAN),
-    ])
-    expect(bound).toHaveLength(1)
-    expect(bound[0]!.wasmSha256).toBe(RELEASED_SHA)
-  })
+    ]);
+    expect(bound).toHaveLength(1);
+    expect(bound[0]!.wasmSha256).toBe(RELEASED_SHA);
+  });
 
   test("rejects receipts filed under another family, unknown profiles and unknown keys", () => {
     expect(() =>
       verify([receiptFile(HARDWARE_PROFILE.PC_NVIDIA_VULKAN, { family: FAMILY.TAR })]),
-    ).toThrow(/belongs to family tar/)
+    ).toThrow(/belongs to family tar/);
     expect(() => verify([receiptFile("intel-arc" as HardwareProfile)])).toThrow(
       /profile is unknown: "intel-arc"/,
-    )
+    );
     expect(() =>
       verify([receiptFile(HARDWARE_PROFILE.PC_NVIDIA_VULKAN, { notes: "looked fine" })]),
-    ).toThrow(/notes/)
-  })
+    ).toThrow(/notes/);
+  });
 
   test("rejects a suite listed twice", () => {
-    const suites = [suite(), suite()]
+    const suites = [suite(), suite()];
     expect(() => verify([receiptFile(HARDWARE_PROFILE.PC_NVIDIA_VULKAN, { suites })])).toThrow(
       /duplicate suite "conformance"/,
-    )
-  })
+    );
+  });
 
   test("rejects receipts of the previous schema", () => {
-    const schema = "waffle-hardware-qualification/2"
+    const schema = "waffle-hardware-qualification/2";
     expect(() => verify([receiptFile(HARDWARE_PROFILE.PC_NVIDIA_VULKAN, { schema })])).toThrow(
       /schema mismatch/,
-    )
-  })
-})
+    );
+  });
+});
 
-const M1_ADAPTER = { vendor: "apple", architecture: "metal-3", description: "Apple M1", limits: {} }
+const M1_ADAPTER = {
+  vendor: "apple",
+  architecture: "metal-3",
+  description: "Apple M1",
+  limits: {},
+};
 const LIMITATION: KnownLimitation = {
   id: "equal-depth",
   reason: "Depth moves by one step.",
   profile: HARDWARE_PROFILE.M1_METAL,
   suite: REQUIRED_SUITE,
   adapter: { vendor: M1_ADAPTER.vendor, architecture: M1_ADAPTER.architecture },
-}
+};
 
 function side(pixels: number, overrides: Readonly<Record<string, unknown>> = {}) {
-  const image = "d".repeat(64)
+  const image = "d".repeat(64);
   return {
     image,
     passed: pixels === 0,
     failingPixels: pixels,
     attributedPixels: pixels,
     ...overrides,
-  }
+  };
 }
 
 function skip(test: string, overrides: Readonly<Record<string, unknown>> = {}) {
@@ -280,7 +285,7 @@ function skip(test: string, overrides: Readonly<Record<string, unknown>> = {}) {
     reference: side(0),
     evidence: { file: "scene.json", sha256: "e".repeat(64) },
     ...overrides,
-  }
+  };
 }
 
 function limitedReceipt(
@@ -293,41 +298,41 @@ function limitedReceipt(
     suites: [suite({ skipped })],
     verdict: HARDWARE_VERDICT.KNOWN_LIMITATION,
     ...overrides,
-  })
+  });
 }
 
 describe("the scene plan a receipt was scored on", () => {
-  const plan = "d".repeat(64)
-  const otherPlan = "e".repeat(64)
-  const { M1_METAL, PC_NVIDIA_VULKAN } = HARDWARE_PROFILE
-  const sceneInventorySha256 = { [PC_NVIDIA_VULKAN]: plan, [M1_METAL]: otherPlan }
+  const plan = "d".repeat(64);
+  const otherPlan = "e".repeat(64);
+  const { M1_METAL, PC_NVIDIA_VULKAN } = HARDWARE_PROFILE;
+  const sceneInventorySha256 = { [PC_NVIDIA_VULKAN]: plan, [M1_METAL]: otherPlan };
   const check = (scored: string | null, policy: Partial<HardwareRequirement>) =>
-    verify([receiptFile(PC_NVIDIA_VULKAN, { sceneInventorySha256: scored })], undefined, policy)
+    verify([receiptFile(PC_NVIDIA_VULKAN, { sceneInventorySha256: scored })], undefined, policy);
 
   test("accepts the policy's digest for the receipt's own profile", () => {
-    expect(check(plan, { sceneInventorySha256 })[0]!.sceneInventorySha256).toBe(plan)
-  })
+    expect(check(plan, { sceneInventorySha256 })[0]!.sceneInventorySha256).toBe(plan);
+  });
 
   test("rejects another profile's plan, a missing plan and a plan the policy does not have", () => {
-    const mismatch = /was not scored on the full scene plan in the hardware policy/
-    expect(() => check(otherPlan, { sceneInventorySha256 })).toThrow(mismatch)
-    expect(() => check(null, { sceneInventorySha256 })).toThrow(mismatch)
-    expect(() => check(plan, {})).toThrow(mismatch)
-    expect(() => check("full", { sceneInventorySha256 })).toThrow(/sceneInventorySha256/)
-  })
-})
+    const mismatch = /was not scored on the full scene plan in the hardware policy/;
+    expect(() => check(otherPlan, { sceneInventorySha256 })).toThrow(mismatch);
+    expect(() => check(null, { sceneInventorySha256 })).toThrow(mismatch);
+    expect(() => check(plan, {})).toThrow(mismatch);
+    expect(() => check("full", { sceneInventorySha256 })).toThrow(/sceneInventorySha256/);
+  });
+});
 
 describe("skips for a known limitation", () => {
-  const profiles = [HARDWARE_PROFILE.M1_METAL]
+  const profiles = [HARDWARE_PROFILE.M1_METAL];
   const verifyLimited = (
     receipt: HardwareReceiptFile,
     knownLimitation: KnownLimitation = LIMITATION,
-  ) => verify([receipt], profiles, { knownLimitations: [knownLimitation] })
+  ) => verify([receipt], profiles, { knownLimitations: [knownLimitation] });
 
   test("accepts covered skips and names them without counting them as passed", () => {
-    const bound = verifyLimited(limitedReceipt([skip("hair/a"), skip("hair/b")]))
-    expect(bound[0]!.verdict).toBe(HARDWARE_VERDICT.KNOWN_LIMITATION)
-    expect(bound[0]!.suites[0]).toMatchObject({ planned: 12, passed: 10, failed: 0 })
+    const bound = verifyLimited(limitedReceipt([skip("hair/a"), skip("hair/b")]));
+    expect(bound[0]!.verdict).toBe(HARDWARE_VERDICT.KNOWN_LIMITATION);
+    expect(bound[0]!.suites[0]).toMatchObject({ planned: 12, passed: 10, failed: 0 });
     expect(reportKnownLimitations(bound, [LIMITATION])).toEqual([
       {
         family: FAMILY.AWK,
@@ -342,53 +347,53 @@ describe("skips for a known limitation", () => {
         })),
         knownFailures: [],
       },
-    ])
-  })
+    ]);
+  });
 
   test("rejects every skip once the policy entry is deleted", () => {
     expect(() => verify([limitedReceipt([skip("hair/a")])], profiles)).toThrow(
       /skips tests in "conformance" that no known limitation covers: hair\/a/,
-    )
-  })
+    );
+  });
 
   test("rejects a skip on another profile, suite, adapter or limitation", () => {
-    const uncovered = /no known limitation covers: hair\/a/
-    const rows = [skip("hair/a")]
+    const uncovered = /no known limitation covers: hair\/a/;
+    const rows = [skip("hair/a")];
     const policies: readonly Partial<KnownLimitation>[] = [
       { profile: HARDWARE_PROFILE.PC_NVIDIA_VULKAN },
       { suite: "smoke" },
       { adapter: { vendor: "nvidia", architecture: M1_ADAPTER.architecture } },
       { adapter: { vendor: M1_ADAPTER.vendor, architecture: "metal-4" } },
       { id: "sampler-stripe" },
-    ]
+    ];
     for (const override of policies) {
       expect(() => verifyLimited(limitedReceipt(rows), { ...LIMITATION, ...override })).toThrow(
         uncovered,
-      )
+      );
     }
     expect(() =>
       verify([limitedReceipt(rows, HARDWARE_PROFILE.PC_NVIDIA_VULKAN)], undefined, {
         knownLimitations: [LIMITATION],
       }),
-    ).toThrow(uncovered)
-  })
+    ).toThrow(uncovered);
+  });
 
   test("rejects an RTX failure beside a valid M1 skip", () => {
     const rtx = receiptFile(HARDWARE_PROFILE.PC_NVIDIA_VULKAN, {
       suites: [suite({ failed: 1 })],
       verdict: HARDWARE_VERDICT.FAIL,
-    })
+    });
     expect(() =>
       verify(
         [limitedReceipt([skip("hair/a")]), rtx],
         [HARDWARE_PROFILE.M1_METAL, HARDWARE_PROFILE.PC_NVIDIA_VULKAN],
         { knownLimitations: [LIMITATION] },
       ),
-    ).toThrow(/pc-nvidia-vulkan\.json verdict is "fail"/)
-  })
+    ).toThrow(/pc-nvidia-vulkan\.json verdict is "fail"/);
+  });
 
   test("still requires passing tests, GL checks and zero errors beside a skip", () => {
-    const rows = [skip("hair/a")]
+    const rows = [skip("hair/a")];
     const cases: readonly [Readonly<Record<string, unknown>>, RegExp][] = [
       [{ suites: [suite({ passed: 0, skipped: rows })] }, /suites that ran no tests/],
       [{ errors: { webgpu: 1, bindFailed: 0 } }, /WebGPU errors/],
@@ -396,14 +401,14 @@ describe("skips for a known limitation", () => {
         { gl: { version: "4.6", profile: "core", checks: { [REQUIRED_GL_CHECK]: false } } },
         /failing GL checks/,
       ],
-    ]
+    ];
     for (const [overrides, message] of cases) {
-      expect(() => verifyLimited(limitedReceipt(rows, undefined, overrides))).toThrow(message)
+      expect(() => verifyLimited(limitedReceipt(rows, undefined, overrides))).toThrow(message);
     }
-  })
+  });
 
   test("rejects rows and verdicts that contradict each other", () => {
-    const row = skip("hair/a")
+    const row = skip("hair/a");
     const cases: readonly [HardwareReceiptFile, RegExp][] = [
       [limitedReceipt([row, row]), /duplicate scene "hair\/a"/],
       [limitedReceipt([skip("hair/a", { native: side(0) })]), /failed no comparison/],
@@ -427,34 +432,34 @@ describe("skips for a known limitation", () => {
         limitedReceipt([row], undefined, { suites: [suite({ planned: 10, skipped: [row] })] }),
         /planned disagrees/,
       ],
-    ]
+    ];
     for (const [receipt, message] of cases) {
-      expect(() => verifyLimited(receipt)).toThrow(message)
+      expect(() => verifyLimited(receipt)).toThrow(message);
     }
-  })
+  });
 
   test("grants only these known failures in the whole release policy", () => {
     const granted = Object.entries(QUALIFICATION_POLICY_BY_FAMILY).filter(
       ([, policy]) => policy.hardware.knownLimitations,
-    )
-    expect(granted.map(([family]) => family)).toEqual([FAMILY.BLENDER])
-    const entries = granted[0]![1].hardware.knownLimitations!
-    expect(new Set(entries.map(({ id }) => id)).size).toBe(entries.length)
+    );
+    expect(granted.map(([family]) => family)).toEqual([FAMILY.BLENDER]);
+    const entries = granted[0]![1].hardware.knownLimitations!;
+    expect(new Set(entries.map(({ id }) => id)).size).toBe(entries.length);
     for (const { suite: name, profile, adapter } of entries) {
-      expect(name).toBe("eevee-render")
+      expect(name).toBe("eevee-render");
       expect(adapter).toEqual(
         profile === HARDWARE_PROFILE.M1_METAL
           ? { vendor: "apple", architecture: "metal-3" }
           : { vendor: "nvidia", architecture: "ampere" },
-      )
+      );
     }
     const measured = ({ failingPixels, largestDifference }: RecordedDifference) =>
-      `${failingPixels}, ${largestDifference}`
+      `${failingPixels}, ${largestDifference}`;
     const rows = entries.map(({ id, profile, scene }) => {
-      if (!scene) return `${id}: ${profile} | skips`
-      const { reference, native } = scene.recorded
-      return `${id}: ${profile} | ${scene.test} | ${measured(reference)} | ${measured(native)}`
-    })
+      if (!scene) return `${id}: ${profile} | skips`;
+      const { reference, native } = scene.recorded;
+      return `${id}: ${profile} | ${scene.test} | ${measured(reference)} | ${measured(native)}`;
+    });
     expect(rows).toEqual([
       "rtx-shading-offset-rounding: pc-nvidia-vulkan | integrator/shading_offset | 18, 15 | 18, 15",
       "rtx-hair-close-up-thin-lines: pc-nvidia-vulkan | hair/hair_close_up | 227, 24 | 227, 24",
@@ -463,8 +468,8 @@ describe("skips for a known limitation", () => {
       "m1-true-displacement-image-metal: m1-metal | displacement/true_displacement_image | 32, 30 | 0, 6",
       "m1-lightprobe-planar-native-metal: m1-metal | lightprobe/lightprobe_planar | 0, 3 | 74, 52",
       "m1-vector-displacement-tangent-storage-buffers: m1-metal | displacement/vector_displacement_tangent | 2097, 50 | 2120, 50",
-    ])
-    const losing = entries.filter(({ scene }) => scene?.lostWork)
+    ]);
+    const losing = entries.filter(({ scene }) => scene?.lostWork);
     expect(losing.map(({ id, scene }) => [id, scene!.lostWork])).toEqual([
       [
         "m1-vector-displacement-tangent-storage-buffers",
@@ -473,19 +478,19 @@ describe("skips for a known limitation", () => {
           "wink-gl: warning: declined at gex_wgpu_gs_draw_slice:47173",
         ],
       ],
-    ])
-  })
-})
+    ]);
+  });
+});
 
 describe("known failures at release", () => {
-  const { PC_NVIDIA_VULKAN, M1_METAL } = HARDWARE_PROFILE
+  const { PC_NVIDIA_VULKAN, M1_METAL } = HARDWARE_PROFILE;
   const RTX_ADAPTER = {
     vendor: "nvidia",
     architecture: "ampere",
     description: "RTX 3060 Ti",
     limits: {},
-  }
-  const recorded = { failingPixels: 20, largestDifference: 15 }
+  };
+  const recorded = { failingPixels: 20, largestDifference: 15 };
   const named: KnownLimitation = {
     id: "rounding",
     reason: "Two depths round apart.",
@@ -493,8 +498,8 @@ describe("known failures at release", () => {
     suite: REQUIRED_SUITE,
     adapter: { vendor: RTX_ADAPTER.vendor, architecture: RTX_ADAPTER.architecture },
     scene: { test: "integrator/a", recorded: { reference: recorded, native: recorded } },
-  }
-  const measured = { image: "d".repeat(64), passed: false, ...recorded }
+  };
+  const measured = { image: "d".repeat(64), passed: false, ...recorded };
   const row = (overrides: Readonly<Record<string, unknown>> = {}) => ({
     test: "integrator/a",
     limitation: named.id,
@@ -503,7 +508,7 @@ describe("known failures at release", () => {
     native: measured,
     lostWork: null,
     ...overrides,
-  })
+  });
   const receiptWith = (
     knownFailures: readonly unknown[],
     profile: HardwareProfile = PC_NVIDIA_VULKAN,
@@ -513,13 +518,13 @@ describe("known failures at release", () => {
       adapter,
       suites: [suite({ knownFailures })],
       verdict: knownFailures.length > 0 ? HARDWARE_VERDICT.KNOWN_LIMITATION : HARDWARE_VERDICT.PASS,
-    })
+    });
   const verifyNamed = (receipt: HardwareReceiptFile, profile: HardwareProfile = PC_NVIDIA_VULKAN) =>
-    verify([receipt], [profile], { knownLimitations: [named] })
+    verify([receipt], [profile], { knownLimitations: [named] });
 
   test("reports the scene by name with its numbers and the reason", () => {
-    const bound = verifyNamed(receiptWith([row()]))
-    expect(bound[0]!.suites[0]).toMatchObject({ planned: 11, passed: 10, failed: 0 })
+    const bound = verifyNamed(receiptWith([row()]));
+    expect(bound[0]!.suites[0]).toMatchObject({ planned: 11, passed: 10, failed: 0 });
     expect(reportKnownLimitations(bound, [LIMITATION, named])).toEqual([
       {
         family: FAMILY.AWK,
@@ -531,32 +536,32 @@ describe("known failures at release", () => {
         skippedTests: [],
         knownFailures: [row()],
       },
-    ])
-  })
+    ]);
+  });
 
   test("rejects another scene, another limitation, and the same scene on the M1", () => {
-    const uncovered = /lists known failures in "conformance" that the policy does not name/
+    const uncovered = /lists known failures in "conformance" that the policy does not name/;
     expect(() => verifyNamed(receiptWith([row(), row({ test: "integrator/b" })]))).toThrow(
       uncovered,
-    )
-    expect(() => verifyNamed(receiptWith([row({ limitation: LIMITATION.id })]))).toThrow(uncovered)
+    );
+    expect(() => verifyNamed(receiptWith([row({ limitation: LIMITATION.id })]))).toThrow(uncovered);
     expect(() => verifyNamed(receiptWith([row()], M1_METAL, M1_ADAPTER), M1_METAL)).toThrow(
       uncovered,
-    )
-  })
+    );
+  });
 
   test("rejects a skip under an entry that names a scene", () => {
-    const skipped = [skip("integrator/a", { limitation: named.id })]
+    const skipped = [skip("integrator/a", { limitation: named.id })];
     const receipt = receiptFile(PC_NVIDIA_VULKAN, {
       adapter: RTX_ADAPTER,
       suites: [suite({ skipped, knownFailures: [row({ test: "integrator/a" })] })],
       verdict: HARDWARE_VERDICT.KNOWN_LIMITATION,
-    })
-    expect(() => verifyNamed(receipt)).toThrow(/no known limitation covers: integrator\/a/)
-  })
+    });
+    expect(() => verifyNamed(receipt)).toThrow(/no known limitation covers: integrator\/a/);
+  });
 
-  const noPixels = /failed with no failing pixels$/
-  const noDifference = /has failing pixels but no largest difference$/
+  const noPixels = /failed with no failing pixels$/;
+  const noDifference = /has failing pixels but no largest difference$/;
   const rejected: readonly [string, Readonly<Record<string, unknown>>, RegExp][] = [
     ["21 failing pixels", { failingPixels: 21 }, /: 21 failing pixels, recorded 20/],
     ["a difference of 16", { largestDifference: 16 }, /: largest difference 16, recorded 15/],
@@ -574,125 +579,125 @@ describe("known failures at release", () => {
       /: largest difference 16, recorded 15/,
     ],
     ["an unknown difference in a pass", { passed: true, largestDifference: null }, noDifference],
-  ]
+  ];
   const rejectedSides = COMPARISON_SIDES.flatMap((side) =>
     rejected.map(([name, change, message]) => ({ side, name, change, message })),
-  )
+  );
   for (const { side, name, change, message } of rejectedSides) {
     test(`rejects ${name} on the ${side} side alone`, () => {
-      const receipt = receiptWith([row({ [side]: { ...measured, ...change } })])
-      expect(() => verifyNamed(receipt)).toThrow(message)
-    })
+      const receipt = receiptWith([row({ [side]: { ...measured, ...change } })]);
+      expect(() => verifyNamed(receipt)).toThrow(message);
+    });
   }
 
-  const messages = ["wink-gl: warning: no dispatch", "wink-gl: warning: declined at a:1"] as const
-  const losing: KnownLimitation = { ...named, scene: { ...named.scene!, lostWork: messages } }
+  const messages = ["wink-gl: warning: no dispatch", "wink-gl: warning: declined at a:1"] as const;
+  const losing: KnownLimitation = { ...named, scene: { ...named.scene!, lostWork: messages } };
   const lost = (found: readonly string[]) =>
-    row({ lostWork: { messages: found, logSha256: "e".repeat(64) } })
+    row({ lostWork: { messages: found, logSha256: "e".repeat(64) } });
   const verifyLosing = (failure: unknown, entry: KnownLimitation = losing) =>
-    verify([receiptWith([failure])], [PC_NVIDIA_VULKAN], { knownLimitations: [entry] })
+    verify([receiptWith([failure])], [PC_NVIDIA_VULKAN], { knownLimitations: [entry] });
 
   test("accepts and reports exactly the lost work that the entry names", () => {
-    const bound = verifyLosing(lost(messages))
-    expect(reportKnownLimitations(bound, [losing])[0]!.knownFailures).toEqual([lost(messages)])
+    const bound = verifyLosing(lost(messages));
+    expect(reportKnownLimitations(bound, [losing])[0]!.knownFailures).toEqual([lost(messages)]);
     expect(summarizeKnownFailure(bound[0]!.suites[0]!.knownFailures[0]!)).toEndWith(
       `; lost work: ${messages.join(" | ")}`,
-    )
-  })
+    );
+  });
 
-  const [dispatch, place] = messages
+  const [dispatch, place] = messages;
   const rejectedLosses: readonly (readonly [string, unknown, string])[] = [
     ["one loss more", lost([dispatch, place, place]), `lost ${dispatch} | ${place} | ${place}`],
     ["one loss less", lost([dispatch]), `lost ${dispatch}, recorded`],
     ["another reason", lost(["wink-gl: warning: no draw", place]), "lost wink-gl: warning: no dr"],
     ["no loss", row(), "lost nothing, recorded"],
     ["an empty list", lost([]), "lostWork names no message"],
-  ]
+  ];
   for (const [name, failure, message] of rejectedLosses) {
     test(`rejects ${name} where the entry names lost work`, () => {
-      expect(() => verifyLosing(failure)).toThrow(message)
-    })
+      expect(() => verifyLosing(failure)).toThrow(message);
+    });
   }
 
   test("checks the second of two scenes under one ID by its own messages and pixels", () => {
-    const second = "integrator/b"
-    const other: KnownLimitation = { ...losing, scene: { ...losing.scene!, test: second } }
+    const second = "integrator/b";
+    const other: KnownLimitation = { ...losing, scene: { ...losing.scene!, test: second } };
     const verifyBoth = (change: Readonly<Record<string, unknown>>) =>
       verify(
         [receiptWith([lost(messages), { ...lost(messages), test: second, ...change }])],
         [PC_NVIDIA_VULKAN],
         { knownLimitations: [losing, other] },
-      )
-    expect(() => verifyBoth({})).not.toThrow()
-    const { lostWork } = lost(["wink-gl: error: something else", place])
-    expect(() => verifyBoth({ lostWork })).toThrow(/integrator\/b is worse .*something else/)
+      );
+    expect(() => verifyBoth({})).not.toThrow();
+    const { lostWork } = lost(["wink-gl: error: something else", place]);
+    expect(() => verifyBoth({ lostWork })).toThrow(/integrator\/b is worse .*something else/);
     expect(() => verifyBoth({ native: { ...measured, failingPixels: 21 } })).toThrow(
       /integrator\/b is worse .*native: 21 failing pixels, recorded 20/,
-    )
-  })
+    );
+  });
 
   test("rejects lost work that the entry does not name", () => {
-    expect(() => verifyLosing(lost(messages), named)).toThrow(/recorded nothing/)
-  })
+    expect(() => verifyLosing(lost(messages), named)).toThrow(/recorded nothing/);
+  });
 
   test("rejects a row whose two sides both claim a failure without a difference", () => {
-    const nothing = { ...measured, failingPixels: 0, largestDifference: 0 }
-    const receipt = receiptWith([row({ reference: nothing, native: nothing })])
-    expect(() => verifyNamed(receipt)).toThrow(noPixels)
-  })
+    const nothing = { ...measured, failingPixels: 0, largestDifference: 0 };
+    const receipt = receiptWith([row({ reference: nothing, native: nothing })]);
+    expect(() => verifyNamed(receipt)).toThrow(noPixels);
+  });
 
   for (const side of COMPARISON_SIDES) {
     test(`accepts a ${side} side with no difference at all`, () => {
-      const same = { ...measured, passed: true, failingPixels: 0, largestDifference: null }
-      expect(() => verifyNamed(receiptWith([row({ [side]: same })]))).not.toThrow()
-    })
+      const same = { ...measured, passed: true, failingPixels: 0, largestDifference: null };
+      expect(() => verifyNamed(receiptWith([row({ [side]: same })]))).not.toThrow();
+    });
   }
 
   test("rejects a receipt without the scene, and a row for a scene that passed", () => {
     expect(() => verifyNamed(receiptWith([]))).toThrow(
       /does not list integrator\/a as a known failure \(rounding\)/,
-    )
-    const passed = { ...measured, passed: true }
+    );
+    const passed = { ...measured, passed: true };
     expect(() => verifyNamed(receiptWith([row({ reference: passed, native: passed })]))).toThrow(
       /lists "integrator\/a", which passed/,
-    )
+    );
     expect(() => verifyNamed(receiptWith([row(), row()]))).toThrow(
       /duplicate scene "integrator\/a"/,
-    )
-  })
-})
+    );
+  });
+});
 
 function git(cwd: string, args: readonly string[]): string {
-  return execFileSync("git", args, { cwd, encoding: "utf8" }).trim()
+  return execFileSync("git", args, { cwd, encoding: "utf8" }).trim();
 }
 
 function commitFile(repo: string, path: string, text: string, message: string): string {
-  mkdirSync(dirname(join(repo, path)), { recursive: true })
-  writeFileSync(join(repo, path), text)
-  git(repo, ["add", path])
-  git(repo, ["commit", "-q", "-m", message])
-  return git(repo, ["rev-parse", "HEAD"])
+  mkdirSync(dirname(join(repo, path)), { recursive: true });
+  writeFileSync(join(repo, path), text);
+  git(repo, ["add", path]);
+  git(repo, ["commit", "-q", "-m", message]);
+  return git(repo, ["rev-parse", "HEAD"]);
 }
 
 function trackedBlobsAt(repo: string, commit: string): ReadonlyMap<string, string> {
-  const lines = git(repo, ["ls-tree", "-r", commit]).split("\n")
+  const lines = git(repo, ["ls-tree", "-r", commit]).split("\n");
   return new Map(
     lines.map((line) => {
-      const [meta, path] = line.split("\t") as [string, string]
-      return [path, meta.split(" ")[2]!]
+      const [meta, path] = line.split("\t") as [string, string];
+      return [path, meta.split(" ")[2]!];
     }),
-  )
+  );
 }
 
 test("emit prints what this run measured beside what the policy recorded", () => {
-  const directory = mkdtempSync(join(tmpdir(), "hardware-receipt-emit-"))
+  const directory = mkdtempSync(join(tmpdir(), "hardware-receipt-emit-"));
   try {
-    const matrix = failAsPolicyRecords(passingMatrix(HARDWARE_PROFILE.PC_NVIDIA_VULKAN))
-    failNative(matrix, KNOWN_FAILURE.scene, 16, 9 / 255)
-    const input = join(directory, "raw.json")
-    writeFileSync(input, JSON.stringify(blenderReceiptInput(matrix.profile, ANCESTOR_COMMIT)))
-    const cli = resolve(import.meta.dirname, "hardware-qualification-receipt.ts")
-    const args = [cli, "emit", "--input", input, "--output", join(directory, "receipt.json")]
+    const matrix = failAsPolicyRecords(passingMatrix(HARDWARE_PROFILE.PC_NVIDIA_VULKAN));
+    failNative(matrix, KNOWN_FAILURE.scene, 16, 9 / 255);
+    const input = join(directory, "raw.json");
+    writeFileSync(input, JSON.stringify(blenderReceiptInput(matrix.profile, ANCESTOR_COMMIT)));
+    const cli = resolve(import.meta.dirname, "hardware-qualification-receipt.ts");
+    const args = [cli, "emit", "--input", input, "--output", join(directory, "receipt.json")];
     const { status, stderr } = spawnSync(
       process.execPath,
       args.concat(
@@ -701,42 +706,42 @@ test("emit prints what this run measured beside what the policy recorded", () =>
         BLENDER_HARDWARE_SUITES.flatMap((name) => ["--suite", name]),
       ),
       { encoding: "utf8" },
-    )
-    expect(status).toBe(0)
+    );
+    expect(status).toBe(0);
     const entry = QUALIFICATION_POLICY_BY_FAMILY[FAMILY.BLENDER].hardware.knownLimitations!.find(
       ({ profile, scene }) => profile === matrix.profile && scene?.test === KNOWN_FAILURE.scene,
-    )!
-    const { failingPixels } = entry.scene!.recorded.reference
+    )!;
+    const { failingPixels } = entry.scene!.recorded.reference;
     expect(stderr).toStartWith(
       `known failure: integrator/shading_offset. This run: reference ${failingPixels} pixels over the limit, largest difference 15 of 255; native 16 pixels over the limit, largest difference 9 of 255. ${entry.reason}\n`,
-    )
-    expect(entry.reason).toContain(`When this was recorded, ${failingPixels} pixels`)
+    );
+    expect(entry.reason).toContain(`When this was recorded, ${failingPixels} pixels`);
   } finally {
-    rmSync(directory, { recursive: true, force: true })
+    rmSync(directory, { recursive: true, force: true });
   }
-})
+});
 
 describe("committed hardware receipts at release assembly", () => {
   test("reads receipts from the release commit tree and checks sourceCommit ancestry", () => {
-    const repo = mkdtempSync(join(tmpdir(), "hardware-receipt-git-"))
+    const repo = mkdtempSync(join(tmpdir(), "hardware-receipt-git-"));
     try {
-      git(repo, ["init", "-q", "-b", "main"])
-      git(repo, ["config", "user.email", "test@waffleos.dev"])
-      git(repo, ["config", "user.name", "Hardware Receipt Test"])
-      const builtAt = commitFile(repo, "packages/awk/recipe.txt", "awk\n", "build awk")
-      git(repo, ["checkout", "-q", "-b", "side"])
-      const sideCommit = commitFile(repo, "notes.txt", "side\n", "unrelated side branch")
-      git(repo, ["checkout", "-q", "main"])
-      const receiptPath = `${HARDWARE_RECEIPT_ROOT}/${FAMILY.AWK}/pc-nvidia-vulkan.json`
+      git(repo, ["init", "-q", "-b", "main"]);
+      git(repo, ["config", "user.email", "test@waffleos.dev"]);
+      git(repo, ["config", "user.name", "Hardware Receipt Test"]);
+      const builtAt = commitFile(repo, "packages/awk/recipe.txt", "awk\n", "build awk");
+      git(repo, ["checkout", "-q", "-b", "side"]);
+      const sideCommit = commitFile(repo, "notes.txt", "side\n", "unrelated side branch");
+      git(repo, ["checkout", "-q", "main"]);
+      const receiptPath = `${HARDWARE_RECEIPT_ROOT}/${FAMILY.AWK}/pc-nvidia-vulkan.json`;
       const receiptText = (sourceCommit: string): string =>
-        receiptFile(HARDWARE_PROFILE.PC_NVIDIA_VULKAN, { sourceCommit }).text
-      const releaseCommit = commitFile(repo, receiptPath, receiptText(builtAt), "record receipt")
+        receiptFile(HARDWARE_PROFILE.PC_NVIDIA_VULKAN, { sourceCommit }).text;
+      const releaseCommit = commitFile(repo, receiptPath, receiptText(builtAt), "record receipt");
       const sideReceiptRelease = commitFile(
         repo,
         receiptPath,
         receiptText(sideCommit),
         "record receipt from a side branch",
-      )
+      );
       const check = (commit: string) =>
         verifyCommittedHardwareReceipts({
           repoRoot: repo,
@@ -745,58 +750,58 @@ describe("committed hardware receipts at release assembly", () => {
           family: FAMILY.AWK,
           releasedWasmSha256: new Map([[PROGRAM_ID, RELEASED_SHA]]),
           requirement: requirement([HARDWARE_PROFILE.PC_NVIDIA_VULKAN]),
-        })
+        });
 
       // The receipt commit itself descends from the build commit; equality is not required.
-      expect(() => check(releaseCommit)).not.toThrow()
-      expect(() => check(sideReceiptRelease)).toThrow(/is not an ancestor of the release commit/)
-      expect(() => check(builtAt)).toThrow(/missing hardware receipt for required profile/)
+      expect(() => check(releaseCommit)).not.toThrow();
+      expect(() => check(sideReceiptRelease)).toThrow(/is not an ancestor of the release commit/);
+      expect(() => check(builtAt)).toThrow(/missing hardware receipt for required profile/);
     } finally {
-      rmSync(repo, { recursive: true, force: true })
+      rmSync(repo, { recursive: true, force: true });
     }
-  })
+  });
 
   test("rejects duplicate profiles and supports the emit/validate CLI for blender", () => {
-    const blenderChecks = BLENDER_HARDWARE_GL_CHECKS
-    const blenderSuites = BLENDER_HARDWARE_SUITES
-    const { wasmSha256 } = blenderReceiptInput(HARDWARE_PROFILE.M1_METAL, ANCESTOR_COMMIT)
-    const { PC_NVIDIA_VULKAN } = HARDWARE_PROFILE
-    const repeated = [PC_NVIDIA_VULKAN, PC_NVIDIA_VULKAN]
-    expect(() => verify([], repeated)).toThrow(/duplicate entry "pc-nvidia-vulkan"/)
+    const blenderChecks = BLENDER_HARDWARE_GL_CHECKS;
+    const blenderSuites = BLENDER_HARDWARE_SUITES;
+    const { wasmSha256 } = blenderReceiptInput(HARDWARE_PROFILE.M1_METAL, ANCESTOR_COMMIT);
+    const { PC_NVIDIA_VULKAN } = HARDWARE_PROFILE;
+    const repeated = [PC_NVIDIA_VULKAN, PC_NVIDIA_VULKAN];
+    expect(() => verify([], repeated)).toThrow(/duplicate entry "pc-nvidia-vulkan"/);
 
     // Exercise the real emit + validate CLI end-to-end against a temporary Git repo.
-    const cliPath = resolve(import.meta.dirname, "hardware-qualification-receipt.ts")
-    const repo = mkdtempSync(join(tmpdir(), "hardware-receipt-cli-"))
+    const cliPath = resolve(import.meta.dirname, "hardware-qualification-receipt.ts");
+    const repo = mkdtempSync(join(tmpdir(), "hardware-receipt-cli-"));
     try {
-      git(repo, ["init", "-q", "-b", "main"])
-      git(repo, ["config", "user.email", "test@waffleos.dev"])
-      git(repo, ["config", "user.name", "Hardware Receipt CLI Test"])
-      const buildCommit = commitFile(repo, "packages/blender/recipe.txt", "blender\n", "build")
+      git(repo, ["init", "-q", "-b", "main"]);
+      git(repo, ["config", "user.email", "test@waffleos.dev"]);
+      git(repo, ["config", "user.name", "Hardware Receipt CLI Test"]);
+      const buildCommit = commitFile(repo, "packages/blender/recipe.txt", "blender\n", "build");
       const emittedPcPath = join(
         repo,
         HARDWARE_RECEIPT_ROOT,
         FAMILY.BLENDER,
         `${HARDWARE_PROFILE.PC_NVIDIA_VULKAN}.json`,
-      )
+      );
       const emittedM1Path = join(
         repo,
         HARDWARE_RECEIPT_ROOT,
         FAMILY.BLENDER,
         `${HARDWARE_PROFILE.M1_METAL}.json`,
-      )
-      const checkFlags = blenderChecks.flatMap((check) => ["--gl-check", check])
-      const suiteFlags = blenderSuites.flatMap((name) => ["--suite", name])
+      );
+      const checkFlags = blenderChecks.flatMap((check) => ["--gl-check", check]);
+      const suiteFlags = blenderSuites.flatMap((name) => ["--suite", name]);
       const runCli = (args: readonly string[]) =>
         execFileSync(process.execPath, [cliPath].concat(args), {
           cwd: repo,
           encoding: "utf8",
           stdio: "pipe",
-        })
+        });
       const emitMatrix = (matrix: FixtureMatrix, output: string) => {
-        const { sceneFolders, attributions } = writeMatrix(repo, matrix)
-        const input = `${output}.input`
-        mkdirSync(dirname(output), { recursive: true })
-        writeFileSync(input, JSON.stringify(blenderReceiptInput(matrix.profile, buildCommit)))
+        const { sceneFolders, attributions } = writeMatrix(repo, matrix);
+        const input = `${output}.input`;
+        mkdirSync(dirname(output), { recursive: true });
+        writeFileSync(input, JSON.stringify(blenderReceiptInput(matrix.profile, buildCommit)));
         runCli(
           ["emit", "--input", input, "--output", output].concat(
             attributions.flatMap((path) => ["--attribution", path]),
@@ -804,16 +809,16 @@ describe("committed hardware receipts at release assembly", () => {
             checkFlags,
             suiteFlags,
           ),
-        )
-      }
-      emitMatrix(failAsPolicyRecords(passingMatrix(PC_NVIDIA_VULKAN)), emittedPcPath)
-      emitMatrix(failAsPolicyRecords(passingMatrix(HARDWARE_PROFILE.M1_METAL)), emittedM1Path)
+        );
+      };
+      emitMatrix(failAsPolicyRecords(passingMatrix(PC_NVIDIA_VULKAN)), emittedPcPath);
+      emitMatrix(failAsPolicyRecords(passingMatrix(HARDWARE_PROFILE.M1_METAL)), emittedM1Path);
       const releaseCommit = commitFile(
         repo,
         "release.txt",
         "release\n",
         "release commit descending from buildCommit",
-      )
+      );
       const validateArgs = ["validate"].concat(
         [emittedPcPath, emittedM1Path],
         ["--family", FAMILY.BLENDER, "--wasm-sha256", `blender=${wasmSha256}`],
@@ -821,19 +826,19 @@ describe("committed hardware receipts at release assembly", () => {
         checkFlags,
         suiteFlags,
         ["--release-commit", releaseCommit, "--repo-root", repo],
-      )
-      const { knownLimitations, ...validated } = JSON.parse(runCli(validateArgs))
+      );
+      const { knownLimitations, ...validated } = JSON.parse(runCli(validateArgs));
       expect(validated).toEqual({
         ok: true,
         family: FAMILY.BLENDER,
         releaseCommit,
         boundProfiles: [HARDWARE_PROFILE.PC_NVIDIA_VULKAN, HARDWARE_PROFILE.M1_METAL],
-      })
+      });
       // Every entry of the policy is used once, by the scene it names.
-      const { hardware } = QUALIFICATION_POLICY_BY_FAMILY[FAMILY.BLENDER]
+      const { hardware } = QUALIFICATION_POLICY_BY_FAMILY[FAMILY.BLENDER];
       const byProfile = hardware.knownLimitations!.toSorted(
         (a, b) => hardware.profiles.indexOf(a.profile) - hardware.profiles.indexOf(b.profile),
-      )
+      );
       const expected = byProfile.map(({ id, profile, suite: name, reason, scene }) => ({
         family: FAMILY.BLENDER,
         profile,
@@ -843,34 +848,34 @@ describe("committed hardware receipts at release assembly", () => {
         skippedCount: 0,
         skippedTests: [],
         knownFailures: [expect.objectContaining({ test: scene!.test, limitation: id })],
-      }))
-      expect(knownLimitations).toEqual(expected)
-      expect(readFileSync(emittedPcPath, "utf8")).toContain(`"family": "blender"`)
+      }));
+      expect(knownLimitations).toEqual(expected);
+      expect(readFileSync(emittedPcPath, "utf8")).toContain(`"family": "blender"`);
 
       // The CLI writes a family without a scene matrix as is. Blender needs its scene folders.
-      const awkInput = JSON.parse(receiptFile(PC_NVIDIA_VULKAN).text)
-      delete awkInput.verdict
-      delete awkInput.sceneInventorySha256
-      const awkInputPath = join(repo, "raw-awk.json")
-      const awkOutputPath = join(repo, "out", "awk.json")
-      writeFileSync(awkInputPath, JSON.stringify(awkInput))
-      const awkArgs = ["emit", "--input", awkInputPath, "--output", awkOutputPath]
-      runCli(awkArgs)
-      expect(JSON.parse(readFileSync(awkOutputPath, "utf8")).verdict).toBe(HARDWARE_VERDICT.PASS)
-      const blenderInputPath = `${emittedPcPath}.input`
+      const awkInput = JSON.parse(receiptFile(PC_NVIDIA_VULKAN).text);
+      delete awkInput.verdict;
+      delete awkInput.sceneInventorySha256;
+      const awkInputPath = join(repo, "raw-awk.json");
+      const awkOutputPath = join(repo, "out", "awk.json");
+      writeFileSync(awkInputPath, JSON.stringify(awkInput));
+      const awkArgs = ["emit", "--input", awkInputPath, "--output", awkOutputPath];
+      runCli(awkArgs);
+      expect(JSON.parse(readFileSync(awkOutputPath, "utf8")).verdict).toBe(HARDWARE_VERDICT.PASS);
+      const blenderInputPath = `${emittedPcPath}.input`;
 
       // Negative CLI checks: wrong sha, omitted --profile, omitted/duplicate --wasm-sha256, and trailing --output fail closed.
       const runCliExpectFailure = (cliArgs: readonly string[]) => {
         try {
-          runCli(cliArgs)
+          runCli(cliArgs);
         } catch (error) {
-          const stderr = (error as { readonly stderr?: string | Buffer }).stderr
-          if (typeof stderr === "string") return stderr
-          if (Buffer.isBuffer(stderr)) return stderr.toString("utf8")
-          return ""
+          const stderr = (error as { readonly stderr?: string | Buffer }).stderr;
+          if (typeof stderr === "string") return stderr;
+          if (Buffer.isBuffer(stderr)) return stderr.toString("utf8");
+          return "";
         }
-        throw new Error(`Expected CLI to fail for args: ${cliArgs.join(" ")}`)
-      }
+        throw new Error(`Expected CLI to fail for args: ${cliArgs.join(" ")}`);
+      };
       expect(
         runCliExpectFailure([
           "validate",
@@ -889,7 +894,7 @@ describe("committed hardware receipts at release assembly", () => {
           "--repo-root",
           repo,
         ]),
-      ).toMatch(/matches the released wasm sha256/)
+      ).toMatch(/matches the released wasm sha256/);
       expect(
         runCliExpectFailure([
           "validate",
@@ -903,7 +908,7 @@ describe("committed hardware receipts at release assembly", () => {
           "--repo-root",
           repo,
         ]),
-      ).toMatch(/validate requires at least one --profile/)
+      ).toMatch(/validate requires at least one --profile/);
       expect(
         runCliExpectFailure([
           "validate",
@@ -919,7 +924,7 @@ describe("committed hardware receipts at release assembly", () => {
           "--repo-root",
           repo,
         ]),
-      ).toMatch(/validate requires at least one --wasm-sha256/)
+      ).toMatch(/validate requires at least one --wasm-sha256/);
       expect(
         runCliExpectFailure([
           "validate",
@@ -939,7 +944,7 @@ describe("committed hardware receipts at release assembly", () => {
           "--repo-root",
           repo,
         ]),
-      ).toMatch(/Duplicate --wasm-sha256 for program "blender"/)
+      ).toMatch(/Duplicate --wasm-sha256 for program "blender"/);
       expect(
         runCliExpectFailure([
           "validate",
@@ -957,7 +962,7 @@ describe("committed hardware receipts at release assembly", () => {
           "--repo-root",
           repo,
         ]),
-      ).toMatch(/--release-commit/)
+      ).toMatch(/--release-commit/);
       expect(
         runCliExpectFailure([
           "validate",
@@ -974,15 +979,15 @@ describe("committed hardware receipts at release assembly", () => {
           repo,
           "--release-commit",
         ]),
-      ).toMatch(/--release-commit/)
+      ).toMatch(/--release-commit/);
       expect(runCliExpectFailure(["emit", "--input", blenderInputPath])).toMatch(
         /blender requires scene folders for "eevee-render"/,
-      )
+      );
       expect(runCliExpectFailure(["emit", "--input", emittedPcPath, "--output"])).toMatch(
         /--output/,
-      )
+      );
     } finally {
-      rmSync(repo, { recursive: true, force: true })
+      rmSync(repo, { recursive: true, force: true });
     }
-  })
-})
+  });
+});

@@ -6,21 +6,21 @@ import {
   realpathSync,
   rmSync,
   writeFileSync,
-} from "node:fs"
-import { tmpdir } from "node:os"
-import { join, resolve } from "node:path"
-import { pathToFileURL } from "node:url"
+} from "node:fs";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+import { pathToFileURL } from "node:url";
 import type {
   PackedProgramOperation,
   ProgramPreparation,
   ReleaseDownloadOptions,
   WafflifyProcessOperation,
-} from "@waffle-os/runtime/tooling"
+} from "@waffle-os/runtime/tooling";
 import {
   runProcessGroupAsync,
   runProcessGroupSync,
   type ProcessGroupAsyncOptions,
-} from "./process-group.ts"
+} from "./process-group.ts";
 import {
   readCacheFileSafe,
   readCommittedSdkLock,
@@ -29,60 +29,60 @@ import {
   writeCacheFileAtomic,
   type RuntimeBootstrapOptions,
   type VerifiedRuntimeTarball,
-} from "./runtime-bootstrap.ts"
-import { deriveWafflifyReleaseUrl, type WaffleSdkLock } from "./sdk-lock.ts"
-import { packingWithForks, usualForks } from "./threads/usual-forks.ts"
+} from "./runtime-bootstrap.ts";
+import { deriveWafflifyReleaseUrl, type WaffleSdkLock } from "./sdk-lock.ts";
+import { packingWithForks, usualForks } from "./threads/usual-forks.ts";
 
-const EXPECTED_ARCHIVE_MEMBERS = ["LICENSE", "dependency-licenses.txt", "wafflify"] as const
-const ELF_MAGIC = [0x7f, 0x45, 0x4c, 0x46] as const
-const DEFAULT_PROCESS_TIMEOUT_MS = 120_000
-const DEFAULT_ABI_TIMEOUT_MS = 15_000
+const EXPECTED_ARCHIVE_MEMBERS = ["LICENSE", "dependency-licenses.txt", "wafflify"] as const;
+const ELF_MAGIC = [0x7f, 0x45, 0x4c, 0x46] as const;
+const DEFAULT_PROCESS_TIMEOUT_MS = 120_000;
+const DEFAULT_ABI_TIMEOUT_MS = 15_000;
 
-export type ToolingModule = typeof import("@waffle-os/runtime/tooling")
+export type ToolingModule = typeof import("@waffle-os/runtime/tooling");
 
 export type VerifiedInstalledSdk = {
-  readonly lock: WaffleSdkLock
-  readonly tarball: VerifiedRuntimeTarball
-  readonly inputs: ReturnType<ToolingModule["runtimeBuildInputs"]>
-  readonly tooling: ToolingModule
-}
+  readonly lock: WaffleSdkLock;
+  readonly tarball: VerifiedRuntimeTarball;
+  readonly inputs: ReturnType<ToolingModule["runtimeBuildInputs"]>;
+  readonly tooling: ToolingModule;
+};
 
 export type ResolvedWafflifyCli = {
-  readonly executablePath: string
-  readonly binarySha256: string
-  readonly archiveSha256: string
-  readonly archiveBytes: number
-  readonly dispose: () => void
-}
+  readonly executablePath: string;
+  readonly binarySha256: string;
+  readonly archiveSha256: string;
+  readonly archiveBytes: number;
+  readonly dispose: () => void;
+};
 
 export type ResolveWafflifyOptions = {
-  readonly cacheDir?: string
-  readonly env?: NodeJS.ProcessEnv
-  readonly fetch?: ReleaseDownloadOptions["fetch"]
-  readonly archiveBytes?: Uint8Array
-}
+  readonly cacheDir?: string;
+  readonly env?: NodeJS.ProcessEnv;
+  readonly fetch?: ReleaseDownloadOptions["fetch"];
+  readonly archiveBytes?: Uint8Array;
+};
 
 export type WafflifyAbiReport = {
-  readonly abi_revision: number
-  readonly fork_profile: string
-}
+  readonly abi_revision: number;
+  readonly fork_profile: string;
+};
 
 export type PinnedPreparationOptions = {
-  readonly timeoutMs?: number
-  readonly killGraceMs?: number
-  readonly signal?: AbortSignal
-  readonly cancelFile?: string
-  readonly expectedBinarySha256?: string
-}
+  readonly timeoutMs?: number;
+  readonly killGraceMs?: number;
+  readonly signal?: AbortSignal;
+  readonly cancelFile?: string;
+  readonly expectedBinarySha256?: string;
+};
 
-export { readCommittedSdkLock, runProcessGroupAsync, runProcessGroupSync, sha256Hex }
+export { readCommittedSdkLock, runProcessGroupAsync, runProcessGroupSync, sha256Hex };
 
 function cleanupScratchPreservingError(scratch: string, primaryError: unknown): void {
   try {
-    rmSync(scratch, { recursive: true, force: true })
+    rmSync(scratch, { recursive: true, force: true });
   } catch (cleanupError) {
-    if (primaryError !== undefined) return
-    throw cleanupError
+    if (primaryError !== undefined) return;
+    throw cleanupError;
   }
 }
 
@@ -91,41 +91,41 @@ export async function verifyAndLoadInstalledSdk(
   lock: WaffleSdkLock,
   options: RuntimeBootstrapOptions = {},
 ): Promise<VerifiedInstalledSdk> {
-  const tarball = await verifyRuntimeBeforeImport(repoRoot, lock, options)
-  const toolingUrl = pathToFileURL(tarball.toolingEntryPath).href
-  const tooling = (await import(toolingUrl)) as ToolingModule
-  const inputs = tooling.runtimeBuildInputs()
+  const tarball = await verifyRuntimeBeforeImport(repoRoot, lock, options);
+  const toolingUrl = pathToFileURL(tarball.toolingEntryPath).href;
+  const tooling = (await import(toolingUrl)) as ToolingModule;
+  const inputs = tooling.runtimeBuildInputs();
   if (realpathSync(inputs.root) !== tarball.installedRoot) {
     throw new Error(
       `Resolved runtime root "${inputs.root}" does not match verified checkout install "${tarball.installedRoot}"`,
-    )
+    );
   }
   if (inputs.version !== lock.runtime.version) {
     throw new Error(
       `Installed runtime version ${inputs.version} !== locked ${lock.runtime.version}`,
-    )
+    );
   }
   if (inputs.waffleHostInterface !== lock.runtime.waffleHostInterface) {
     throw new Error(
       `Installed waffleHostInterface ${inputs.waffleHostInterface} !== locked ${lock.runtime.waffleHostInterface}`,
-    )
+    );
   }
   if (inputs.transformer.commit !== lock.runtime.kernelCommit) {
     throw new Error(
       `Installed transformer commit ${inputs.transformer.commit} !== locked kernel commit ${lock.runtime.kernelCommit}`,
-    )
+    );
   }
   if (inputs.revision !== lock.wafflify.revision) {
     throw new Error(
       `Installed wafflify revision ${inputs.revision} !== locked ${lock.wafflify.revision}`,
-    )
+    );
   }
   if (inputs.interruptRevision !== lock.wafflify.interruptRevision) {
     throw new Error(
       `Installed interruptRevision ${inputs.interruptRevision} !== locked ${lock.wafflify.interruptRevision}`,
-    )
+    );
   }
-  return { lock, tarball, inputs, tooling }
+  return { lock, tarball, inputs, tooling };
 }
 
 export function verifyWafflifyArchiveBytes(
@@ -136,42 +136,42 @@ export function verifyWafflifyArchiveBytes(
   if (archiveBytes.byteLength !== lock.wafflify.bytes) {
     throw new Error(
       `wafflify archive size ${archiveBytes.byteLength} does not match locked ${lock.wafflify.bytes}`,
-    )
+    );
   }
-  const digest = sha256Hex(archiveBytes)
+  const digest = sha256Hex(archiveBytes);
   if (digest !== lock.wafflify.sha256) {
     throw new Error(
       `wafflify archive sha256 ${digest} does not match locked ${lock.wafflify.sha256}`,
-    )
+    );
   }
-  const parsed = tooling.readDeterministicTarGzEntries(archiveBytes, lock.wafflify.filename, false)
+  const parsed = tooling.readDeterministicTarGzEntries(archiveBytes, lock.wafflify.filename, false);
   if (parsed.symlinks.size > 0) {
-    throw new Error(`${lock.wafflify.filename} must not contain symlinks`)
+    throw new Error(`${lock.wafflify.filename} must not contain symlinks`);
   }
   if (parsed.directories.size > 0) {
-    throw new Error(`${lock.wafflify.filename} must not contain directories`)
+    throw new Error(`${lock.wafflify.filename} must not contain directories`);
   }
-  const actualNames = Array.from(parsed.files.keys())
-  actualNames.sort()
-  const expectedNames = EXPECTED_ARCHIVE_MEMBERS.toSorted()
+  const actualNames = Array.from(parsed.files.keys());
+  actualNames.sort();
+  const expectedNames = EXPECTED_ARCHIVE_MEMBERS.toSorted();
   if (
     actualNames.length !== expectedNames.length ||
     actualNames.some((member, index) => member !== expectedNames[index])
   ) {
     throw new Error(
       `${lock.wafflify.filename} must contain exact members [${expectedNames.join(", ")}], got [${actualNames.join(", ")}]`,
-    )
+    );
   }
-  const binary = parsed.files.get("wafflify")
+  const binary = parsed.files.get("wafflify");
   if (!binary || binary.byteLength < 64) {
-    throw new Error(`${lock.wafflify.filename} contains an invalid wafflify executable`)
+    throw new Error(`${lock.wafflify.filename} contains an invalid wafflify executable`);
   }
   for (let index = 0; index < ELF_MAGIC.length; index += 1) {
     if (binary[index] !== ELF_MAGIC[index]) {
-      throw new Error(`${lock.wafflify.filename} wafflify member is not an ELF executable`)
+      throw new Error(`${lock.wafflify.filename} wafflify member is not an ELF executable`);
     }
   }
-  return parsed.files
+  return parsed.files;
 }
 
 function tryReadCachedWafflifyArchive(
@@ -180,12 +180,12 @@ function tryReadCachedWafflifyArchive(
   lock: WaffleSdkLock,
   tooling: Pick<ToolingModule, "readDeterministicTarGzEntries">,
 ): Uint8Array | undefined {
-  if (!archiveDir) return undefined
-  const cachedPath = join(archiveDir, archiveFilename)
-  const cachedBytes = readCacheFileSafe(cachedPath)
-  if (!cachedBytes) return undefined
-  verifyWafflifyArchiveBytes(cachedBytes, lock, tooling)
-  return cachedBytes
+  if (!archiveDir) return undefined;
+  const cachedPath = join(archiveDir, archiveFilename);
+  const cachedBytes = readCacheFileSafe(cachedPath);
+  if (!cachedBytes) return undefined;
+  verifyWafflifyArchiveBytes(cachedBytes, lock, tooling);
+  return cachedBytes;
 }
 
 async function fetchPinnedWafflifyArchive(
@@ -193,26 +193,26 @@ async function fetchPinnedWafflifyArchive(
   options: ResolveWafflifyOptions,
   tooling: Pick<ToolingModule, "releaseDownload" | "readDeterministicTarGzEntries">,
 ): Promise<Uint8Array> {
-  if (options.archiveBytes) return options.archiveBytes
-  const archiveDir = options.cacheDir ? join(options.cacheDir, "archives") : undefined
-  const archiveFilename = `${lock.wafflify.sha256}-${lock.wafflify.filename}`
-  const cached = tryReadCachedWafflifyArchive(archiveDir, archiveFilename, lock, tooling)
-  if (cached) return cached
-  const url = deriveWafflifyReleaseUrl(lock.wafflify.tag, lock.wafflify.filename)
+  if (options.archiveBytes) return options.archiveBytes;
+  const archiveDir = options.cacheDir ? join(options.cacheDir, "archives") : undefined;
+  const archiveFilename = `${lock.wafflify.sha256}-${lock.wafflify.filename}`;
+  const cached = tryReadCachedWafflifyArchive(archiveDir, archiveFilename, lock, tooling);
+  if (cached) return cached;
+  const url = deriveWafflifyReleaseUrl(lock.wafflify.tag, lock.wafflify.filename);
   const response = await tooling.releaseDownload(url, {
     expectedSha256: lock.wafflify.sha256,
     env: options.env,
     fetch: options.fetch,
-  })
+  });
   if (!response.ok) {
-    throw new Error(`Failed to download ${url}: HTTP ${response.status} ${response.statusText}`)
+    throw new Error(`Failed to download ${url}: HTTP ${response.status} ${response.statusText}`);
   }
-  const downloaded = new Uint8Array(await response.arrayBuffer())
-  verifyWafflifyArchiveBytes(downloaded, lock, tooling)
+  const downloaded = new Uint8Array(await response.arrayBuffer());
+  verifyWafflifyArchiveBytes(downloaded, lock, tooling);
   if (archiveDir) {
-    writeCacheFileAtomic(archiveDir, archiveFilename, downloaded)
+    writeCacheFileAtomic(archiveDir, archiveFilename, downloaded);
   }
-  return downloaded
+  return downloaded;
 }
 
 export async function resolvePinnedWafflifyCli(
@@ -220,33 +220,33 @@ export async function resolvePinnedWafflifyCli(
   tooling: Pick<ToolingModule, "releaseDownload" | "readDeterministicTarGzEntries">,
   options: ResolveWafflifyOptions = {},
 ): Promise<ResolvedWafflifyCli> {
-  const archiveBytes = await fetchPinnedWafflifyArchive(lock, options, tooling)
-  const members = verifyWafflifyArchiveBytes(archiveBytes, lock, tooling)
-  const scratch = mkdtempSync(join(tmpdir(), "waffle-wafflify-cli-"))
-  let primaryError: unknown
+  const archiveBytes = await fetchPinnedWafflifyArchive(lock, options, tooling);
+  const members = verifyWafflifyArchiveBytes(archiveBytes, lock, tooling);
+  const scratch = mkdtempSync(join(tmpdir(), "waffle-wafflify-cli-"));
+  let primaryError: unknown;
   try {
     for (const member of EXPECTED_ARCHIVE_MEMBERS) {
-      const content = members.get(member)
-      if (!content) throw new Error(`Missing verified member ${member}`)
-      const targetPath = join(scratch, member)
-      writeFileSync(targetPath, content)
-      if (member === "wafflify") chmodSync(targetPath, 0o755)
+      const content = members.get(member);
+      if (!content) throw new Error(`Missing verified member ${member}`);
+      const targetPath = join(scratch, member);
+      writeFileSync(targetPath, content);
+      if (member === "wafflify") chmodSync(targetPath, 0o755);
     }
-    const executablePath = join(scratch, "wafflify")
-    const binaryBytes = members.get("wafflify")!
+    const executablePath = join(scratch, "wafflify");
+    const binaryBytes = members.get("wafflify")!;
     return {
       executablePath,
       binarySha256: sha256Hex(binaryBytes),
       archiveSha256: lock.wafflify.sha256,
       archiveBytes: lock.wafflify.bytes,
       dispose: () => rmSync(scratch, { recursive: true, force: true }),
-    }
+    };
   } catch (error) {
-    primaryError = error
-    throw error
+    primaryError = error;
+    throw error;
   } finally {
     if (primaryError !== undefined) {
-      cleanupScratchPreservingError(scratch, primaryError)
+      cleanupScratchPreservingError(scratch, primaryError);
     }
   }
 }
@@ -257,26 +257,26 @@ export function createPinnedWafflifyPreparation(
   options: PinnedPreparationOptions = {},
 ): ProgramPreparation<WafflifyProcessOperation> {
   if (!executablePath || !existsSync(executablePath)) {
-    throw new Error(`Missing pinned wafflify executable at "${executablePath}"`)
+    throw new Error(`Missing pinned wafflify executable at "${executablePath}"`);
   }
-  const resolvedExecutable = realpathSync(executablePath)
+  const resolvedExecutable = realpathSync(executablePath);
   if (options.expectedBinarySha256) {
-    const actualSha = sha256Hex(readFileSync(resolvedExecutable))
+    const actualSha = sha256Hex(readFileSync(resolvedExecutable));
     if (actualSha !== options.expectedBinarySha256) {
       throw new Error(
         `wafflify executable digest ${actualSha} !== expected ${options.expectedBinarySha256}`,
-      )
+      );
     }
   }
-  const timeoutMs = options.timeoutMs ?? DEFAULT_PROCESS_TIMEOUT_MS
+  const timeoutMs = options.timeoutMs ?? DEFAULT_PROCESS_TIMEOUT_MS;
   return tooling.createWafflifyPreparation((bytes, profile) => {
-    const scratch = mkdtempSync(join(tmpdir(), "waffle-wafflify-run-"))
-    let primaryError: unknown
+    const scratch = mkdtempSync(join(tmpdir(), "waffle-wafflify-run-"));
+    let primaryError: unknown;
     try {
-      const inputPath = join(scratch, "input.wasm")
-      const outputPath = join(scratch, "output.wasm")
-      const receiptPath = join(scratch, "receipt.json")
-      writeFileSync(inputPath, bytes)
+      const inputPath = join(scratch, "input.wasm");
+      const outputPath = join(scratch, "output.wasm");
+      const receiptPath = join(scratch, "receipt.json");
+      writeFileSync(inputPath, bytes);
       runProcessGroupSync(
         resolvedExecutable,
         [
@@ -296,17 +296,17 @@ export function createPinnedWafflifyPreparation(
           signal: options.signal,
           cancelFile: options.cancelFile,
         },
-      )
-      const wasm = new Uint8Array(readFileSync(outputPath))
-      const receipt: unknown = JSON.parse(readFileSync(receiptPath, "utf8"))
-      return { wasm, receipt }
+      );
+      const wasm = new Uint8Array(readFileSync(outputPath));
+      const receipt: unknown = JSON.parse(readFileSync(receiptPath, "utf8"));
+      return { wasm, receipt };
     } catch (error) {
-      primaryError = error
-      throw error
+      primaryError = error;
+      throw error;
     } finally {
-      cleanupScratchPreservingError(scratch, primaryError)
+      cleanupScratchPreservingError(scratch, primaryError);
     }
-  })
+  });
 }
 
 export async function verifyWafflifyBinaryAbi(
@@ -317,12 +317,12 @@ export async function verifyWafflifyBinaryAbi(
     timeoutMs: options.timeoutMs ?? DEFAULT_ABI_TIMEOUT_MS,
     killGraceMs: options.killGraceMs,
     signal: options.signal,
-  })
-  const parsed: unknown = JSON.parse(stdout)
+  });
+  const parsed: unknown = JSON.parse(stdout);
   if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) {
-    throw new Error("wafflify abi --json did not return a JSON object")
+    throw new Error("wafflify abi --json did not return a JSON object");
   }
-  const record = parsed as Record<string, unknown>
+  const record = parsed as Record<string, unknown>;
   if (
     typeof record.abi_revision !== "number" ||
     !Number.isSafeInteger(record.abi_revision) ||
@@ -330,21 +330,21 @@ export async function verifyWafflifyBinaryAbi(
     typeof record.fork_profile !== "string" ||
     record.fork_profile.length === 0
   ) {
-    throw new Error("wafflify abi --json returned an invalid ABI payload")
+    throw new Error("wafflify abi --json returned an invalid ABI payload");
   }
   return {
     abi_revision: record.abi_revision,
     fork_profile: record.fork_profile,
-  }
+  };
 }
 
-const DEFAULT_REPO_ROOT = resolve(import.meta.dirname, "..")
+const DEFAULT_REPO_ROOT = resolve(import.meta.dirname, "..");
 
 export function defaultSdkCacheDir(
   repoRoot = DEFAULT_REPO_ROOT,
   env: NodeJS.ProcessEnv = process.env,
 ): string {
-  return env.WAFFLE_SDK_CACHE_DIR ?? join(repoRoot, ".waffle-cache", "sdk")
+  return env.WAFFLE_SDK_CACHE_DIR ?? join(repoRoot, ".waffle-cache", "sdk");
 }
 
 /**
@@ -354,7 +354,7 @@ export function defaultSdkCacheDir(
 export type ProgramPreparationById = (
   programId: string,
   forks?: readonly string[],
-) => ProgramPreparation<PackedProgramOperation>
+) => ProgramPreparation<PackedProgramOperation>;
 
 export async function createPinnedProgramPreparation(
   executablePath: string,
@@ -362,34 +362,35 @@ export async function createPinnedProgramPreparation(
   options: PinnedPreparationOptions = {},
   repoRoot = DEFAULT_REPO_ROOT,
 ): Promise<ProgramPreparationById> {
-  const preparation = createPinnedWafflifyPreparation(executablePath, tooling, options)
-  const packing = await tooling.loadProgramPacking()
-  return (id, forks = usualForks(id, repoRoot)) => packingWithForks(packing, preparation, id, forks)
+  const preparation = createPinnedWafflifyPreparation(executablePath, tooling, options);
+  const packing = await tooling.loadProgramPacking();
+  return (id, forks = usualForks(id, repoRoot)) =>
+    packingWithForks(packing, preparation, id, forks);
 }
 
 export async function withPinnedProgramPreparation<T>(
   run: (prepare: ProgramPreparationById) => T | Promise<T>,
   options: {
-    readonly repoRoot?: string
-    readonly cacheDir?: string
-    readonly env?: NodeJS.ProcessEnv
+    readonly repoRoot?: string;
+    readonly cacheDir?: string;
+    readonly env?: NodeJS.ProcessEnv;
   } = {},
 ): Promise<T> {
-  const repoRoot = options.repoRoot ?? DEFAULT_REPO_ROOT
-  const env = options.env ?? process.env
-  const cacheDir = options.cacheDir ?? defaultSdkCacheDir(repoRoot, env)
-  const lock = readCommittedSdkLock(repoRoot)
-  const sdk = await verifyAndLoadInstalledSdk(repoRoot, lock, { cacheDir })
-  const resolved = await resolvePinnedWafflifyCli(lock, sdk.tooling, { cacheDir, env })
+  const repoRoot = options.repoRoot ?? DEFAULT_REPO_ROOT;
+  const env = options.env ?? process.env;
+  const cacheDir = options.cacheDir ?? defaultSdkCacheDir(repoRoot, env);
+  const lock = readCommittedSdkLock(repoRoot);
+  const sdk = await verifyAndLoadInstalledSdk(repoRoot, lock, { cacheDir });
+  const resolved = await resolvePinnedWafflifyCli(lock, sdk.tooling, { cacheDir, env });
   try {
     const prepare = await createPinnedProgramPreparation(
       resolved.executablePath,
       sdk.tooling,
       { expectedBinarySha256: resolved.binarySha256 },
       repoRoot,
-    )
-    return await run(prepare)
+    );
+    return await run(prepare);
   } finally {
-    resolved.dispose()
+    resolved.dispose();
   }
 }

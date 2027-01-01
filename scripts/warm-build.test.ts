@@ -1,5 +1,5 @@
-import { afterEach, beforeEach, expect, setDefaultTimeout, test } from "bun:test"
-import { execFileSync } from "node:child_process"
+import { afterEach, beforeEach, expect, setDefaultTimeout, test } from "bun:test";
+import { execFileSync } from "node:child_process";
 import {
   copyFileSync,
   mkdirSync,
@@ -8,29 +8,29 @@ import {
   rmSync,
   symlinkSync,
   writeFileSync,
-} from "node:fs"
-import { tmpdir } from "node:os"
-import { dirname, join } from "node:path"
-import { WASI_THREADS_TARGET } from "@waffle-os/runtime/tooling"
-import { repoRoot } from "../packages/wink/scripts/common.ts"
+} from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+import { WASI_THREADS_TARGET } from "@waffle-os/runtime/tooling";
+import { repoRoot } from "../packages/wink/scripts/common.ts";
 
-setDefaultTimeout(60_000)
+setDefaultTimeout(60_000);
 
-const WINK = "packages/wink/scripts/build-wink.ts"
-const TINT = "packages/wink/scripts/build-tint.ts"
-const SDL = "packages/sdl3-wink/scripts/build-sdl3.ts"
-const FIRST = "a".repeat(40)
-const SECOND = "b".repeat(40)
-let root: string
+const WINK = "packages/wink/scripts/build-wink.ts";
+const TINT = "packages/wink/scripts/build-tint.ts";
+const SDL = "packages/sdl3-wink/scripts/build-sdl3.ts";
+const FIRST = "a".repeat(40);
+const SECOND = "b".repeat(40);
+let root: string;
 
 function file(path: string, contents: string): void {
-  const dest = join(root, path)
-  mkdirSync(dirname(dest), { recursive: true })
-  writeFileSync(dest, contents, { mode: 0o755 })
+  const dest = join(root, path);
+  mkdirSync(dirname(dest), { recursive: true });
+  writeFileSync(dest, contents, { mode: 0o755 });
 }
 
 function read(path: string): string {
-  return readFileSync(join(root, path), "utf8")
+  return readFileSync(join(root, path), "utf8");
 }
 
 /** Run the real drivers and stamp checks with tiny inputs and stand-ins for the native tools. */
@@ -42,8 +42,8 @@ function stageDrivers(): void {
     "packages/wink/scripts/common.ts",
     "packages/sdl3-wink/scripts/common.ts",
   ]) {
-    mkdirSync(dirname(join(root, path)), { recursive: true })
-    copyFileSync(join(repoRoot, path), join(root, path))
+    mkdirSync(dirname(join(root, path)), { recursive: true });
+    copyFileSync(join(repoRoot, path), join(root, path));
   }
   for (const path of [
     "node_modules",
@@ -59,8 +59,8 @@ function stageDrivers(): void {
     "packages/webgpu-sdk/include",
     "tools/offline",
   ]) {
-    mkdirSync(dirname(join(root, path)), { recursive: true })
-    symlinkSync(join(repoRoot, path), join(root, path))
+    mkdirSync(dirname(join(root, path)), { recursive: true });
+    symlinkSync(join(repoRoot, path), join(root, path));
   }
   file(
     "packages/webgpu-sdk/scripts/offline-sysroot.ts",
@@ -72,28 +72,28 @@ function stageDrivers(): void {
     export const resolveOfflineSysrootEnv = () => {}
     export const resolvePinnedWasiEnv = () => {}
   `,
-  )
+  );
   file(
     "packages/webgpu-sdk/scripts/build-sdk.ts",
     `
     export const stageWebGpuSdkHeaders = () => ({ inputFiles: [] })
   `,
-  )
+  );
   file(
     "packages/webgpu-sdk/scripts/build-wayland-sdk.ts",
     `
     export const buildWaylandSdk = ([target]) => ({ targets: { [target]: { inputKey: "wayland" } } })
     export const verifyOfflineWaylandSdkPreflight = () => {}
   `,
-  )
+  );
   file(
     "tools/notices/installed-notices.ts",
     `
     export * from "${repoRoot}/tools/notices/installed-notices.ts"
     export const builtLibraryNotices = () => [{ heading: "test", body: "test" }]
   `,
-  )
-  file("tools/notices/ninja-sources.ts", "export const ninjaBuildSources = () => ({})")
+  );
+  file("tools/notices/ninja-sources.ts", "export const ninjaBuildSources = () => ({})");
 }
 
 function stageTools(): void {
@@ -104,9 +104,9 @@ function stageTools(): void {
     "meson-venv/bin/meson",
     "meson-venv/bin/python",
   ]) {
-    file(bin, "#!/bin/sh\nexit 0\n")
+    file(bin, "#!/bin/sh\nexit 0\n");
   }
-  file("bin/clang", '#!/bin/sh\necho "$@" >> commands\n')
+  file("bin/clang", '#!/bin/sh\necho "$@" >> commands\n');
   file(
     "bin/cmake",
     `#!/bin/sh
@@ -121,7 +121,7 @@ case "$1" in
     touch "$SDL_PREFIX/lib/libSDL3.a" "$SDL_PREFIX/include/SDL3/SDL.h" ;;
 esac
 `,
-  )
+  );
   file(
     "bin/llvm-ar",
     `#!/bin/sh
@@ -138,13 +138,13 @@ if [ "$INTERRUPT" = yes ]; then
   exit 1
 fi
 `,
-  )
+  );
 }
 
 beforeEach(() => {
-  root = mkdtempSync(join(tmpdir(), "warm-build-"))
-  stageDrivers()
-  stageTools()
+  root = mkdtempSync(join(tmpdir(), "warm-build-"));
+  stageDrivers();
+  stageTools();
   file(
     "build.ts",
     `
@@ -165,19 +165,19 @@ beforeEach(() => {
     ensureSdlSourceCache({ populate: dir => mkdirSync(dir + "/src/video/wayland", { recursive: true }) })
     await buildSdl3([WASI_THREADS_TARGET])
   `,
-  )
-})
+  );
+});
 
-afterEach(() => rmSync(root, { recursive: true, force: true }))
+afterEach(() => rmSync(root, { recursive: true, force: true }));
 
 function build(revision = FIRST, interrupt = false): string {
-  const lock = "packages/wink/sources.lock.json"
+  const lock = "packages/wink/sources.lock.json";
   const pins = JSON.parse(readFileSync(join(repoRoot, lock), "utf8")) as {
-    upstreams: { mesaWink: { revision: string } }
-  }
-  pins.upstreams.mesaWink.revision = revision
-  file(lock, JSON.stringify(pins))
-  file("commands", "")
+    upstreams: { mesaWink: { revision: string } };
+  };
+  pins.upstreams.mesaWink.revision = revision;
+  file(lock, JSON.stringify(pins));
+  file("commands", "");
   execFileSync(process.execPath, ["build.ts"], {
     cwd: root,
     env: {
@@ -188,31 +188,31 @@ function build(revision = FIRST, interrupt = false): string {
       INTERRUPT: interrupt ? "yes" : "no",
     },
     stdio: "pipe",
-  })
-  return read("commands")
+  });
+  return read("commands");
 }
 
 test("restoring a Mesa pin after an interrupted replacement rebuilds its archive", () => {
-  const archive = join("packages/wink/.build/wink", WASI_THREADS_TARGET, "libwink.a")
-  build()
-  const original = read(archive)
-  expect(original).toContain(FIRST.slice(0, 10))
-  expect(() => build(SECOND, true)).toThrow("interrupted after replacing Mesa")
-  expect(read(archive)).toContain(SECOND.slice(0, 10))
-  build()
-  expect(read(archive)).toBe(original)
-  expect(build()).toBe("")
-})
+  const archive = join("packages/wink/.build/wink", WASI_THREADS_TARGET, "libwink.a");
+  build();
+  const original = read(archive);
+  expect(original).toContain(FIRST.slice(0, 10));
+  expect(() => build(SECOND, true)).toThrow("interrupted after replacing Mesa");
+  expect(read(archive)).toContain(SECOND.slice(0, 10));
+  build();
+  expect(read(archive)).toBe(original);
+  expect(build()).toBe("");
+});
 
 test.each([
   [WINK, "-O2", "-O3"],
   [TINT, "-DCMAKE_BUILD_TYPE=Release", "-DCMAKE_BUILD_TYPE=Debug"],
   [SDL, "-DSDL_AUDIO=OFF", "-DSDL_AUDIO=ON"],
 ] as const)("a change to %s alone invalidates the warm build", (driver, before, after) => {
-  expect(build()).toContain(before)
-  expect(build()).toBe("")
-  expect(read(driver)).toContain(before)
-  file(driver, read(driver).replace(before, after))
-  expect(build()).toContain(after)
-  expect(build()).toBe("")
-})
+  expect(build()).toContain(before);
+  expect(build()).toBe("");
+  expect(read(driver)).toContain(before);
+  file(driver, read(driver).replace(before, after));
+  expect(build()).toContain(after);
+  expect(build()).toBe("");
+});
