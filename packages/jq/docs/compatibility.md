@@ -10,7 +10,7 @@ This package runs upstream jqlang/jq 1.8.2 compiled for `wasm32-wasip1` with bun
 
 ## WASI profile limits
 
-- **Bounded nesting depth (512).** Upstream jq sets `MAX_PARSING_DEPTH`, `MAX_PRINT_DEPTH`, `MAX_PATH_DEPTH`, `MAX_CMP_DEPTH`, `MAX_OBJECT_MERGE_DEPTH`, `MAX_EQUAL_DEPTH`, and `MAX_CONTAINS_DEPTH` to `10000`. On WebAssembly, depth `10000` exhausts host call stacks before those checks trigger. This build links with a 1 MiB C stack (`-Wl,-z,stack-size=1048576`) and sets all seven `MAX_*_DEPTH` macros to `512` so deeply nested inputs return jq's structured depth errors instead of trapping.
+- **Bounded nesting depth (512).** Upstream jq sets `MAX_PARSING_DEPTH`, `MAX_PRINT_DEPTH`, `MAX_PATH_DEPTH`, `MAX_CMP_DEPTH`, `MAX_OBJECT_MERGE_DEPTH`, `MAX_EQUAL_DEPTH`, and `MAX_CONTAINS_DEPTH` to `10000`. On WebAssembly, depth `10000` exhausts host call stacks before those checks trigger. This build has the 1 MiB C stack that every program here gets and sets all seven `MAX_*_DEPTH` macros to `512` so deeply nested inputs return jq's structured depth errors instead of trapping.
 - **Memory cap and signals.** The guest links with `-Wl,--max-memory=268435456` (256 MiB) and `-D_WASI_EMULATED_SIGNAL` / `-lwasi-emulated-signal` to satisfy decNumber's `<signal.h>` reference.
 - **Shared cwd routing (K2).** `packages/jq` links Waffle's shared Preview 1 `waffle-process.o` profile. Relative file operations use the host cwd and leave `env.PWD` untouched.
 - **Documentation excluded.** Upstream `docs/` (CC-BY-3.0) is excluded with `--disable-docs`.

@@ -83,7 +83,7 @@ test("obsolete Rust clear producer is removed and clear uses the common wasi-lib
   assert.doesNotMatch(notices, /waffle-clear/)
   assert.match(notices, /clear\.source\.json/)
   const builder = readFileSync(resolve(packageRoot, "scripts/build-clear.ts"), "utf8")
-  assert.match(builder, /wasiBuildConfiguration/)
+  assert.match(builder, /programBuildConfiguration/)
   assert.match(builder, /wasiSysrootCommand/)
   assert.match(builder, /verifyWasiGuest/)
   assert.match(builder, /profile:\s*true/)

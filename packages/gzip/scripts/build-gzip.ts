@@ -7,7 +7,6 @@ import {
   PROGRAM_MAX_MEMORY_BYTES,
   runtimeBuildInputs,
   stageProgram,
-  wasiBuildConfiguration,
   wasiSysrootCommand,
 } from "@waffle-os/runtime/tooling"
 import {
@@ -17,6 +16,7 @@ import {
 } from "../../../tools/linked-artifacts.ts"
 import { cPathMap } from "../../../tools/offline/build-paths.ts"
 import { parseRawOnlyArgs } from "../../../tools/offline/raw-only-args.ts"
+import { programBuildConfiguration } from "../../../tools/threads/program-stack.ts"
 import { FAMILY } from "../../../tools/release-schema.ts"
 import { withPinnedProgramPreparation } from "../../../tools/wafflify-cli.ts"
 import { archive, prepareSource, root, upstream } from "./source.ts"
@@ -26,7 +26,11 @@ const recipe = { root: resolve(root, "../.."), waffle: runtimeBuildInputs().root
 const wasm = `${family}.wasm`
 const PREPARE_ONLY = "--prepare-only"
 
-function compile(source: string, config: ReturnType<typeof wasiBuildConfiguration>, out: string) {
+function compile(
+  source: string,
+  config: ReturnType<typeof programBuildConfiguration>,
+  out: string,
+) {
   const build = mkdtempSync(join(tmpdir(), `${family}-`))
   const target = [`--target=${config.target}`, `--sysroot=${config.sysroot}`]
   const maps = [cPathMap(source, family), cPathMap(build, "build")]
@@ -73,7 +77,7 @@ async function buildRaw(out: string, sysroot?: string) {
     const [command, args] = wasiSysrootCommand(recipe)
     execFileSync(command, args, { cwd: recipe.root, stdio: "inherit" })
   }
-  const config = wasiBuildConfiguration({ ...recipe, sysroot }, { profile: true })
+  const config = programBuildConfiguration({ ...recipe, sysroot }, { profile: true })
   compile(source, config, out)
   const route = findLinkedRoute(family, family)
   assert.ok(route)

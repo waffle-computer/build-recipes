@@ -4,6 +4,8 @@ import type { LinuxCase, LinuxCommand } from "../../../tools/acceptance/linux-ca
 const pair = { a: "old\n", b: "new\n" }
 const several = Array.from({ length: 48 }, (_, i) => `file ${i}`)
 const names = ["A", "Z", "a", "z", "Å", "ä", "é", "Ω"]
+const deepFolder = "d/".repeat(120)
+const nestedGroups = `${"\\(".repeat(1000)}old${"\\)".repeat(1000)}`
 const compare = (...args: string[]): LinuxCommand => ({ argv: ["cmp", ...args] })
 
 export const comparisonCases: readonly LinuxCase[] = [
@@ -42,6 +44,20 @@ export const comparisonCases: readonly LinuxCase[] = [
     name: "case insensitive recursive comparison",
     files: { "left/A/Z": "old\n", "right/a/z": "new\n", "left/F": "same", "right/f": "same" },
     run: [{ argv: ["diff", "-r", "--ignore-file-name-case", "left", "right"] }],
+  },
+  {
+    name: "a file 120 folders deep",
+    files: { [`left/${deepFolder}file`]: "old\n", [`right/${deepFolder}file`]: "new\n" },
+    run: [{ argv: ["diff", "-r", "left", "right"] }, { argv: ["diff", "-rq", "left", "right"] }],
+  },
+  {
+    name: "ignored lines by a pattern of nested groups",
+    files: { a: "old\nsame\n", b: "same\n", c: "other\nsame\n" },
+    run: [
+      { argv: ["diff", "-I", nestedGroups, "a", "b"] },
+      { argv: ["diff", "-I", nestedGroups, "a", "c"] },
+      { argv: ["sdiff", "-I", nestedGroups, "a", "b"] },
+    ],
   },
   {
     name: "one file against many",

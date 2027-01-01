@@ -6,7 +6,6 @@ import {
   PROGRAM_MAX_MEMORY_BYTES,
   runtimeBuildInputs,
   stageProgram,
-  wasiBuildConfiguration,
   wasiSysrootCommand,
 } from "@waffle-os/runtime/tooling"
 import { libtoolLinkFlags } from "../../../tools/libtool-flags.ts"
@@ -17,6 +16,7 @@ import {
 } from "../../../tools/linked-artifacts.ts"
 import { cPathMap } from "../../../tools/offline/build-paths.ts"
 import { parseRawOnlyArgs } from "../../../tools/offline/raw-only-args.ts"
+import { programBuildConfiguration } from "../../../tools/threads/program-stack.ts"
 import { FAMILY, STRINGS_PROGRAM_ID } from "../../../tools/release-schema.ts"
 import { withPinnedProgramPreparation } from "../../../tools/wafflify-cli.ts"
 import { prepareSource, root, upstream } from "./source.ts"
@@ -70,7 +70,7 @@ function compile(source: string, name: string, host: readonly string[], tools: T
   return join(build, FAMILY.BINUTILS, STRINGS_PROGRAM_ID)
 }
 
-function compileWasi(source: string, config: ReturnType<typeof wasiBuildConfiguration>) {
+function compileWasi(source: string, config: ReturnType<typeof programBuildConfiguration>) {
   const tool = (name: string) => resolve(config.sdk, "bin", name)
   const target = `--target=${config.target} --sysroot=${config.sysroot}`
   const map = cPathMap(source, FAMILY.BINUTILS)
@@ -97,7 +97,7 @@ function linkedRoute() {
 }
 
 function buildRaw(source: string, out: string, sysroot?: string) {
-  const config = wasiBuildConfiguration({ ...recipe, sysroot }, { profile: true })
+  const config = programBuildConfiguration({ ...recipe, sysroot }, { profile: true })
   mkdirSync(dirname(out), { recursive: true })
   copyFileSync(compileWasi(source, config), out)
   verifyLinkedInventoryArtifacts([{ routeId: linkedRoute().id, wasmPath: out }], config)
