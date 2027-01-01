@@ -1030,7 +1030,6 @@ async function runAssemblyDeterminismAndTamperChecks(): Promise<void> {
       expectedRunAttempt: "1",
       expectedSourceCommit: sourceCommit,
       expectedSdkLockSha256: sdkLockSha256,
-      expectedReleaseTag: "programs-v0.0.99",
       skipTagCheckoutCheck: true,
       sourceCommitOverride: sourceCommit,
     })
@@ -1068,7 +1067,6 @@ async function runAssemblyDeterminismAndTamperChecks(): Promise<void> {
       expectedRunAttempt: "3",
       expectedSourceCommit: sourceCommit,
       expectedSdkLockSha256: sdkLockSha256,
-      expectedReleaseTag: "programs-v0.0.99",
       skipTagCheckoutCheck: true,
       sourceCommitOverride: sourceCommit,
     }
@@ -1134,7 +1132,6 @@ async function runAssemblyDeterminismAndTamperChecks(): Promise<void> {
           expectedRunAttempt: "3",
           expectedSourceCommit: sourceCommit,
           expectedSdkLockSha256: sdkLockSha256,
-          expectedReleaseTag: "programs-v0.0.99",
           skipTagCheckoutCheck: true,
           sourceCommitOverride: sourceCommit,
           hardwareRequirement: () => ({
@@ -1180,7 +1177,7 @@ async function runAssemblyDeterminismAndTamperChecks(): Promise<void> {
           skipTagCheckoutCheck: true,
           sourceCommitOverride: sourceCommit,
         }),
-      /awk was built for release programs-v0\.0\.98, not programs-v0\.0\.99/,
+      /Bundle awk releaseTag "programs-v0\.0\.98" !== expected "programs-v0\.0\.99"/,
     )
 
     // Staged cache restore bundle must be rejected for cold release assembly.

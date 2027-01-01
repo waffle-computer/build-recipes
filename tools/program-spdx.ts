@@ -33,6 +33,7 @@ const PERMISSIVE_ORDER = [
   "NCSA",
   "X11",
   "X11-distribute-modifications-variant",
+  "MIT-Modern-Variant",
   "MIT-open-group",
   "Apache-2.0",
   "Apache-2.0 WITH LLVM-exception",
@@ -52,6 +53,7 @@ const PERMISSIVE_ORDER = [
   "SGI-B-2.0",
   "HPND",
   "HPND-Markus-Kuhn",
+  "HPND-Pbmplus",
   "HPND-sell-variant",
   "libpng-2.0",
   "IJG",
@@ -86,6 +88,7 @@ const PERMISSIVE_ORDER = [
 
 const COPYLEFT_ORDER = [
   "MPL-2.0",
+  "LGPL-2.0-or-later",
   "LGPL-2.1-or-later",
   "LGPL-2.1-only",
   "LGPL-3.0-or-later",

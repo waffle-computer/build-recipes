@@ -100,10 +100,10 @@ target=wasm32-wasip1
 bash scripts/build-waffle-sysroot.sh --target $target --sysroot /path/to/sysroots/$target
 ```
 
-Git, Python, tar and btop need the files of libc++ in the same folder. They are in the release of the C library with the same tag. `cxxSysroots` in the runtime's `scripts/wasi-libc.json` has the SHA-256:
+Git, Python, tar, btop and Blender need the files of libc++ in the same folder. They are in the release of the C library with the same tag. `cxxSysroots` in the runtime's `scripts/wasi-libc.json` has the SHA-256:
 
 ```sh
 tar -xzf waffle-cxx-sysroot-<tag>-$target.tar.gz -C /path/to/sysroots/$target --strip-components=1
 ```
 
-Then set `WAFFLE_DEV_SYSROOT=/path/to/sysroots` and do the steps above. We have tried this with dash, tar, Python and Git, but not with Blender.
+Then set `WAFFLE_DEV_SYSROOT=/path/to/sysroots` and do the steps above in a fresh copy of the archive, because a build can reuse what an earlier C library made. So far we have only built dash this way.

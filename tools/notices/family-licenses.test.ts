@@ -14,9 +14,9 @@ const REPO_ROOT = resolve(import.meta.dirname, "../..")
 const LGPL_NAME = /GNU (?:Lesser|Library) General Public License/i
 const LGPL_VERSION =
   /GNU (?:Lesser|Library) General Public License(?: as published by the Free Software Foundation)?[;,]? (?:either )?version (\d(?:\.\d)?)|version (\d(?:\.\d)?) of the GNU (?:Lesser|Library) General Public License/gi
-/** LGPL-2.0-or-later code ships under the 2.1 text: no file here is under 2.0 alone. */
 const DECLARED_FOR: Readonly<Record<string, string>> = {
-  "2": "LGPL-2.1-or-later",
+  "2": "LGPL-2.0-or-later",
+  "2.0": "LGPL-2.0-or-later",
   "2.1": "LGPL-2.1-or-later",
   "3": "LGPL-3.0-or-later",
 }
@@ -32,8 +32,9 @@ function namedVersions(notice: string): string[] {
   return versions
 }
 
-function lgplVersions(notices: string): string[] {
-  return Array.from(new Set(notices.split(/^## /m).flatMap(namedVersions)))
+function lgplLicenses(notices: string): string[] {
+  const versions = notices.split(/^## /m).flatMap(namedVersions)
+  return Array.from(new Set(versions.map((version) => DECLARED_FOR[version] ?? version)))
 }
 
 const FAMILIES = Object.values(FAMILY).filter(isCompiledFamily)
@@ -52,8 +53,8 @@ describe.each(FAMILIES)("licenses of the C files in %s", (family) => {
     const declared = deriveUpstreamsFromSourceLock(REPO_ROOT, family).flatMap(({ declaredSpdx }) =>
       declaredSpdx.split(/[\s()]+/),
     )
-    const needed = lgplVersions(compiledSourceNotices(familyUpstream(family)))
-    for (const version of needed) expect(declared).toContain(DECLARED_FOR[version] ?? version)
+    const needed = lgplLicenses(compiledSourceNotices(familyUpstream(family)))
+    for (const license of needed) expect(declared).toContain(license)
   })
 })
 
@@ -62,13 +63,28 @@ test("finds the LGPL versions in wrapped comments", () => {
  * published by the Free Software Foundation; either version 2.1 of the License */
 # GNU Library General Public License, version 2
 `
-  expect(lgplVersions(notices)).toEqual(["2.1", "2"])
+  expect(lgplLicenses(notices)).toEqual(["LGPL-2.1-or-later", "LGPL-2.0-or-later"])
   const reversed = "under version 2.1 of the GNU Lesser General Public License"
-  expect(lgplVersions(reversed)).toEqual(["2.1"])
+  expect(lgplLicenses(reversed)).toEqual(["LGPL-2.1-or-later"])
 })
 
 test("fails on a notice that names the LGPL in words it does not know", () => {
   const notices =
     "## one\n\nGNU Lesser General Public License, version 3\n\n## two\n\nthe GNU Lesser General Public License (v2.1)\n"
-  expect(() => lgplVersions(notices)).toThrow(/No LGPL version is read from: two/)
+  expect(() => lgplLicenses(notices)).toThrow(/No LGPL version is read from: two/)
+})
+
+test("diffutils ships the LGPL 2.0 text for lib/arg-nonnull.h", () => {
+  const [diffutils] = deriveUpstreamsFromSourceLock(REPO_ROOT, FAMILY.DIFFUTILS)
+  const { declaredSpdx, extraLicenseFiles } = FAMILY_LICENSE_METADATA[FAMILY.DIFFUTILS]
+  expect(declaredSpdx).toBe(`MIT AND ${diffutils?.declaredSpdx}`)
+  const text = "diffutils-license-LICENSE.LGPL-2.0.txt"
+  expect(extraLicenseFiles.map(({ publicFilename }) => publicFilename)).toContain(text)
+  expect(diffutils?.licenseTextPaths).toContain(text)
+})
+
+test("libarchive declares the 7-Zip filters and the ISC code in its notices", () => {
+  const [libarchive] = deriveUpstreamsFromSourceLock(REPO_ROOT, FAMILY.TAR)
+  expect(libarchive?.declaredSpdx.split(/\s+/)).toEqual(expect.arrayContaining(["0BSD", "ISC"]))
+  expect(libarchive?.licenseTextPaths).toContain("tar-NOTICES.txt")
 })

@@ -206,18 +206,21 @@ export const FAMILY_LICENSE_METADATA: Readonly<Record<KnownFamily, FamilyLicense
   },
   diffutils: {
     declaredSpdx:
-      "MIT AND GPL-3.0-or-later AND GPL-2.0-or-later AND LGPL-3.0-or-later AND LGPL-2.1-or-later",
+      "MIT AND GPL-3.0-or-later AND GPL-2.0-or-later AND LGPL-3.0-or-later AND LGPL-2.1-or-later AND LGPL-2.0-or-later",
     packageLicenseFiles: [
       { sourceRelative: "LICENSE", publicFilename: "diffutils-license-LICENSE.txt" },
       { sourceRelative: "LICENSE.gnu", publicFilename: "diffutils-license-LICENSE.gnu.txt" },
     ],
     // Gnulib files keep the license their own header names.
-    extraLicenseFiles: ["LICENSE.GPL-2.0.txt", "LICENSE.LGPL-2.1.txt", "LICENSE.LGPL-3.0.txt"].map(
-      (name) => ({
-        sourceRelative: `licenses/${name}`,
-        publicFilename: `diffutils-license-${name}`,
-      }),
-    ),
+    extraLicenseFiles: [
+      "LICENSE.GPL-2.0.txt",
+      "LICENSE.LGPL-2.0.txt",
+      "LICENSE.LGPL-2.1.txt",
+      "LICENSE.LGPL-3.0.txt",
+    ].map((name) => ({
+      sourceRelative: `licenses/${name}`,
+      publicFilename: `diffutils-license-${name}`,
+    })),
   },
   [FAMILY.FASTFETCH]: {
     declaredSpdx: "MIT",
@@ -867,12 +870,11 @@ function familyOwnUpstreams(
         name: lock.upstream.name,
         version: lock.upstream.version,
         declaredSpdx: lock.upstream.license,
-        licenseTextPaths: [
-          "diffutils-license-LICENSE.gnu.txt",
-          "diffutils-license-LICENSE.GPL-2.0.txt",
-          "diffutils-license-LICENSE.LGPL-2.1.txt",
-          "diffutils-license-LICENSE.LGPL-3.0.txt",
-        ],
+        licenseTextPaths: ["diffutils-license-LICENSE.gnu.txt"].concat(
+          FAMILY_LICENSE_METADATA[family].extraLicenseFiles.map(
+            ({ publicFilename }) => publicFilename,
+          ),
+        ),
       },
     ]
   }
@@ -935,7 +937,7 @@ function familyOwnUpstreams(
       name: libarchive.name,
       version: libarchive.version,
       declaredSpdx: libarchive.spdx,
-      licenseTextPaths: ["tar-license-LICENSE.libarchive.txt"],
+      licenseTextPaths: ["tar-license-LICENSE.libarchive.txt", "tar-NOTICES.txt"],
     },
   ]
 }
