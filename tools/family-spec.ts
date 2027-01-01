@@ -34,6 +34,7 @@ export const ONBOARDED_FAMILIES_LIST = [
   FAMILY.PYTHON,
   FAMILY.RIPGREP,
   FAMILY.SED,
+  FAMILY.SQLITE3,
   FAMILY.TAR,
 ] as const
 
@@ -332,6 +333,15 @@ export const FAMILY_LICENSE_METADATA: Readonly<Record<KnownFamily, FamilyLicense
       },
     ],
   },
+  [FAMILY.SQLITE3]: {
+    declaredSpdx: "BSD-3-Clause AND blessing",
+    packageLicenseFiles: [
+      { sourceRelative: "licenses/sqlite.txt", publicFilename: "sqlite3-license-sqlite.txt" },
+    ],
+    extraLicenseFiles: [
+      { sourceRelative: "licenses/fpfmt.txt", publicFilename: "sqlite3-license-fpfmt.txt" },
+    ],
+  },
   tar: {
     declaredSpdx: "MIT",
     packageLicenseFiles: [{ sourceRelative: "LICENSE", publicFilename: "tar-license-LICENSE.txt" }],
@@ -376,6 +386,7 @@ export const FAMILY_BUILD_GATES: Readonly<Record<KnownFamily, readonly string[]>
     "ripgrep:notices",
   ],
   sed: ["sed:build", "sed:notices"],
+  [FAMILY.SQLITE3]: ["sqlite3:prepare", "sqlite3:build", "sqlite3:notices"],
   tar: ["tar:prepare", "tar:native", "tar:build", "tar:notices"],
 }
 
@@ -461,6 +472,7 @@ export const FAMILY_VERIFY_GATES: Readonly<Record<KnownFamily, readonly string[]
   ],
   ripgrep: ["ripgrep:test:source", "ripgrep:test:wasi", "ripgrep:typecheck"],
   sed: ["sed:test:source", "sed:test:wasi", "sed:typecheck"],
+  [FAMILY.SQLITE3]: ["sqlite3:test:source", "sqlite3:test:wasi", "sqlite3:typecheck"],
   tar: ["tar:test:native", "tar:test:source", "tar:typecheck", "tar:test:wasi"],
 }
 
@@ -485,6 +497,7 @@ export const FAMILY_RESTORE_GATES: Readonly<Record<OnboardedFamily, readonly str
   python: ["python:staged-cache:restore", "python:prepare", "python:notices"],
   ripgrep: ["ripgrep:staged-cache:restore", "ripgrep:prepare", "ripgrep:fetch", "ripgrep:notices"],
   sed: ["sed:staged-cache:restore", "sed:notices"],
+  [FAMILY.SQLITE3]: ["sqlite3:staged-cache:restore", "sqlite3:prepare", "sqlite3:notices"],
   tar: ["tar:staged-cache:restore", "tar:prepare", "tar:notices"],
 }
 
@@ -506,6 +519,7 @@ export const FAMILY_EXTRA_EVIDENCE_FILES: Readonly<Record<KnownFamily, readonly 
   python: [],
   ripgrep: [],
   sed: [],
+  [FAMILY.SQLITE3]: ["dist/sqlite3.sizes.json"],
   tar: ["dist/tar.sizes.json", "dist/tar.source.json"],
 }
 
@@ -926,6 +940,25 @@ function familyOwnUpstreams(
         version: onig.version,
         declaredSpdx: onig.license,
         licenseTextPaths: ["jq-license-oniguruma-COPYING.txt"],
+      },
+    ]
+  }
+  if (family === FAMILY.SQLITE3) {
+    const lock = raw as SingleUpstreamLock
+    const fpfmt = lock.upstream.bundled?.fpfmt
+    assert.ok(fpfmt, "sqlite3 sources.lock.json must declare bundled fpfmt")
+    return [
+      {
+        name: lock.upstream.name,
+        version: lock.upstream.version,
+        declaredSpdx: lock.upstream.license,
+        licenseTextPaths: ["sqlite3-license-sqlite.txt"],
+      },
+      {
+        name: fpfmt.name,
+        version: fpfmt.version,
+        declaredSpdx: fpfmt.license,
+        licenseTextPaths: ["sqlite3-license-fpfmt.txt"],
       },
     ]
   }

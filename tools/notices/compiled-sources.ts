@@ -87,6 +87,7 @@ const FAMILY_UPSTREAM_NAMES = {
   [FAMILY.GREP]: "freebsd-grep",
   [FAMILY.JQ]: "jq",
   [FAMILY.PYTHON]: "cpython",
+  [FAMILY.SQLITE3]: "sqlite",
   [FAMILY.TAR]: "libarchive",
 } as const
 export type CompiledFamily = keyof typeof FAMILY_UPSTREAM_NAMES
