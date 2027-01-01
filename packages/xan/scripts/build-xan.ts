@@ -12,8 +12,8 @@ import {
 } from "../../../tools/linked-artifacts.ts"
 import { assertNoBuildPaths, cargoHome, cPathMap } from "../../../tools/offline/build-paths.ts"
 import { FAMILY, WASI_TARGETS } from "../../../tools/release-schema.ts"
+import { RUST_TARGET, rustSdk } from "../../../tools/rust-sdk.ts"
 import { withPinnedProgramPreparation } from "../../../tools/wafflify-cli.ts"
-import { RUST_TARGET, rustSdk } from "./sdk.ts"
 import { prepareSource, root, upstream } from "./source.ts"
 
 const family = FAMILY.XAN

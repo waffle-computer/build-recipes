@@ -18,6 +18,7 @@ import {
 } from "../linked-artifacts.ts"
 import type { AdmittedFamilyResult } from "../program-admission.ts"
 import { sha256Hex } from "../runtime-bootstrap.ts"
+import { archivedCargoHome } from "./crate-archives.ts"
 import type { PinnedUpstreamArchive } from "./upstream-archives.ts"
 
 const HEX_64 = /^[0-9a-f]{64}$/
@@ -25,6 +26,7 @@ const HEX_64 = /^[0-9a-f]{64}$/
 const OFFLINE_ENV_KEYS = {
   WAFFLE_OFFLINE: "WAFFLE_OFFLINE",
   CARGO_NET_OFFLINE: "CARGO_NET_OFFLINE",
+  CARGO_HOME: "CARGO_HOME",
   NPM_CONFIG_OFFLINE: "npm_config_offline",
   UPSTREAM_ARCHIVE_DIR: "WAFFLE_UPSTREAM_ARCHIVE_DIR",
   TMPDIR: "TMPDIR",
@@ -270,6 +272,7 @@ export function stripTokens(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
 function offlineEnvPatch(params: {
   readonly tmpDir: string
   readonly upstreamArchiveDir?: string
+  readonly cargoHome?: string
   readonly nodeOptions?: string
 }): Readonly<Record<string, string | undefined>> {
   const patch: Record<string, string | undefined> = {
@@ -281,6 +284,7 @@ function offlineEnvPatch(params: {
     ...(params.nodeOptions !== undefined
       ? { [OFFLINE_ENV_KEYS.NODE_OPTIONS]: params.nodeOptions }
       : {}),
+    ...(params.cargoHome !== undefined ? { [OFFLINE_ENV_KEYS.CARGO_HOME]: params.cargoHome } : {}),
   }
   for (const key of STRIPPED_ENV_KEYS) {
     patch[key] = undefined
@@ -296,6 +300,7 @@ export function buildOfflineRebuildEnv(
   params: {
     readonly tmpDir: string
     readonly upstreamArchiveDir?: string
+    readonly cargoHome?: string
     readonly networkGuardPath?: string
   },
 ): NodeJS.ProcessEnv {
@@ -306,6 +311,7 @@ export function buildOfflineRebuildEnv(
   const patch = offlineEnvPatch({
     tmpDir: params.tmpDir,
     upstreamArchiveDir: params.upstreamArchiveDir,
+    cargoHome: params.cargoHome,
     nodeOptions,
   })
   for (const [key, value] of Object.entries(patch)) {
@@ -549,14 +555,17 @@ export async function runOfflineRawRebuild(params: {
     networkGuardPath,
   )
 
+  const cargoHome = archivedCargoHome(params.hydratedRoot, join(params.scratchDir, "cargo-home"))
   const patch = offlineEnvPatch({
     tmpDir: params.scratchDir,
     upstreamArchiveDir: params.upstreamArchiveDir,
+    cargoHome,
     nodeOptions,
   })
   const offlineEnv = buildOfflineRebuildEnv(process.env, {
     tmpDir: params.scratchDir,
     upstreamArchiveDir: params.upstreamArchiveDir,
+    cargoHome,
     networkGuardPath,
   })
   const runOfflineCommand = createOfflineCommandRunner({

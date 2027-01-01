@@ -5,6 +5,7 @@ import { runtimeBuildInputs } from "@waffle-os/runtime/tooling"
 import { assertLowerHex40, assertLowerHex64, assertNonEmptyString } from "../json-strict.ts"
 import { PYTHON_UPSTREAM_ARCHIVE } from "../payloads/python-descriptor.ts"
 import { FAMILY, type KnownFamily } from "../release-schema.ts"
+import { RUST_SDK_LIBRARY, usesRustSdk } from "../rust-sdk-library.ts"
 import {
   FAMILY_STATIC_LIBRARIES,
   STATIC_LIBS_ARCHIVE_SOURCE,
@@ -118,6 +119,7 @@ export function pinnedUpstreamArchivesForFamily(
   if (family === FAMILY.BLENDER) return pinnedBlenderArchives(repoRoot)
   return familyOwnArchives(family, repoRoot).concat(
     pinnedStaticLibraryArchives(repoRoot, FAMILY_STATIC_LIBRARIES[family] ?? []),
+    usesRustSdk(family) ? [RUST_SDK_LIBRARY.archive] : [],
   )
 }
 

@@ -4,6 +4,7 @@ import { existsSync, lstatSync, readFileSync } from "node:fs"
 import { basename, resolve, sep } from "node:path"
 import { readWasiLibcPin, runtimeBuildInputs, type WasiTarget } from "@waffle-os/runtime/tooling"
 import {
+  rustSdkStdNoticePaths,
   rustStdNoticePaths,
   rustStdVersion,
   wasiLibcNoticePaths,
@@ -34,6 +35,7 @@ import {
   requiredTargetsForFamily,
   type KnownFamily,
 } from "./release-schema.ts"
+import { RUST_SDK_LIBRARY, usesRustSdk } from "./rust-sdk-library.ts"
 import { assertNoSymlinkPath } from "./runtime-bootstrap.ts"
 import type { EmbeddedLicenseMarker } from "./script-templates.ts"
 import type { NoticeSection } from "./notices/source-notices.ts"
@@ -306,15 +308,25 @@ function wasiLibcDeclaration(): LinkedLibraryDeclaration {
   }
 }
 
-function rustStdDeclaration(): LinkedLibraryDeclaration {
-  return {
-    name: "Rust standard library",
+const RUST_STD_DECLARATION = {
+  name: "Rust standard library",
+  role: SPDX_COMPONENT_ROLE.RUST_STD,
+  declaredSpdx: RUST_STD_SPDX,
+}
+
+/** The precompiled library of the stable toolchain, or the one that the Rust SDK builds. */
+function rustStdDeclaration(family: KnownFamily): LinkedLibraryDeclaration {
+  if (usesRustSdk(family)) {
+    const { version, archive } = RUST_SDK_LIBRARY
+    const own = { version, source: archive.url, noticePaths: rustSdkStdNoticePaths }
+    return { ...RUST_STD_DECLARATION, ...own }
+  }
+  const own = {
     version: rustStdVersion(),
-    role: SPDX_COMPONENT_ROLE.RUST_STD,
     source: RUST_STD_SOURCE,
-    declaredSpdx: RUST_STD_SPDX,
     noticePaths: rustStdNoticePaths,
   }
+  return { ...RUST_STD_DECLARATION, ...own }
 }
 
 /** The libraries a family links that neither its upstream locks nor its Cargo graphs name. */
@@ -323,7 +335,7 @@ function linkedLibraryDeclarations(
 ): readonly LinkedLibraryDeclaration[] {
   if (!options.artifacts.some((artifact) => wasmFile.test(artifact.path))) return []
   if ((options.cargoGraphs ?? []).length === 0) return [wasiLibcDeclaration()]
-  return [rustStdDeclaration(), wasiLibcDeclaration()]
+  return [rustStdDeclaration(options.family), wasiLibcDeclaration()]
 }
 
 function collectLinkedLibraryComponent(

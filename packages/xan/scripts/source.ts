@@ -10,9 +10,8 @@ const LICENSES = { "LICENSE-MIT": "MIT.txt", UNLICENSE: "UNLICENSE.txt" } as con
 const LOCKFILE = "Cargo.lock"
 /** The crates that the program is built from. The notices are written from it, and the license check reads it again. */
 export const metadataFile = join(root, ".build/cargo-metadata.json")
-/** The archives of all those crates. The program is under the GPL as a whole, so its sources include them. */
+/** The archives of all those crates and of the standard library's, as a registry that Cargo can build from. */
 export const crateArchives = join(root, ".build/crates")
-export const lockfile = join(root, LOCKFILE)
 
 /**
  * The release on crates.io. It has the sources and lockfile of the tag, without 60 MB of documentation. Our lockfile
@@ -25,6 +24,6 @@ export function prepareSource() {
     assert.equal(JSON.parse(read(".cargo_vcs_info.json")).git.sha1, upstream.commit)
     for (const [file, copy] of Object.entries(LICENSES))
       assert.equal(read(file), readFileSync(join(root, "licenses", copy), "utf8"), file)
-    copyFileSync(lockfile, join(source, LOCKFILE))
+    copyFileSync(join(root, LOCKFILE), join(source, LOCKFILE))
   })
 }

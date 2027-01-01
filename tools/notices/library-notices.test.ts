@@ -10,6 +10,7 @@ import {
   SEPARATE_LICENSES,
   verifyLibraryNotices,
 } from "./library-notices.ts"
+import { RUST_SDK_LIBRARY } from "../rust-sdk-library.ts"
 
 const repoRoot = resolve(import.meta.dirname, "../..")
 /** Reads thousands of newly installed files. The cap only stops a hang. */
@@ -28,6 +29,14 @@ test("the tracked Rust library notices belong to the pinned toolchain", () => {
 test("the Rust library's separate licenses come from the pinned release", () => {
   for (const { url } of SEPARATE_LICENSES[LINKED_LIBRARY.RUST_STD]) {
     expect(url).toContain(`/${rustStdVersion()}/`)
+  }
+})
+
+test("the library of the Rust SDK is pinned as one release", () => {
+  const { version, commit, archive } = RUST_SDK_LIBRARY
+  expect(archive.url).toContain(`/${version.replace("nightly-", "")}/`)
+  for (const { url } of SEPARATE_LICENSES[LINKED_LIBRARY.RUST_SDK_STD]) {
+    expect(url).toContain(`/${commit}/`)
   }
 })
 
