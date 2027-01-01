@@ -30,13 +30,11 @@ const files = [
   "run.c",
   "lex.c",
 ]
-const patch = resolve(packageRoot, "patches/wasi-unsupported-ops.patch")
 const sha256 = (bytes: Uint8Array) => createHash("sha256").update(bytes).digest("hex")
 
-function run(command: string, args: readonly string[], cwd: string, input?: Uint8Array) {
+function run(command: string, args: readonly string[], cwd: string) {
   return execFileSync("timeout", ["--kill-after=2s", "600s", command].concat(args), {
     cwd,
-    input,
     env: { ...process.env, TMPDIR: scratchRoot() },
     stdio: ["pipe", "pipe", "inherit"],
     maxBuffer: 16 * 1024 * 1024,
@@ -55,7 +53,6 @@ async function prepareSource(work: string): Promise<string> {
   const path = resolve(work, "source.tar.gz")
   writeFileSync(path, archive)
   run("tar", ["-xzf", path, "--strip-components=1", "-C", source], work)
-  run("patch", ["--batch", "--forward", "-p1"], source, readFileSync(patch))
   assert.equal(sha256(readFileSync(resolve(source, "LICENSE"))), sourceLock.upstream.licenseSha256)
   assert.equal(
     sha256(readFileSync(resolve(packageRoot, "LICENSE"))),
@@ -84,7 +81,6 @@ function buildNative(source: string): void {
       {
         revision: sourceLock.upstream.revision,
         archiveSha256: sourceLock.upstream.archiveSha256,
-        patchSha256: sha256(readFileSync(patch)),
         executableSha256: sha256(readFileSync(output)),
         compiler: run("cc", ["--version"], source).toString().split("\n")[0],
       },
@@ -94,12 +90,7 @@ function buildNative(source: string): void {
   )
 }
 
-export type AwkExecute = (
-  command: string,
-  args: readonly string[],
-  cwd: string,
-  input?: Uint8Array,
-) => unknown
+export type AwkExecute = (command: string, args: readonly string[], cwd: string) => unknown
 
 export interface AwkWasiBuildOptions {
   readonly recipe?: WasiBuildRecipe
@@ -153,7 +144,6 @@ async function stage(guest: string): Promise<void> {
     schemaVersion: 1,
     revision: sourceLock.upstream.revision,
     archiveSha256: sourceLock.upstream.archiveSha256,
-    patchSha256: sha256(readFileSync(patch)),
     libcRecipeIdentity: config.identity,
     libcSha256: sha256(readFileSync(resolve(config.sysroot, "lib/wasm32-wasip1/libc.a"))),
     libsetjmpSha256: sha256(readFileSync(resolve(config.sysroot, "lib/wasm32-wasip1/libsetjmp.a"))),
