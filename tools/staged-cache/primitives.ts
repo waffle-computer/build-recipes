@@ -427,6 +427,8 @@ export function measureWasmOpt(root: string, env: NodeJS.ProcessEnv): WasmOptFin
 
 /** mise installs each shim as a link to its own executable, which picks the tool at run time. */
 const MISE_EXECUTABLE = "mise"
+// Bootstrap installations link shims directly to a versioned executable.
+const MISE_BOOTSTRAP = /^mise-\d+\.\d+\.\d+$/
 
 /**
  * Absolute path of the binary `command` runs under `env`. A mise shim resolves to mise itself,
@@ -435,7 +437,9 @@ const MISE_EXECUTABLE = "mise"
  */
 export function resolveHostTool(command: string, root: string, env: NodeJS.ProcessEnv): string {
   const located = resolveCommandPath(command, root, root, env)
-  if (command === MISE_EXECUTABLE || basename(located) !== MISE_EXECUTABLE) return located
+  const executable = basename(located)
+  if (command === MISE_EXECUTABLE) return located
+  if (executable !== MISE_EXECUTABLE && !MISE_BOOTSTRAP.test(executable)) return located
   const selected = execFileSync(located, ["which", command], {
     cwd: root,
     env,
