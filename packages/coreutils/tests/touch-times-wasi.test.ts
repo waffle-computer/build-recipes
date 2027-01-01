@@ -31,19 +31,21 @@ async function timesOf(root: Root, path: string) {
 
 async function withTouch(run: (scene: Scene) => Promise<void>) {
   const runtime = createRuntime()
-  const packages = [loadCoreutilsPrograms({ only: ["touch"] }).pick("touch")]
+  const packages = [loadCoreutilsPrograms({ only: ["ln", "touch"] }).pick("ln", "touch")]
   try {
     await withProgramAcceptance({ runtime, packages, launcher: launcherPackage() }, async (session) => {
       await session.filesystem.mkdirp(DIR)
       await session.filesystem.writeFile(OLD, "kept\n")
       const root = await session.filesystem.root("/")
-      await root.symlink("old", LINK)
-      const touch = async (...args: string[]) => {
-        const request = commandRequest(["touch"].concat(args), DIR, { LC_ALL: "C", TZ: "UTC" })
+      const execute = async (...argv: string[]) => {
+        const request = commandRequest(argv, DIR, { LC_ALL: "C", TZ: "UTC" })
         const { exit, stderr } = await session.exec(request)
-        assert.deepEqual([exit.kind, exit.code, decoder.decode(stderr)], ["exited", 0, ""])
+        const label = argv.join(" ")
+        assert.deepEqual([exit.kind, exit.code, decoder.decode(stderr)], ["exited", 0, ""], label)
       }
-      await run({ root, touch })
+      // Only its owner may set a single time of a link, so a program makes it and not the page.
+      await execute("ln", "-s", "old", LINK)
+      await run({ root, touch: (...args) => execute("touch", ...args) })
       assert.equal(decoder.decode(await session.filesystem.readFile(OLD)), "kept\n")
     })
   } finally {
