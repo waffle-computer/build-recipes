@@ -43,7 +43,8 @@ test("the rebuild guide names the archives that build releases", () => {
 
 test("the rebuild guide names the compiler and the library of the Rust SDK", () => {
   const { version, archive } = RUST_SDK_LIBRARY
-  expect(guide).toContain(`installs \`${version}\``)
+  expect(guide).toContain(`[rustup](https://rustup.rs) and \`${version}\``)
+  expect(guide).toContain(`rustup toolchain install ${version} `)
   expect(guide).toContain(`\`upstream/${cachedUpstreamArchiveFilename(archive.sha256)}\``)
   expect(read("packages/xan/README.md")).toContain(`cargo +${version} build`)
 })

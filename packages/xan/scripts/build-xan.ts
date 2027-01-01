@@ -19,6 +19,8 @@ import { prepareSource, root, upstream } from "./source.ts"
 const family = FAMILY.XAN
 const wasm = "xan.wasm"
 const mode = { raw: "raw-only", prepare: "prepare-only" } as const
+/** Takes the SDK's crates from Cargo's home too. Without it the SDK downloads them. */
+const OFFLINE = "offline"
 
 const PROFILE = [
   // Paths of the build machine would differ in every checkout.
@@ -64,6 +66,7 @@ function parseOptions() {
     options: {
       [mode.raw]: { type: "boolean" },
       [mode.prepare]: { type: "boolean" },
+      [OFFLINE]: { type: "boolean" },
       sysroot: { type: "string" },
       out: { type: "string" },
     },
@@ -110,7 +113,7 @@ async function build() {
   if (values[mode.prepare]) return
   const raw = Boolean(values[mode.raw])
   const out = resolve(values.out ?? join(root, ".build", wasm))
-  await compile(source, out, raw)
+  await compile(source, out, raw || Boolean(values[OFFLINE]))
   const route = findLinkedRoute(family, family, WASI_TARGETS.wasip1Threads)
   assert(route)
   verifyLinkedInventoryArtifacts([{ routeId: route.id, commandName: family, wasmPath: out }])

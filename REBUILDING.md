@@ -22,7 +22,7 @@ On Linux x86-64, with a C compiler, `make`, `bison`, `cmake`, `ninja` and Python
 | [wasi-sdk](https://github.com/WebAssembly/wasi-sdk/releases/download/wasi-sdk-35/wasi-sdk-35.0-x86_64-linux.tar.gz)        | 35.0    | `92848e3c1e3ba924d88489232ab916af7e7ff143ae9dd5f0e437ee0ba4e88d72` |
 | [Binaryen](https://github.com/WebAssembly/binaryen/releases/download/version_133/binaryen-version_133-x86_64-linux.tar.gz) | 133     | `2dc9c7813f5375db93d96ead4b78222fcc3e2677bbb832297af4797782a37489` |
 
-Families in Rust also need the toolchain that `rust-toolchain.toml` names. xan doesn't. It needs [rustup](https://rustup.rs), with which the Rust SDK in `deps/runtime-<version>.tgz` installs `nightly-2026-09-15`.
+Families in Rust also need the toolchain that `rust-toolchain.toml` names. xan doesn't. It needs [rustup](https://rustup.rs) and `nightly-2026-09-15`, the compiler of the Rust SDK in `deps/runtime-<version>.tgz`.
 
 ## Our tools
 
@@ -84,14 +84,18 @@ To change a program, change its recipe.
 
 The Rust SDK compiles xan together with Rust's standard library. The sources of both are in the archive: the crates in `crates/`, the library as `upstream/dee5c574fab79b4b45aa24f7260613977d820e62013a7923647c066c10bdaec5.archive`, and the SDK's changes to them in `deps/runtime-<version>.tgz`. The compiler comes with the same library, and the build reads it from there.
 
-Do the steps above up to the line with `tar`. Then give Cargo a home that knows only the crates of the archive:
+Do the steps above up to the line with `tar`. The next steps download the compiler and the compiled C library. After those the build takes nothing from the network, and Cargo gets a home that knows only the crates of the archive:
 
 ```sh
+rustup toolchain install nightly-2026-09-15 --profile minimal --component rust-src,clippy
+sdk=node_modules/@waffle-os/runtime
+bun $sdk/tooling/program/wasi-libc-install.ts --target wasm32-wasip1-threads $sdk sysroots/wasm32-wasip1-threads
+export WAFFLE_DEV_SYSROOT=$PWD/sysroots
 mkdir cargo-home
 printf '[source.crates-io]\nreplace-with = "archive"\n[source.archive]\nlocal-registry = "crates"\n' > cargo-home/config.toml
 export CARGO_HOME=$PWD/cargo-home
 cd packages/xan
-bun run build
+bun run build --offline
 sha256sum dist/*.wasm
 ```
 
