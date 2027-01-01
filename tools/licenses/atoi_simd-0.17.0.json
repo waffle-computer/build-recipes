@@ -1,0 +1,8 @@
+{
+  "name": "atoi_simd",
+  "version": "0.17.0",
+  "revision": "40ef7e2d711576c5ae452c07c886468eef4ba34b",
+  "url": "https://raw.githubusercontent.com/RoDmitry/atoi_simd/40ef7e2d711576c5ae452c07c886468eef4ba34b/LICENSE-MIT",
+  "file": "atoi_simd-0.17.0-MIT.txt",
+  "sha256": "f155f18a8148391a82157dae8f5a300bb32fec6a338ae19dcb52de6f2f3dbe21"
+}

@@ -11,7 +11,7 @@ const INSTALLATION = resolve(root, "../../.waffle-cache/rust-sdk")
 interface SdkInputs {
   /** Rust's specification of the target, a file. */
   readonly spec: string
-  readonly tools: { readonly cargo: string }
+  readonly tools: { readonly cargo: string; readonly rustc: string }
 }
 
 export interface RustSdk {
@@ -46,5 +46,7 @@ export function cargoMetadata({ options, env }: RustSdk, source: string): string
   const { spec, tools }: SdkInputs = JSON.parse(output("cargo", inputs, source, env))
   const [, , ...crates] = options
   const args = ["-Zjson-target-spec", "metadata", "--locked", "--format-version=1"]
-  return output(tools.cargo, args.concat("--filter-platform", spec, crates), source, env)
+  // Cargo asks the compiler about the target, and only the SDK's knows its specification.
+  const own = { ...env, RUSTC: tools.rustc }
+  return output(tools.cargo, args.concat("--filter-platform", spec, crates), source, own)
 }

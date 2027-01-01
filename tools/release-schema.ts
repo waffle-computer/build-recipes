@@ -184,6 +184,8 @@ export const COPYLEFT_OPT_IN_FAMILIES = [
   FAMILY.DASH,
   FAMILY.DIFFUTILS,
   FAMILY.GIT_WASI,
+  // Its crate `namedlock` is under the GPL.
+  FAMILY.XAN,
 ] as const
 
 export const WASI_TARGETS = {

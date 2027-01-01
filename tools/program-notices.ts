@@ -30,6 +30,30 @@ const PINNED_CRATE_LICENSES: ReadonlyMap<string, readonly string[]> = new Map([
   ["blake2b_simd", ["1.0.5"]],
   // A port of https://github.com/vitaut/zmij, whose copyright line the crate's license lacks.
   ["zmij", ["1.0.21", "1.0.23"]],
+  ["atoi_simd", ["0.17.0"]],
+  ["bgzip", ["0.3.1"]],
+  ["debug_unsafe", ["0.1.3"]],
+  ["match_token", ["0.1.0"]],
+  ["phylacter", ["0.1.0"]],
+])
+
+/**
+ * Crates whose authors name a license but publish no text, neither in the crate nor in its repository. They get the
+ * text of https://github.com/spdx/license-list-data/tree/v3.29.0/text from `tools/licenses/standard`.
+ */
+const STANDARD_CRATE_LICENSES: ReadonlyMap<string, string> = new Map([
+  ["encoding-index-japanese 1.20141219.5", "CC0-1.0"],
+  ["encoding-index-korean 1.20141219.5", "CC0-1.0"],
+  ["encoding-index-simpchinese 1.20141219.5", "CC0-1.0"],
+  ["encoding-index-singlebyte 1.20141219.5", "CC0-1.0"],
+  ["encoding-index-tradchinese 1.20141219.5", "CC0-1.0"],
+  ["encoding_index_tests 0.1.4", "CC0-1.0"],
+  ["fxhash 0.2.1", "MIT"],
+  ["mac 0.1.1", "MIT"],
+  ["npyz 0.9.1", "MIT"],
+  ["paltoquet 0.12.0", "MIT"],
+  ["pariter 0.6.0", "MIT"],
+  ["selectors 0.26.0", "MPL-2.0"],
 ])
 
 const CARGO_MANIFEST = "Cargo.toml"
@@ -85,6 +109,16 @@ function pinnedLicense(pkg: Record<string, unknown>, directory: string): string 
   return fileURLToPath(path)
 }
 
+/** The standard text, and the README, which has the authors' copyright line if there is one. */
+function standardLicense(pkg: Record<string, unknown>, directory: string): string[] {
+  const identity = `${text(pkg.name)} ${text(pkg.version)}`
+  const license = STANDARD_CRATE_LICENSES.get(identity)
+  if (license === undefined) return []
+  assert.ok(text(pkg.license).includes(license), `${identity} declares ${text(pkg.license)}`)
+  const standard = new URL(`./licenses/standard/${license}.txt`, import.meta.url)
+  return [resolve(directory, "README.md")].filter(existsSync).concat(fileURLToPath(standard))
+}
+
 /** Whether a directory inside a crate can hold that crate's own files. */
 function belongsToCrate(directory: string, entry: Dirent): boolean {
   if (!entry.isDirectory() || entry.name.startsWith(".")) return false
@@ -108,6 +142,8 @@ export function cargoLicenseFiles(pkg: Record<string, unknown>): string[] {
   const pinned = pinnedLicense(pkg, directory)
   if (pinned) files.push(pinned)
   if (files.length > 0) return Array.from(new Set(files))
+  const standard = standardLicense(pkg, directory)
+  if (standard.length > 0) return standard
   assert.ok(
     pkg.source === null || (typeof pkg.source === "string" && pkg.source.startsWith("git+")),
     `Missing license text for ${text(pkg.name)} ${text(pkg.version)}`,

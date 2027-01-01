@@ -92,3 +92,22 @@ test("a pinned license joins the license files a crate already has", () => {
     )
   })
 })
+
+test("a crate without a license text gets the standard one of the license it declares", () => {
+  const readme = "Copyright 2021 Crate Author, MIT License"
+  withCrate({ "Cargo.toml": "", "README.md": readme }, (pkg) => {
+    const npyz = { ...pkg("npyz", REGISTRY), version: "0.9.1", license: "MIT" }
+    const sections = cargoNoticeSections(npyz)
+    assert.deepEqual(
+      sections.map(({ heading }) => heading),
+      ["npyz 0.9.1 / README.md", "npyz 0.9.1 / MIT.txt"],
+    )
+    assert.equal(sections[0]?.body, readme)
+    assert.match(sections[1]?.body ?? "", /Permission is hereby granted/)
+    assert.throws(() => cargoNoticeSections({ ...npyz, license: "ISC" }), /declares ISC/)
+    assert.throws(
+      () => cargoNoticeSections({ ...npyz, version: "0.9.2" }),
+      /Missing license text for npyz 0\.9\.2/,
+    )
+  })
+})

@@ -152,7 +152,7 @@ async function threads(session: FamilyAcceptanceSession) {
   }
   const sorted = await answer(session, ["sort", "-N", "-s", "key", "table.csv"])
   assert(sorted === (await answer(session, ["sort", "-p", "-N", "-s", "key", "table.csv"])), "sort")
-  const counted = await answer(session, ["parallel", "count", "-t", "2", "table.csv", "small.csv"])
+  const counted = await answer(session, ["parallel", "count", "-S", "file", "-t", "2", "table.csv", "small.csv"])
   assert(
     sortedLines(counted) === sortedLines(`file,count\ntable.csv,${ROWS}\nsmall.csv,2\n`),
     `parallel count: ${counted}`,
@@ -191,7 +191,7 @@ async function errorNumbers(session: FamilyAcceptanceSession) {
 async function externalDedup(session: FamilyAcceptanceSession) {
   await session.filesystem.writeFile(`${FOLDER}/a.csv`, "a\n1\n1\n")
   const message = "xan dedup: Function not implemented (os error 52)\n"
-  expectExecution(await run(session, ["dedup", "-e", "-s", "a", "a.csv"]), 1, "", message)
+  expectExecution(await run(session, ["dedup", "-e", "-s", "a", "a.csv"]), 1, "a\n", message)
 }
 
 export const xanAcceptanceCases: readonly FamilyAcceptanceCase[] = [

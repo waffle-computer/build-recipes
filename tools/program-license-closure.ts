@@ -51,8 +51,11 @@ const RUST_STD_SOURCE = "https://github.com/rust-lang/rust"
 /** Licenses of third-party code a crate compiles in but leaves out of its `license` field. */
 const BUNDLED_CRATE_SPDX: ReadonlyMap<string, string> = new Map([
   ["crc-fast", "Zlib"], // Mark Adler's crccomb.c, in src/combine.rs
+  ["crossbeam-channel", "BSD-2-Clause"], // Dmitry Vyukov's queue, in src/flavors/array.rs
   ["futures-channel", "BSD-2-Clause"], // Dmitry Vyukov's queue, in src/mpsc/queue.rs
+  ["hyperloglogplus", "SunPro"], // FreeBSD's logarithm, in src/log.rs
   ["onig_sys", "BSD-2-Clause"], // Oniguruma
+  ["zstd-sys", "BSD-3-Clause"], // Zstandard
 ])
 const BASE_FAMILY_SET: ReadonlySet<string> = new Set(BASE_FAMILIES)
 const COPYLEFT_OPT_IN_SET: ReadonlySet<string> = new Set(COPYLEFT_OPT_IN_FAMILIES)
