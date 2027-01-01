@@ -1,0 +1,36 @@
+[package]
+name = "uu_touch"
+version = "0.13.0"
+edition = "2024"
+rust-version = "1.88.0"
+license = "MIT"
+publish = false
+autobins = false
+
+[lib]
+path = "src/touch.rs"
+doctest = false
+
+[dependencies]
+clap = { version = "4.5", features = ["wrap_help", "cargo", "color"] }
+filetime = "0.2.29"
+fluent = "0.17.0"
+jiff = "0.2.18"
+parse_datetime = "0.17.0"
+thiserror = "2.0.3"
+uucore = { git = "https://github.com/uutils/coreutils", rev = "07763857f6b9a547742a994b58aef0ccd036198b", features = [
+  "libc",
+  "parser",
+] }
+
+[target.'cfg(unix)'.dependencies]
+libc = "0.2.191"
+
+[target.'cfg(any(unix, target_os = "wasi"))'.dependencies]
+rustix = { version = "1.1.4", default-features = false, features = ["fs"] }
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = ">=0.60, <0.62", default-features = false, features = [
+  "Win32_Storage_FileSystem",
+  "Win32_Foundation",
+] }

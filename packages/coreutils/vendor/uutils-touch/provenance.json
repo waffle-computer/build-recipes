@@ -1,0 +1,28 @@
+{
+  "repository": "https://github.com/uutils/coreutils",
+  "revision": "07763857f6b9a547742a994b58aef0ccd036198b",
+  "path": "src/uu/touch",
+  "upstreamFiles": {
+    "LICENSE": "29953405eaa3dcc41c37d1621d55b6a47eee93e05613e439e73295029740b10c",
+    "locales/en-US.ftl": "575034f9c3c201571a60928d66c358cbb6679049adbfbfc80d09e14d34fd17b0",
+    "locales/fr-FR.ftl": "bca5774ddce6fe8c59b6ffc166a53f13b4b41319feeee28c156c6e2e6b1a78f5",
+    "src/error.rs": "b9fba5ebfae877fbf307736dd79016078e091d5fdd1d2ccf2e898ac5f1e364c8",
+    "src/platform/mod.rs": "c1d4ea62dfde6be6723b6292263b1d0e5e11fee4f7e0b5ce160ee96a8bc87067",
+    "src/platform/wasi.rs": "78d8113b93ebe0b63eab939fc00899e02884960a1bc0c092deb460dca3d2f0f7",
+    "src/platform/windows.rs": "369edbb7759c5e998645d841d175f394c31e68fe0e6f930ddf9da57954ec3751",
+    "src/touch.rs": "3866c7dccd0fd22f0a6b92914dce0dc7948af975ddd742a708ee0a69c388fc8d"
+  },
+  "upstreamManifestSha256": "a14cee1ad8d26865b976567fc9b70602a0bdd0c9a9f8802cb789ce5c4cf5d82c",
+  "files": {
+    "Cargo.toml": "010ad51b567ab96974d1d1171517382ca6aa2eb228ed5b32ab849f19ab5eed16",
+    "LICENSE": "29953405eaa3dcc41c37d1621d55b6a47eee93e05613e439e73295029740b10c",
+    "locales/en-US.ftl": "575034f9c3c201571a60928d66c358cbb6679049adbfbfc80d09e14d34fd17b0",
+    "locales/fr-FR.ftl": "bca5774ddce6fe8c59b6ffc166a53f13b4b41319feeee28c156c6e2e6b1a78f5",
+    "src/error.rs": "b9fba5ebfae877fbf307736dd79016078e091d5fdd1d2ccf2e898ac5f1e364c8",
+    "src/platform/mod.rs": "a34b72daaf4e26c830fc96db25185a619560802913e1fd454c7b3e29ae55f3c7",
+    "src/platform/wasi.rs": "10a98d12fc6dbdfd07d28d80588744f74d3d8b41df933b7906d070fc80388721",
+    "src/platform/windows.rs": "369edbb7759c5e998645d841d175f394c31e68fe0e6f930ddf9da57954ec3751",
+    "src/touch.rs": "c8d61747e0e48434d2453408d8824375ad3f67a7a46ed34b3cb6ee1144adbf8a",
+    "wasi.patch": "6de431ff92889946d25df05f24e837302040ccf1cd506e01fd6dba2bc80b06b1"
+  }
+}

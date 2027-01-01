@@ -1,0 +1,57 @@
+--- a/src/platform/mod.rs
++++ b/src/platform/mod.rs
+@@ -4,7 +4,7 @@
+ // file that was distributed with this source code.
+ 
+ #[cfg(target_os = "wasi")]
+-pub use self::wasi::{pathbuf_from_stdout, set_file_times, set_symlink_file_times};
++pub use self::wasi::{pathbuf_from_stdout, set_file_times, set_symlink_file_times, utime_now};
+ 
+ #[cfg(windows)]
+ pub use self::windows::pathbuf_from_stdout;
+--- a/src/platform/wasi.rs
++++ b/src/platform/wasi.rs
+@@ -14,6 +14,14 @@
+ 
+ use crate::error::TouchError;
+ 
++/// `UTIME_NOW` in wasi-libc's `sys/stat.h`. The `libc` crate doesn't have it for WASI.
++const UTIME_NOW: i32 = -1;
++
++/// The present, as the filesystem dates new files. Its clock may be behind the one a program reads.
++pub fn utime_now() -> FileTime {
++    FileTime::from_unix_time(0, UTIME_NOW as u32)
++}
++
+ /// WASI replacement for `filetime::set_file_times`.
+ ///
+ /// The `filetime` crate has an unimplemented stub on `wasm32-wasi`. WASI
+--- a/src/touch.rs
++++ b/src/touch.rs
+@@ -47,7 +47,7 @@
+ #[cfg(not(unix))]
+ use crate::platform::pathbuf_from_stdout;
+ #[cfg(target_os = "wasi")]
+-use crate::platform::{set_file_times, set_symlink_file_times};
++use crate::platform::{set_file_times, set_symlink_file_times, utime_now};
+ 
+ /// Options contains all the possible behaviors and flags for touch.
+ ///
+@@ -398,7 +398,7 @@
+         }
+         Source::Now => {
+             let now: FileTime;
+-            #[cfg(target_os = "linux")]
++            #[cfg(any(target_os = "linux", target_os = "wasi"))]
+             {
+                 if opts.date.is_none() {
+                     now = utime_now();
+@@ -406,7 +406,7 @@
+                     now = timestamp_to_filetime(Timestamp::now());
+                 }
+             }
+-            #[cfg(not(target_os = "linux"))]
++            #[cfg(not(any(target_os = "linux", target_os = "wasi")))]
+             {
+                 now = timestamp_to_filetime(Timestamp::now());
+             }
