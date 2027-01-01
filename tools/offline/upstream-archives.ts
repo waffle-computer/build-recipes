@@ -33,6 +33,7 @@ export const UPSTREAM_ARCHIVE_FAMILIES = [
   FAMILY.JQ,
   FAMILY.LESS,
   FAMILY.LIBARCHIVE,
+  FAMILY.MAKE,
   FAMILY.PATCH,
   FAMILY.PYTHON,
   FAMILY.SED,
@@ -256,6 +257,7 @@ function familyOwnArchives(
     family === FAMILY.FINDUTILS ||
     family === FAMILY.GZIP ||
     family === FAMILY.JQ ||
+    family === FAMILY.MAKE ||
     family === FAMILY.PATCH ||
     family === FAMILY.SED ||
     family === FAMILY.SQLITE3

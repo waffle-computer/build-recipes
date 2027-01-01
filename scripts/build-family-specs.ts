@@ -116,6 +116,7 @@ function singleProgramSpec(
     | typeof FAMILY.GREP
     | typeof FAMILY.GZIP
     | typeof FAMILY.LIBARCHIVE
+    | typeof FAMILY.MAKE
     | typeof FAMILY.PATCH
     | typeof FAMILY.SED
     | typeof FAMILY.SQLITE3
@@ -284,6 +285,7 @@ export function buildFamilySpecs(): Readonly<Record<OnboardedFamily, FamilyProdu
     [FAMILY.FASTFETCH]: singleProgramSpec(FAMILY.FASTFETCH, wasiTarget),
     [FAMILY.FILE]: singleProgramSpec(FAMILY.FILE, wasiTarget),
     [FAMILY.GZIP]: singleProgramSpec(FAMILY.GZIP, wasiTarget),
+    [FAMILY.MAKE]: singleProgramSpec(FAMILY.MAKE, wasiTarget),
     [FAMILY.PATCH]: singleProgramSpec(FAMILY.PATCH, wasiTarget),
     coreutils: {
       family: "coreutils",

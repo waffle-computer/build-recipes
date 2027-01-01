@@ -8,6 +8,7 @@ import { grepAcceptanceCases } from "../packages/grep/tests/acceptance.ts"
 import { gzipAcceptanceCases } from "../packages/gzip/tests/acceptance.ts"
 import { lessAcceptanceCases } from "../packages/less/tests/acceptance.ts"
 import { libarchiveCases } from "../packages/libarchive/tests/acceptance.ts"
+import { makeAcceptanceCases } from "../packages/make/tests/acceptance.ts"
 import { patchAcceptanceCases } from "../packages/patch/tests/acceptance.ts"
 import { sedAcceptanceCases } from "../packages/sed/tests/acceptance.ts"
 import { asyncioCase } from "../packages/python/test/asyncio-case.ts"
@@ -567,6 +568,7 @@ export const CANONICAL_FAMILY_ACCEPTANCE_CASES: readonly FamilyAcceptanceCase[] 
     gzipAcceptanceCases,
     lessAcceptanceCases,
     libarchiveCases,
+    makeAcceptanceCases,
     patchAcceptanceCases,
     sedAcceptanceCases,
     TAIL_FAMILY_ACCEPTANCE_CASES,

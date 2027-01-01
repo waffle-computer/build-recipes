@@ -144,6 +144,7 @@ export const LINKED_ARTIFACTS: readonly LinkedRoute[] = [
     target: wasiTarget,
   },
   { id: "gzip-gnu-c", packageName: FAMILY.GZIP, commands: [FAMILY.GZIP], target: wasiTarget },
+  { id: "make-gnu-c", packageName: FAMILY.MAKE, commands: [FAMILY.MAKE], target: wasiTarget },
   { id: "patch-gnu-c", packageName: FAMILY.PATCH, commands: [FAMILY.PATCH], target: wasiTarget },
   { id: "awk-onetrueawk-c", packageName: "awk", commands: ["awk"], target: wasiTarget },
   {

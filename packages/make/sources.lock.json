@@ -1,0 +1,13 @@
+{
+  "schemaVersion": 1,
+  "upstream": {
+    "name": "GNU make",
+    "version": "4.4.1",
+    "repository": "https://git.savannah.gnu.org/git/make.git",
+    "archive": "https://ftp.gnu.org/gnu/make/make-4.4.1.tar.gz",
+    "archiveSha256": "dd16fb1d67bfab79a72f5e8390735c49e3e8e70b4945a15ab1f81ddb78658fb3",
+    "archiveBytes": 2348200,
+    "license": "GPL-3.0-or-later AND LGPL-2.0-or-later AND LGPL-2.1-or-later",
+    "licenseSha256": "e79e9c8a0c85d735ff98185918ec94ed7d175efc377012787aebcf3b80f0d90b"
+  }
+}

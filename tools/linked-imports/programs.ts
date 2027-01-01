@@ -194,6 +194,17 @@ const contracts: readonly [readonly string[], Readonly<Record<string, string>>][
     },
   ],
   [
+    ["make-gnu-c/make"],
+    {
+      runtime_fs:
+        "chdir fd_add_seals fd_filestat_ext fd_get_seals fd_lock getcwd path_access path_filestat_ext path_mkfifo path_open_mode sysinfo umask",
+      runtime_proc:
+        "claim_signal clock_nanosleep dup exec fd_cloexec fd_dup kill kill_group pipe2 ppoll probe_process process_id signal signal_mask sigsuspend spawn tty_ioctl waitid",
+      wasi_snapshot_preview1:
+        "args_get args_sizes_get clock_time_get environ_get environ_sizes_get fd_close fd_fdstat_get fd_fdstat_set_flags fd_filestat_get fd_filestat_set_size fd_read fd_readdir fd_seek fd_write path_filestat_get path_open path_readlink path_remove_directory path_unlink_file poll_oneoff proc_exit random_get",
+    },
+  ],
+  [
     ["patch-gnu-c/patch"],
     {
       runtime_fs:
