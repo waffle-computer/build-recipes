@@ -344,14 +344,16 @@ export const FAMILY_LICENSE_METADATA: Readonly<Record<KnownFamily, FamilyLicense
     ].concat(staticLibraryLicenseCopies(FAMILY.TAR)),
   },
   [FAMILY.XAN]: {
-    declaredSpdx: "Unlicense OR MIT",
+    // The program as a whole. The crate `namedlock` is under the GPL 2 or later, others are under the Apache License
+    // alone, and only version 3 allows both.
+    declaredSpdx: "GPL-3.0-or-later",
     packageLicenseFiles: [
+      { sourceRelative: "licenses/GPL-3.0.txt", publicFilename: "xan-license-GPL-3.0.txt" },
+    ],
+    // Upstream's own code.
+    extraLicenseFiles: [
       { sourceRelative: "licenses/UNLICENSE.txt", publicFilename: "xan-license-UNLICENSE.txt" },
       { sourceRelative: "licenses/MIT.txt", publicFilename: "xan-license-MIT.txt" },
-    ],
-    // The text that applies to the program as a whole, because of the crate `namedlock`.
-    extraLicenseFiles: [
-      { sourceRelative: "licenses/GPL-3.0.txt", publicFilename: "xan-license-GPL-3.0.txt" },
     ],
   },
 }

@@ -3,7 +3,7 @@
   "version": "0.0.0",
   "private": true,
   "description": "The xan CSV tool for Waffle runtimes.",
-  "license": "Unlicense OR MIT",
+  "license": "GPL-3.0-or-later",
   "repository": {
     "type": "git",
     "url": "https://github.com/waffle-computer/build-recipes.git",
@@ -13,7 +13,7 @@
   "scripts": {
     "build": "node scripts/build-xan.ts",
     "prepare:source": "node scripts/build-xan.ts --prepare-only",
-    "notices": "node scripts/notices.ts",
+    "notices": "bun scripts/notices.ts",
     "prepare:package": "bun run build && bun run notices",
     "test:source": "node --test tests/source.test.ts",
     "test:wasi": "bun test tests/xan-wasi.test.ts",
