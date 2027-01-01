@@ -41,6 +41,7 @@ export const FAMILY = {
   SED: "sed",
   SQLITE3: "sqlite3",
   TAR: "tar",
+  TREE: "tree",
 } as const
 
 export type KnownFamily = (typeof FAMILY)[keyof typeof FAMILY]
@@ -67,6 +68,7 @@ export const CANONICAL_FAMILIES = [
   FAMILY.SED,
   FAMILY.SQLITE3,
   FAMILY.TAR,
+  FAMILY.TREE,
 ] as const
 
 export type CanonicalFamily = (typeof CANONICAL_FAMILIES)[number]
@@ -156,9 +158,10 @@ export const CANONICAL_PROGRAMS: Readonly<Record<CanonicalFamily, readonly strin
   sed: ["sed"],
   [FAMILY.SQLITE3]: [FAMILY.SQLITE3],
   tar: ["tar"],
+  [FAMILY.TREE]: [FAMILY.TREE],
 } as const
 
-export const CANONICAL_PROGRAM_COUNT = 69
+export const CANONICAL_PROGRAM_COUNT = 70
 
 export const RELEASE_PROGRAMS: Readonly<Record<KnownFamily, readonly string[]>> = {
   ...CANONICAL_PROGRAMS,
@@ -196,6 +199,7 @@ export const COPYLEFT_OPT_IN_FAMILIES = [
   FAMILY.DIFFUTILS,
   FAMILY.GIT_WASI,
   FAMILY.GZIP,
+  FAMILY.TREE,
 ] as const
 
 export const WASI_TARGETS = {
@@ -312,6 +316,7 @@ export const FAMILY_PAYLOADS: Readonly<Record<KnownFamily, readonly ReleasePaylo
   sed: [],
   [FAMILY.SQLITE3]: [],
   tar: [],
+  [FAMILY.TREE]: [],
 }
 
 /** Payloads a family needs from other families before its programs can run. */
@@ -340,6 +345,7 @@ export const FAMILY_PAYLOAD_REQUIRES: Readonly<
   sed: [],
   [FAMILY.SQLITE3]: [],
   tar: [],
+  [FAMILY.TREE]: [],
 }
 
 /**
