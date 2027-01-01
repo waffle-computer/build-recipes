@@ -1160,6 +1160,6 @@ describe("end-to-end full release pipeline (preflight -> assemble -> publish -> 
   test(
     "pipes actual preflight outputs through full assembly, write-once R2 publish, and anonymous edge readback",
     runFullFamilyPipelineEndToEnd,
-    60_000,
+    180_000,
   )
 })

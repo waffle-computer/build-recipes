@@ -1,7 +1,7 @@
 export interface DelimiterCase {
   readonly script: string
   readonly input: string
-  /** What GNU sed 4.10 prints. */
+  /** Expected substitution result. */
   readonly output: string
 }
 

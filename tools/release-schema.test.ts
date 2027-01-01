@@ -655,6 +655,7 @@ describe("waffle-program-release/6 schema", () => {
         { family: "gzip", category: LICENSE_POLICY.copyleft, expression: "GPL-3.0-or-later" },
         { family: "less", category: LICENSE_POLICY.copyleft, expression: "GPL-3.0-or-later" },
         { family: "patch", category: LICENSE_POLICY.copyleft, expression: "GPL-3.0-or-later" },
+        { family: "sed", category: LICENSE_POLICY.copyleft, expression: "GPL-3.0-or-later" },
         { family: "tree", category: LICENSE_POLICY.copyleft, expression: "GPL-2.0-or-later" },
       ]),
     ).not.toThrow()
@@ -673,8 +674,8 @@ describe("waffle-program-release/6 schema", () => {
 
     expect(COPYLEFT_OPT_IN_FAMILIES).toContain(FAMILY.BLENDER)
 
-    expect(() => validateBaseLicensePolicy([], ["coreutils", "findutils"])).toThrow(
-      /fixed 5-family base set/,
+    expect(() => validateBaseLicensePolicy([], BASE_FAMILIES.slice(1))).toThrow(
+      new RegExp(`fixed ${BASE_FAMILIES.length}-family base set`),
     )
   })
 
