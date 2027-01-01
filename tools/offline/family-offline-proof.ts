@@ -18,6 +18,7 @@ import type { AdmittedFamilyResult } from "../program-admission.ts"
 import type { PackageSpdxClosure } from "../program-license-closure.ts"
 import { verifyBtopCxxLicenses, verifyBtopNotices } from "../notices/btop.ts"
 import { wasiLibcNoticePaths } from "../notices/library-notices.ts"
+import { publicBytes, publicFilename } from "../notices/public-notices.ts"
 import { noticeFile } from "../program-notices.ts"
 import {
   buildCorrespondingSourceArchive,
@@ -96,6 +97,7 @@ export interface FamilyOfflineProofOptions {
   readonly family: KnownFamily
   readonly packageRoot: string
   readonly sourceCommit: string
+  readonly releaseTag?: string
   readonly lock: WaffleSdkLock
   readonly sdk: VerifiedInstalledSdk
   readonly spdx: PackageSpdxClosure
@@ -387,23 +389,16 @@ function runArchivedStageProgramReplay(params: {
   })
 }
 
-function publicFilenameForAdmitted(family: KnownFamily, relPath: string): string {
-  const base = basename(relPath)
-  if (base === "THIRD_PARTY_NOTICES.txt" || base.endsWith(".NOTICES.txt")) {
-    return `${family}-NOTICES.txt`
-  }
-  return base
-}
-
 function assertPublicArtifactBinding(
-  family: KnownFamily,
+  options: FamilyOfflineProofOptions,
   relPath: string,
-  bytes: Uint8Array,
+  admittedBytes: Uint8Array,
   publicByFilename: ReadonlyMap<string, PublicArtifactSummary>,
 ): void {
   const base = basename(relPath)
   if (EVIDENCE_JSON_PATTERN.test(base)) return
-  const publicName = publicFilenameForAdmitted(family, relPath)
+  const publicName = publicFilename(options.family, relPath)
+  const bytes = publicBytes(options.family, relPath, admittedBytes, options)
   const declared = publicByFilename.get(publicName)
   assert.ok(declared, `Admitted file "${relPath}" (${publicName}) missing from publicArtifacts`)
   assert.equal(
@@ -518,7 +513,7 @@ function verifyCompleteInventoryAgainstAdmitted(
   // 1. Every replayed file must match the freshly emitted replayDir byte-for-byte (no copying, no gzip substitution).
   verifyReconstructedPathSet(expectedReplayedFiles, replayDir)
   for (const [relPath, bytes] of expectedReplayedFiles) {
-    assertPublicArtifactBinding(options.family, relPath, bytes, publicByFilename)
+    assertPublicArtifactBinding(options, relPath, bytes, publicByFilename)
   }
 
   // 2. Every remaining file in admitted.files must be an explicitly allowed pass-through input.
@@ -549,7 +544,7 @@ function verifyCompleteInventoryAgainstAdmitted(
     }
     if (isEvidence) verifyEvidencePassThrough(options, relPath, bytes, hydratedRoot)
     if (isNotice) noticeInputs.push({ path: relPath, text: bytes.toString("utf8") })
-    assertPublicArtifactBinding(options.family, relPath, bytes, publicByFilename)
+    assertPublicArtifactBinding(options, relPath, bytes, publicByFilename)
     passThroughBytes.set(relPath, bytes)
   }
 
@@ -592,7 +587,7 @@ function verifyConfigInputsForReplay(
   const { packageLicenseFiles, extraLicenseFiles } = FAMILY_LICENSE_METADATA[options.family]
   for (const copy of packageLicenseFiles.concat(extraLicenseFiles)) {
     const bytes = readFileSync(join(archivedPackage, copy.sourceRelative))
-    assertPublicArtifactBinding(options.family, copy.publicFilename, bytes, publicByFilename)
+    assertPublicArtifactBinding(options, copy.publicFilename, bytes, publicByFilename)
   }
   return prepareConfigReplay(
     options.family,
@@ -699,6 +694,7 @@ export async function verifyFamilyOfflineProof(
     lock: options.lock,
     runtimeTarballBytes,
     wafflifyArchiveBytes,
+    libcSourceArchiveBytes,
     spdx: options.spdx,
     publicArtifacts: options.publicArtifacts,
     trackedPaths,
@@ -709,7 +705,6 @@ export async function verifyFamilyOfflineProof(
     archiveBytes: built.archiveBytes,
     receipt: built.receipt,
     lock: options.lock,
-    libcSourceArchiveBytes,
     sysrootArchivesByTarget,
     cxxSysrootArchivesByTarget,
     expectedPaths: built.receipt.includedPaths,

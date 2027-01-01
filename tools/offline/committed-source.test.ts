@@ -148,7 +148,10 @@ async function buildFixture(
     packageRoot: scratch,
     lock,
     sdk: await verifyAndLoadInstalledSdk(REPO_ROOT, lock, { cacheDir: sdkCacheDir }),
-    ...buildPublicAndSpdxForAdmitted(family, scratch, admitted.files),
+    ...buildPublicAndSpdxForAdmitted(family, scratch, admitted.files, {
+      repoRoot: repository.root,
+      sourceCommit: repository.firstCommit,
+    }),
     admitted,
     rawRoutes: [{ routeId: route.routeId, wasmPath: rawWasm }],
     sdkCacheDir,

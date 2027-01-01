@@ -48,6 +48,8 @@ import { admitProgramArtifacts } from "../tools/program-admission.ts"
 import { collectFamilySpdxClosure } from "../tools/program-license-closure.ts"
 import { verifyBtopNotices } from "../tools/notices/btop.ts"
 import { wasiLibcNotices } from "../tools/notices/library-notices.ts"
+import { sourceDirections } from "../tools/notices/public-notices.ts"
+import { fetchLibcSource } from "../tools/offline/libc-source-fixture.ts"
 import { buildCorrespondingSourceArchive } from "../tools/program-source-archive.ts"
 import {
   computeFamilyInputDigest,
@@ -549,11 +551,11 @@ async function runFullFamilyPipelineEndToEnd(): Promise<void> {
   const lockBytes = readFileSync(join(REPO_ROOT, "waffle-sdk.lock.json"))
   const sdkLockSha256 = sha256Hex(lockBytes)
   const lock = readCommittedSdkLock(REPO_ROOT)
-  await verifyAndLoadInstalledSdk(REPO_ROOT, lock, {
-    cacheDir: defaultSdkCacheDir(REPO_ROOT),
-  })
+  const cacheDir = defaultSdkCacheDir(REPO_ROOT)
+  const sdk = await verifyAndLoadInstalledSdk(REPO_ROOT, lock, { cacheDir })
+  const libcSourceArchiveBytes = await fetchLibcSource(sdk, cacheDir)
 
-  const sdkArchivesDir = join(defaultSdkCacheDir(REPO_ROOT), "archives")
+  const sdkArchivesDir = join(cacheDir, "archives")
   const runtimeTarballBytes = readFileSync(
     join(sdkArchivesDir, `runtime-${lock.runtime.version}-${lock.runtime.sha256}.tgz`),
   )
@@ -578,6 +580,7 @@ async function runFullFamilyPipelineEndToEnd(): Promise<void> {
     runGit(testRepo, ["commit", "-q", "-m", "test: bind synthetic python template pin"])
     const sourceCommit = runGit(testRepo, ["rev-parse", "HEAD"])
     runGit(testRepo, ["tag", "-a", RELEASE_TAG, "-m", "Waffle E2E test release"])
+    const releasedSource = { repoRoot: testRepo, sourceCommit, releaseTag: RELEASE_TAG }
     // Advance main by an unrelated docs commit so dispatchCommit !== sourceCommit (tag behind main).
     writeFileSync(join(testRepo, "README.md"), "# docs ahead of tag\n")
     runGit(testRepo, ["add", "README.md"])
@@ -757,10 +760,8 @@ async function runFullFamilyPipelineEndToEnd(): Promise<void> {
       })
 
       const noticeName = `${family}-NOTICES.txt`
-      writeFileSync(
-        join(publicDir, noticeName),
-        family === FAMILY.BTOP ? btopNotices() : wasiLibcNotices(),
-      )
+      const notices = family === FAMILY.BTOP ? btopNotices() : wasiLibcNotices()
+      writeFileSync(join(publicDir, noticeName), sourceDirections(family, releasedSource) + notices)
       publicList.push([`dist/THIRD_PARTY_NOTICES.txt`, noticeName])
 
       const licenseMeta = FAMILY_LICENSE_METADATA[family]
@@ -848,6 +849,7 @@ async function runFullFamilyPipelineEndToEnd(): Promise<void> {
         lock,
         runtimeTarballBytes,
         wafflifyArchiveBytes,
+        libcSourceArchiveBytes,
         spdx,
         publicArtifacts: publicFiles.map((file) => ({
           path: file.filename,
@@ -1082,7 +1084,6 @@ async function runFullFamilyPipelineEndToEnd(): Promise<void> {
           expectedRunAttempt: runAttempt,
           expectedSourceCommit: outputs.source_commit!,
           expectedSdkLockSha256: outputs.sdk_lock_sha256!,
-          expectedReleaseTag: outputs.tag!,
           resolveUpstreamArchives: (family) => fakeUpstreamArchives.get(family) ?? [],
         }),
       /missing required probes: tar\/smoke/,
@@ -1105,7 +1106,6 @@ async function runFullFamilyPipelineEndToEnd(): Promise<void> {
       expectedRunAttempt: runAttempt,
       expectedSourceCommit: outputs.source_commit!,
       expectedSdkLockSha256: outputs.sdk_lock_sha256!,
-      expectedReleaseTag: outputs.tag!,
       resolveUpstreamArchives: (family) => fakeUpstreamArchives.get(family) ?? [],
     })
     expect(assembled.families).toEqual(CANONICAL_FAMILIES)
