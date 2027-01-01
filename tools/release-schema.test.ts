@@ -642,6 +642,7 @@ describe("waffle-program-release/6 schema", () => {
         { family: "diffutils", category: LICENSE_POLICY.copyleft, expression: "GPL-3.0-or-later" },
         { family: "git-wasi", category: LICENSE_POLICY.copyleft, expression: "GPL-2.0-only" },
         { family: "gzip", category: LICENSE_POLICY.copyleft, expression: "GPL-3.0-or-later" },
+        { family: "tree", category: LICENSE_POLICY.copyleft, expression: "GPL-2.0-or-later" },
       ]),
     ).not.toThrow()
 
@@ -754,7 +755,7 @@ describe("waffle-program-release/6 schema", () => {
       { family: FAMILY.PYTHON, payload: PYTHON_STDLIB_PAYLOAD },
     ])
 
-    // The full catalog and blender validates cleanly in RELEASE_FAMILIES order.
+    // The canonical catalog with blender validates cleanly in RELEASE_FAMILIES order.
     const full = makeFullCatalogFixture()
     const withBlender = {
       ...full,
@@ -762,7 +763,7 @@ describe("waffle-program-release/6 schema", () => {
         a.name.localeCompare(b.name),
       ),
     }
-    expect(validateReleaseCatalog(withBlender, { requireFullSet: true }).families.length).toBe(
+    expect(validateReleaseCatalog(withBlender, { requireFullSet: true }).families).toHaveLength(
       CANONICAL_FAMILIES.length + 1,
     )
 
