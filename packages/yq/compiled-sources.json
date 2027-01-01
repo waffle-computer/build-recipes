@@ -1,5 +1,5 @@
 {
-  "pin": "f12229b2e31a932914ace24415809ad24e6de5bcc675b313510739e18db84d3c",
+  "pin": "93131dc5f7c756af4ad6d1bf5cbb8e22a7866960ee4623e00e4f2cad0ff12177",
   "files": [
     "modules/github.com/a8m/envsubst@v1.4.3/parse/env.go",
     "modules/github.com/a8m/envsubst@v1.4.3/parse/lex.go",
@@ -753,6 +753,11 @@
     "yq/pkg/yqlib/yaml.go",
     "yq/yq.go"
   ],
+  "inputs": [
+    "modules/github.com/apparentlymart/go-textseg/v17@v17.0.1/textseg/internal/charprops/ucd/DerivedCoreProperties.txt",
+    "modules/github.com/apparentlymart/go-textseg/v17@v17.0.1/textseg/internal/charprops/ucd/auxiliary/GraphemeBreakProperty.txt",
+    "modules/github.com/apparentlymart/go-textseg/v17@v17.0.1/textseg/internal/charprops/ucd/emoji/emoji-data.txt"
+  ],
   "licenses": {
     "included": [
       "modules/github.com/a8m/envsubst@v1.4.3/LICENSE",
@@ -760,6 +765,7 @@
       "modules/github.com/agext/levenshtein@v1.2.1/NOTICE",
       "modules/github.com/alecthomas/participle/v2@v2.1.4/COPYING",
       "modules/github.com/apparentlymart/go-textseg/v17@v17.0.1/LICENSE",
+      "modules/github.com/apparentlymart/go-textseg/v17@v17.0.1/textseg/internal/charprops/ucd/license.txt",
       "modules/github.com/dimchansky/utfbom@v1.2.0/LICENSE",
       "modules/github.com/elliotchance/orderedmap@v1.9.0/LICENSE",
       "modules/github.com/fatih/color@v1.19.0/LICENSE.md",

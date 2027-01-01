@@ -44,7 +44,7 @@
     {
       "path": "github.com/apparentlymart/go-textseg/v17",
       "version": "v17.0.1",
-      "spdx": "MIT",
+      "spdx": "MIT AND Unicode-3.0",
       "archiveSha256": "746c453b65a0d1474f9f8ff58e8379cdd6d897238a166990be4a96f9c6432832",
       "archiveBytes": 301657
     },
