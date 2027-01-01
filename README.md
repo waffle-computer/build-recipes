@@ -30,6 +30,7 @@ Each family has a source archive, `<family>-source-<SHA-256>.tar.gz`, in the sam
 - [Fastfetch](packages/fastfetch/README.md) installs at `/usr/bin/fastfetch`. Its `config` payload supplies the bitten pixel waffle and guest information layout under `/etc/xdg/fastfetch`.
 - [Binutils](packages/binutils/README.md) installs GNU `strings` at `/usr/bin/strings`. No other program of Binutils is built.
 - [file](packages/file/README.md) installs at `/usr/bin/file`. Its `magic` payload carries upstream's complete compiled database under `/usr/share/misc`.
+- [gzip](packages/gzip/README.md) is GNU gzip as one program that is also `gunzip` and `zcat`.
 - The optional [btop recipe](packages/btop/README.md) installs `/usr/bin/btop`. Its `home-defaults` archive carries one stock configuration file under `/etc/skel`. The OS decides when to seed a new home.
 - [sqlite3](packages/sqlite3/README.md) installs the SQLite command-line shell at `/usr/bin/sqlite3`, with FTS5, R-tree and math functions.
 - Releases from `programs-v0.0.41` on carry the copyright and license notices of the code compiled into their programs. Earlier releases lack some of them.

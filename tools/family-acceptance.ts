@@ -1,6 +1,7 @@
 import { gitThreadCases } from "./threads/git-acceptance.ts"
 import { initHostctlAcceptanceCases } from "./browser/init-hostctl-acceptance.ts"
 import { initShutdownAcceptanceCases } from "./browser/init-shutdown-acceptance.ts"
+import { gzipAcceptanceCases } from "../packages/gzip/tests/acceptance.ts"
 import { asyncioCase } from "../packages/python/test/asyncio-case.ts"
 import { sqlite3AcceptanceCases } from "../packages/sqlite3/tests/acceptance.ts"
 import { subprocessCases, type SubprocessMode } from "../packages/python/test/subprocess-case.ts"
@@ -550,6 +551,7 @@ export const CANONICAL_FAMILY_ACCEPTANCE_CASES: readonly FamilyAcceptanceCase[] 
     shellAcceptanceCases,
     coreutilsAcceptanceCases,
     fileAcceptanceCases,
+    gzipAcceptanceCases,
     TAIL_FAMILY_ACCEPTANCE_CASES,
     sqlite3AcceptanceCases,
   )
