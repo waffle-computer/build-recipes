@@ -25,7 +25,7 @@
     "version": "0.13.0",
     "path": "src/uucore"
   },
-  "changes": "No upstream source changes. Each local bin initializes WASI cwd from PWD, then calls uucore::bin!.",
+  "changes": "uu_touch is vendored in ../vendor/uutils-touch with wasi.patch, recorded in that directory's provenance.json: on WASI it asks the filesystem for the present time, also for -d now, as upstream does on Linux. No other upstream source changes. Each local bin initializes WASI cwd from PWD, then calls uucore::bin!.",
   "license": {
     "spdx": "MIT",
     "path": "LICENSE",

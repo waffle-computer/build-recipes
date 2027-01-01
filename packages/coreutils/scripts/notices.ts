@@ -16,6 +16,7 @@ import utilitiesSource from "../provenance/utilities.source.json" with { type: "
 import envSource from "../provenance/env.source.json" with { type: "json" }
 import envProvenance from "../vendor/uutils-env/provenance.json" with { type: "json" }
 import lsProvenance from "../vendor/uutils-ls/provenance.json" with { type: "json" }
+import touchProvenance from "../vendor/uutils-touch/provenance.json" with { type: "json" }
 import icuCollatorDataProvenance from "../vendor/icu-collator-data/provenance.json" with { type: "json" }
 import {
   ICU_COLLATOR_DATA_DIR,
@@ -121,6 +122,7 @@ async function verifyVendored(
 }
 await verifyVendored("uu_env", envDirectory, envProvenance)
 await verifyVendored("uu_ls", resolve(root, "vendor/uutils-ls"), lsProvenance)
+await verifyVendored("uu_touch", resolve(root, "vendor/uutils-touch"), touchProvenance)
 function assertLocalCrateResolution(crateName: string, version: string, directory: string): void {
   const resolved = metadata.packages.find(
     (entry) => entry.name === crateName && entry.source === null,
@@ -142,6 +144,7 @@ assert.equal(utilitiesSource.revision, fileOperations.revision)
 assert.equal(utilitiesSource.license.sha256, fileOperations.license.sha256)
 output += `## uutils env source\n\n${envSource.repository} at ${envSource.revision}. Local WASI changes are recorded in vendor/uutils-env/wasi.patch.\n\n`
 output += `## uutils ls source\n\n${lsProvenance.repository} at ${lsProvenance.revision}. Local WASI changes are recorded in vendor/uutils-ls/wasi.patch.\n\n`
+output += `## uutils touch source\n\n${touchProvenance.repository} at ${touchProvenance.revision}. Local WASI changes are recorded in vendor/uutils-touch/wasi.patch.\n\n`
 output += `## ICU4X ${icuCollatorDataProvenance.crate} ${icuCollatorDataProvenance.version} source\n\n${icuCollatorDataProvenance.repository} at ${icuCollatorDataProvenance.revision} (${icuCollatorDataProvenance.path}). Local root-only UCA trimming is recorded in vendor/icu-collator-data/provenance.json.\n\n`
 const clearLicense = await readFile(resolve(root, clearSource.license.localPath))
 assert.equal(

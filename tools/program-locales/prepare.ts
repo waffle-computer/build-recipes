@@ -165,7 +165,7 @@ function inside(directory: string, path: string) {
 }
 
 /** uutils packages vendored at the pinned revision; their catalogs are still checked by digest. */
-const vendoredPackages: ReadonlySet<string> = new Set(["uu_env", "uu_ls"])
+const vendoredPackages: ReadonlySet<string> = new Set(["uu_env", "uu_ls", "uu_touch"])
 
 function pinned(entry: CargoPackage, version: string, owned: OwnedLocaleSource | undefined) {
   const identity = sourceIdentity(version)

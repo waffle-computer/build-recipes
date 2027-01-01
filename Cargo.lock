@@ -2069,7 +2069,6 @@ dependencies = [
 [[package]]
 name = "uu_touch"
 version = "0.13.0"
-source = "git+https://github.com/uutils/coreutils?rev=07763857f6b9a547742a994b58aef0ccd036198b#07763857f6b9a547742a994b58aef0ccd036198b"
 dependencies = [
  "clap",
  "filetime",
@@ -2078,6 +2077,7 @@ dependencies = [
  "libc",
  "parse_datetime",
  "rustix",
+ "tempfile",
  "thiserror",
  "uucore 0.13.0",
  "windows-sys",
