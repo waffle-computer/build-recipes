@@ -21,8 +21,7 @@ export const sourceLock: SourceLock = JSON.parse(
 export const upstreamArchive = pinnedArchive(FAMILY.DIFFUTILS, sourceLock.upstream)
 export const workspaceRoot = resolve(packageRoot, "../..")
 export const source = resolve(packageRoot, ".sources/diffutils")
-export const buildDirectory = resolve(packageRoot, ".build/build")
-export const releaseDirectory = resolve(buildDirectory, "src")
+export const buildRoot = resolve(packageRoot, ".build")
 export const familyRecipe = {
   root: workspaceRoot,
   waffle: runtimeBuildInputs().root,

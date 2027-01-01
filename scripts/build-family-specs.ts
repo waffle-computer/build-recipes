@@ -549,16 +549,14 @@ export function buildFamilySpecs(): Readonly<Record<OnboardedFamily, FamilyProdu
           cwd: pkgDir("diffutils"),
         },
       ],
-      rawRoutes: [
-        {
-          routeId: "diffutils-gnu-c",
-          wasmPath: resolve(pkgDir("diffutils"), ".build/build/src/diff"),
-        },
-        {
-          routeId: "diffutils-gnu-c",
-          wasmPath: resolve(pkgDir("diffutils"), ".build/build/src/cmp"),
-        },
-      ],
+      rawRoutes: LINKED_ARTIFACTS.filter(
+        ({ packageName }) => packageName === FAMILY.DIFFUTILS,
+      ).flatMap(({ id, commands }) =>
+        commands.map((name) => ({
+          routeId: id,
+          wasmPath: resolve(pkgDir(FAMILY.DIFFUTILS), ".build/raw", name),
+        })),
+      ),
     },
     findutils: {
       family: "findutils",
