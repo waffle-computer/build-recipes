@@ -222,7 +222,15 @@ function familyOwnArchives(
       },
     ]
   }
-  if (family === FAMILY.BINUTILS || family === FAMILY.DIFFUTILS || family === FAMILY.GZIP || family === FAMILY.JQ || family === FAMILY.PATCH || family === FAMILY.SED || family === FAMILY.SQLITE3) {
+  if (
+    family === FAMILY.BINUTILS ||
+    family === FAMILY.DIFFUTILS ||
+    family === FAMILY.GZIP ||
+    family === FAMILY.JQ ||
+    family === FAMILY.PATCH ||
+    family === FAMILY.SED ||
+    family === FAMILY.SQLITE3
+  ) {
     return [pinnedArchive(family, (lock as { upstream: ArchivePin }).upstream)]
   }
   if (family === FAMILY.UTIL_LINUX) {
