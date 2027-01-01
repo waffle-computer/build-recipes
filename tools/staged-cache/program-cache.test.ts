@@ -204,6 +204,7 @@ describe("staged program cache keys and snapshots", () => {
     expect(stagedProgramFamilies).toContain(FAMILY.FASTFETCH)
     expect(stagedProgramFamilies).toContain(FAMILY.FILE)
     expect(stagedProgramFamilies).toContain(FAMILY.GZIP)
+    expect(stagedProgramFamilies).toContain(FAMILY.LIBARCHIVE)
     expect(stagedProgramFamilies).toContain(FAMILY.PATCH)
     expect(stagedProgramFamilies).toContain(FAMILY.SED)
     expect(stagedProgramFamilies).toContain(FAMILY.SQLITE3)

@@ -75,6 +75,7 @@ function offlineRawRebuild(
   return (context) => {
     const sysroot = context.sysroots.get(target)
     assert.ok(sysroot, `Offline raw rebuild for ${family} missing hydrated ${target} sysroot`)
+    const names = programs ?? RELEASE_PROGRAMS[family]
     const wasmFile = (program: string) => join(context.outputDir, `${program}.wasm`)
     context.runOfflineCommand(
       "node",
@@ -82,13 +83,13 @@ function offlineRawRebuild(
         `packages/${family}/scripts/build-${family}.ts`,
         "--raw-only",
         "--out",
-        programs ? context.outputDir : wasmFile(family),
+        programs ? context.outputDir : wasmFile(names[0]!),
         "--sysroot",
         sysroot,
       ],
       { cwd: context.hydratedRoot, stdio: "inherit" },
     )
-    return (programs ?? [family]).map((program) => ({ routeId, wasmPath: wasmFile(program) }))
+    return names.map((program) => ({ routeId, wasmPath: wasmFile(program) }))
   }
 }
 
@@ -100,6 +101,7 @@ function singleProgramSpec(
     | typeof FAMILY.FASTFETCH
     | typeof FAMILY.FILE
     | typeof FAMILY.GZIP
+    | typeof FAMILY.LIBARCHIVE
     | typeof FAMILY.PATCH
     | typeof FAMILY.SED
     | typeof FAMILY.SQLITE3
@@ -982,6 +984,7 @@ export function buildFamilySpecs(): Readonly<Record<OnboardedFamily, FamilyProdu
       ],
     },
     [FAMILY.LESS]: oneRouteSpec(FAMILY.LESS, wasiTarget, RELEASE_PROGRAMS[FAMILY.LESS]),
+    [FAMILY.LIBARCHIVE]: singleProgramSpec(FAMILY.LIBARCHIVE, wasiTarget),
     python: {
       family: "python",
       prepareSteps: [
