@@ -1,0 +1,19 @@
+{
+  "schemaVersion": 1,
+  "upstream": {
+    "name": "GNU Binutils",
+    "version": "2.47",
+    "repository": "https://sourceware.org/git/binutils-gdb.git",
+    "archive": "https://ftp.gnu.org/gnu/binutils/binutils-2.47.tar.xz",
+    "archiveSha256": "154ab23b60070e8f27013c22977f1129425d67d1e8acd6e13010e617811e4cff",
+    "archiveBytes": 29034716,
+    "license": "GPL-3.0-or-later AND GPL-2.0-or-later AND LGPL-2.1-or-later AND LGPL-2.0-or-later AND BSD-3-Clause",
+    "bundled": {
+      "zlib": {
+        "name": "zlib",
+        "version": "1.3.1",
+        "license": "Zlib"
+      }
+    }
+  }
+}

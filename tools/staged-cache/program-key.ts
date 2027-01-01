@@ -283,6 +283,27 @@ export const familyKeySpecs: Readonly<Record<StagedProgramFamily, FamilyKeySpec>
       "scripts/shell-wasi-harness.ts",
     ]),
   },
+  [FAMILY.BINUTILS]: {
+    family: FAMILY.BINUTILS,
+    targets: [wasiTarget],
+    needsCargo: false,
+    needsNativeCc: true,
+    needsBison: false,
+    needsCmakeNinja: false,
+    needsLocales: false,
+    needsPythonDriver: false,
+    requiredAnchors: ["setup-tools", "program-sdk", "program-optimizer", "wasi-libc-cache"],
+    trackedInputPaths: sharedBaseInputs.concat([
+      ".github/actions/ubuntu-main-archive",
+      ".github/actions/wasi-sdk",
+      "scripts/download-upstream-archives.ts",
+      "scripts/provision-wasi-libc.ts",
+      "tools/libtool-flags.ts",
+      "tools/pinned-source.ts",
+      "tools/release-schema.ts",
+      `packages/${FAMILY.BINUTILS}`,
+    ]),
+  },
   [FAMILY.BTOP]: {
     family: FAMILY.BTOP,
     targets: [WASI_THREADS_TARGET],
@@ -432,6 +453,7 @@ export const familyKeySpecs: Readonly<Record<StagedProgramFamily, FamilyKeySpec>
     trackedInputPaths: sharedBaseInputs.concat([
       ".github/actions/ubuntu-main-archive",
       "packages/jq",
+      "tools/libtool-flags.ts",
     ]),
   },
   python: {

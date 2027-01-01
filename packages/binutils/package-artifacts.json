@@ -1,0 +1,18 @@
+{
+  "files": [
+    "dist/strings.wasm",
+    "dist/strings-program.json",
+    "dist/strings.wasm.gz",
+    "dist/strings.wasm.br",
+    "dist/strings.sizes.json",
+    "dist/THIRD_PARTY_NOTICES.txt"
+  ],
+  "programs": [
+    {
+      "id": "strings",
+      "target": "wasm32-wasip1",
+      "path": "/usr/bin/strings",
+      "aliases": []
+    }
+  ]
+}
