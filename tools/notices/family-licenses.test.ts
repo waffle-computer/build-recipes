@@ -14,6 +14,9 @@ const REPO_ROOT = resolve(import.meta.dirname, "../..")
 const LGPL_NAME = /GNU (?:Lesser|Library) General Public License/i
 const LGPL_VERSION =
   /GNU (?:Lesser|Library) General Public License(?: as published by the Free Software Foundation)?[;,]? (?:either )?version (\d(?:\.\d)?)|version (\d(?:\.\d)?) of the GNU (?:Lesser|Library) General Public License/gi
+/** Then the license lets everyone choose any published version, and the first "Lesser" one is 2.1. */
+const LGPL_WITHOUT_VERSION = /under the terms of the GNU Lesser General Public License\. /i
+const FIRST_LESSER_VERSION = "2.1"
 const DECLARED_FOR: Readonly<Record<string, string>> = {
   "2": "LGPL-2.0-or-later",
   "2.0": "LGPL-2.0-or-later",
@@ -28,6 +31,7 @@ function namedVersions(notice: string): string[] {
     text.matchAll(LGPL_VERSION),
     ([, after, before]) => after ?? before ?? "",
   )
+  if (versions.length === 0 && LGPL_WITHOUT_VERSION.test(text)) return [FIRST_LESSER_VERSION]
   assert.ok(versions.length > 0 || !LGPL_NAME.test(text), `No LGPL version is read from: ${notice}`)
   return versions
 }
@@ -66,6 +70,9 @@ test("finds the LGPL versions in wrapped comments", () => {
   expect(lgplLicenses(notices)).toEqual(["LGPL-2.1-or-later", "LGPL-2.0-or-later"])
   const reversed = "under version 2.1 of the GNU Lesser General Public License"
   expect(lgplLicenses(reversed)).toEqual(["LGPL-2.1-or-later"])
+  const unversioned =
+    " * under the terms of the\n * GNU Lesser General Public License.\n *\n * (based on list.h)"
+  expect(lgplLicenses(unversioned)).toEqual(["LGPL-2.1-or-later"])
 })
 
 test("fails on a notice that names the LGPL in words it does not know", () => {

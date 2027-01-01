@@ -1,0 +1,28 @@
+{
+  "files": [
+    "dist/column.wasm",
+    "dist/column-program.json",
+    "dist/column.wasm.gz",
+    "dist/column.wasm.br",
+    "dist/rev.wasm",
+    "dist/rev-program.json",
+    "dist/rev.wasm.gz",
+    "dist/rev.wasm.br",
+    "dist/util-linux.sizes.json",
+    "dist/THIRD_PARTY_NOTICES.txt"
+  ],
+  "programs": [
+    {
+      "id": "column",
+      "target": "wasm32-wasip1",
+      "path": "/usr/bin/column",
+      "aliases": []
+    },
+    {
+      "id": "rev",
+      "target": "wasm32-wasip1",
+      "path": "/usr/bin/rev",
+      "aliases": []
+    }
+  ]
+}

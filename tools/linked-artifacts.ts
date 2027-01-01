@@ -261,6 +261,12 @@ export const LINKED_ARTIFACTS: readonly LinkedRoute[] = [
     commands: [FAMILY.TREE],
     target: wasiTarget,
   },
+  {
+    id: "util-linux-upstream-c",
+    packageName: FAMILY.UTIL_LINUX,
+    commands: ["column", "rev"],
+    target: wasiTarget,
+  },
 ]
 
 function resolveCanonicalCommand(route: LinkedRoute, rawOrCanonical: string): string {

@@ -31,6 +31,7 @@ export const UPSTREAM_ARCHIVE_FAMILIES = [
   FAMILY.SQLITE3,
   FAMILY.TAR,
   FAMILY.TREE,
+  FAMILY.UTIL_LINUX,
 ] as const
 
 /** What every GPU stack build fetches as an archive: libepoxy and the Wayland SDK's upstreams. */
@@ -211,6 +212,10 @@ function familyOwnArchives(
   }
   if (family === FAMILY.BINUTILS || family === FAMILY.DIFFUTILS || family === FAMILY.GZIP || family === FAMILY.JQ || family === FAMILY.SQLITE3) {
     return [pinnedArchive(family, (lock as { upstream: ArchivePin }).upstream)]
+  }
+  if (family === FAMILY.UTIL_LINUX) {
+    const { archive } = (lock as { upstream: { archive: PinnedUpstreamArchive } }).upstream
+    return [{ ...archive, bytes: assertPositiveArchiveBytes(archive.bytes, family) }]
   }
   const { upstream } = lock as { readonly upstream: Readonly<Record<string, ArchivePin>> }
   return pinnedArchives(family, upstream)

@@ -27,6 +27,7 @@ export const stagedProgramFamilies = [
   FAMILY.SQLITE3,
   FAMILY.TAR,
   FAMILY.TREE,
+  FAMILY.UTIL_LINUX,
 ] as const
 
 export type StagedProgramFamily = (typeof stagedProgramFamilies)[number]
