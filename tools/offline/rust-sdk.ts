@@ -1,8 +1,13 @@
 import assert from "node:assert/strict"
 import { execFileSync } from "node:child_process"
 import { existsSync, readFileSync, realpathSync } from "node:fs"
-import { delimiter, dirname, join } from "node:path"
-import { installRustSdk } from "@waffle-os/runtime/tooling"
+import { delimiter, dirname, join, resolve } from "node:path"
+import {
+  installRustSdk,
+  readWasiLibcPin,
+  runtimeBuildInputs,
+  WASI_THREADS_TARGET,
+} from "@waffle-os/runtime/tooling"
 import { LINKED_LIBRARY, verifyLibraryNotices } from "../notices/library-notices.ts"
 import { withCargoHome } from "./build-paths.ts"
 import { assertCratesKept, keepCrateArchives, type CrateMetadata } from "./crate-archives.ts"
@@ -15,6 +20,9 @@ export const RUST_TARGET = "wasm32-unknown-waffle-threads"
  */
 const INSTALLATION = ".waffle-rust-sdk"
 const LOCKFILE = "Cargo.lock"
+/** Where `scripts/provision-wasi-libc.ts` keeps the archives that it has checked. */
+const LIBC_ARCHIVES = resolve(import.meta.dirname, "../../.waffle-cache/wasi-libc/archives")
+const LIBC_ARCHIVE_ENV = "WAFFLE_WASI_LIBC_ARCHIVE"
 
 /** The parts of `cargo waffle config` that a recipe reads. */
 interface SdkInputs {
@@ -41,10 +49,18 @@ const output = (command: string, args: readonly string[], cwd: string, env: Node
     stdio: ["ignore", "pipe", "inherit"],
   })
 
+/** The SDK installs a C library of its own. CI has downloaded it before and gives the build no token for another time. */
+function libcArchive(): NodeJS.ProcessEnv {
+  const pin = readWasiLibcPin(runtimeBuildInputs().root)
+  const { asset, sha256 } = pin.sysroots[WASI_THREADS_TARGET]
+  const archive = join(LIBC_ARCHIVES, `${sha256}-${asset}`)
+  return existsSync(archive) ? { [LIBC_ARCHIVE_ENV]: archive } : {}
+}
+
 /** The Rust SDK of the locked runtime, for the program in `source`. */
 export async function rustSdk(source: string, offline: boolean): Promise<RustSdk> {
   const sdk = await installRustSdk({ directory: join(source, INSTALLATION), offline })
-  const env = withCargoHome(process.env)
+  const env = { ...withCargoHome(process.env), ...libcArchive() }
   env.PATH = [sdk.bin, env.PATH].join(delimiter)
   const args = [join(sdk.root, "tools/rust-sdk/ports.ts")].concat(offline ? ["--offline"] : [])
   const ports = output("bun", args, sdk.root, env).trim()

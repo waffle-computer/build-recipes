@@ -116,7 +116,11 @@ describe("CI workflow security and gate invariants", () => {
     expect(buildFamily).toContain("uses: ./.github/actions/wasi-sdk")
     expect(buildFamily).toContain("uses: ./.github/actions/python-driver")
     expect(buildFamily).toContain(
-      "target: ${{ (inputs.family == 'btop' || inputs.family == 'xan') && 'wasm32-wasip1-threads'",
+      "target: ${{ inputs.family == 'btop' && 'wasm32-wasip1-threads' ||",
+    )
+    // xan is a program with threads, and its tests compile helpers without.
+    expect(buildFamily).toContain(
+      "inputs.family == 'xan') && 'wasm32-wasip1,wasm32-wasip1-threads'",
     )
     expect(buildFamily).toContain("cxx: ${{ (inputs.family == 'btop'")
     expect(buildFamily).toContain("scripts/download-upstream-archives.ts")
