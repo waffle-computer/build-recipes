@@ -1,4 +1,5 @@
 import { describe, expect, setDefaultTimeout, test } from "bun:test"
+import assert from "node:assert/strict"
 import { execFileSync } from "node:child_process"
 import {
   existsSync,
@@ -206,7 +207,10 @@ describe("staged program cache keys and snapshots", () => {
     expect(stagedProgramFamilies).toContain(FAMILY.PATCH)
     expect(stagedProgramFamilies).toContain(FAMILY.SQLITE3)
     // Coreutils has a staged cache of its own.
-    expect(stagedProgramFamilies.length).toBe(CANONICAL_FAMILIES.length - 1)
+    assert.deepEqual(
+      stagedProgramFamilies,
+      CANONICAL_FAMILIES.filter((item) => item !== FAMILY.COREUTILS),
+    )
 
     const baseOpts = {
       root: REPO_ROOT,

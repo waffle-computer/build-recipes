@@ -974,6 +974,7 @@ export function buildFamilySpecs(): Readonly<Record<OnboardedFamily, FamilyProdu
         },
       ],
     },
+    [FAMILY.LESS]: oneRouteSpec(FAMILY.LESS, wasiTarget, RELEASE_PROGRAMS[FAMILY.LESS]),
     python: {
       family: "python",
       prepareSteps: [

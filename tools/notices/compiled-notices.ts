@@ -42,6 +42,7 @@ const COMMENT_SYNTAX: ReadonlyMap<string, CommentStyle> = new Map(
     ".S",
     ".y",
     ".yy",
+    ".uni",
   ]
     .map((extension): [string, CommentStyle] => [extension, C_COMMENT])
     .concat(
