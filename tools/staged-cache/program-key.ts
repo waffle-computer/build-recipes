@@ -94,6 +94,8 @@ export interface ProgramStagedKeyOptions {
 const workspaceRoot = resolve(import.meta.dirname, "../..")
 
 export const SHARED_ROOT_SOURCE_FILES: readonly string[] = [
+  "LICENSE",
+  "REBUILDING.md",
   "waffle-sdk.lock.json",
   "package.json",
   "bun.lock",
