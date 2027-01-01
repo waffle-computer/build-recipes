@@ -203,6 +203,7 @@ describe("staged program cache keys and snapshots", () => {
     expect(stagedProgramFamilies).toContain(FAMILY.FASTFETCH)
     expect(stagedProgramFamilies).toContain(FAMILY.FILE)
     expect(stagedProgramFamilies).toContain(FAMILY.GZIP)
+    expect(stagedProgramFamilies).toContain(FAMILY.PATCH)
     expect(stagedProgramFamilies).toContain(FAMILY.SQLITE3)
     // Coreutils has a staged cache of its own.
     expect(stagedProgramFamilies.length).toBe(CANONICAL_FAMILIES.length - 1)
