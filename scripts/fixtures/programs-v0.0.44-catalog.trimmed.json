@@ -1,0 +1,449 @@
+{
+  "schema": "waffle-program-release/6",
+  "operation": "publish",
+  "tag": "programs-v0.0.44",
+  "version": "0.0.44",
+  "sourceCommit": "e4536939ff35143290fa0732639be6c56b67d934",
+  "dirty": false,
+  "tagState": "clean-annotated",
+  "assetBase": "https://packages.waffleos.dev/v1/program-releases/programs-v0.0.44/",
+  "runtime": {
+    "name": "@waffle-os/runtime",
+    "version": "0.0.213",
+    "url": "https://registry.npmjs.org/@waffle-os/runtime/-/runtime-0.0.213.tgz",
+    "bytes": 5152205,
+    "sha256": "39749d718939cd8ffc4458c71a65c639442cc866522d34e1539def28501129e9",
+    "waffleHostInterface": 11,
+    "commit": "5448f312f2ecf66b2c5e446a7c04d39ca777f821"
+  },
+  "wafflify": {
+    "target": "x86_64-unknown-linux-musl",
+    "tag": "@waffle-os/relay@0.0.213",
+    "archive": {
+      "filename": "wafflify-x86_64-unknown-linux-musl.tar.gz",
+      "bytes": 1187789,
+      "sha256": "c6b8307f8e83582a3acaaffc1b5bf4007d4b1eab1be143b051644c67e275299e",
+      "mediaType": "application/gzip"
+    },
+    "revision": 8,
+    "interruptRevision": 61
+  },
+  "licenseGate": {
+    "passed": true,
+    "basePolicy": "permissive",
+    "families": [
+      {
+        "family": "awk",
+        "category": "permissive",
+        "expression": "BSD-2-Clause AND BSD-3-Clause AND CC0-1.0 AND ISC AND LicenseRef-Lucent-One-True-Awk AND LicenseRef-Lucent-Plan-9-UTF AND MIT AND SunPro"
+      },
+      {
+        "family": "bash",
+        "category": "copyleft",
+        "expression": "BSD-2-Clause AND BSD-3-Clause AND CC0-1.0 AND GPL-3.0-or-later AND ISC AND LGPL-2.1-or-later AND MIT AND SunPro"
+      },
+      {
+        "family": "btop",
+        "category": "permissive",
+        "expression": "Apache-2.0 AND Apache-2.0 WITH LLVM-exception AND BSD-2-Clause AND BSD-3-Clause AND CC0-1.0 AND ISC AND MIT AND SunPro AND Unicode-3.0"
+      },
+      {
+        "family": "coreutils",
+        "category": "permissive",
+        "expression": "Apache-2.0 AND Apache-2.0 WITH LLVM-exception AND BSD-2-Clause AND BSD-3-Clause AND CC0-1.0 AND ISC AND MIT AND SunPro AND Unicode-3.0 AND X11-distribute-modifications-variant AND Zlib"
+      },
+      {
+        "family": "dash",
+        "category": "copyleft",
+        "expression": "BSD-2-Clause AND BSD-3-Clause AND CC0-1.0 AND GPL-2.0-or-later AND ISC AND MIT AND SunPro"
+      },
+      {
+        "family": "diffutils",
+        "category": "copyleft",
+        "expression": "BSD-2-Clause AND BSD-3-Clause AND CC0-1.0 AND GPL-2.0-or-later AND GPL-3.0-or-later AND ISC AND LGPL-2.0-or-later AND LGPL-2.1-or-later AND LGPL-3.0-or-later AND MIT AND SunPro"
+      },
+      {
+        "family": "fastfetch",
+        "category": "permissive",
+        "expression": "BSD-2-Clause AND BSD-3-Clause AND CC0-1.0 AND ISC AND MIT AND SunPro"
+      },
+      {
+        "family": "findutils",
+        "category": "permissive",
+        "expression": "Apache-2.0 AND Apache-2.0 WITH LLVM-exception AND BSD-2-Clause AND BSD-3-Clause AND CC0-1.0 AND ISC AND MIT AND SunPro AND Unicode-3.0"
+      },
+      {
+        "family": "git-wasi",
+        "category": "copyleft",
+        "expression": "BSD-2-Clause AND BSD-3-Clause AND CC0-1.0 AND GPL-2.0-only AND ISC AND LGPL-2.1-or-later AND MIT AND SunPro AND Zlib"
+      },
+      {
+        "family": "grep",
+        "category": "permissive",
+        "expression": "BSD-2-Clause AND BSD-3-Clause AND CC0-1.0 AND ISC AND MIT AND SunPro"
+      },
+      {
+        "family": "hostctl",
+        "category": "permissive",
+        "expression": "Apache-2.0 WITH LLVM-exception AND BSD-2-Clause AND BSD-3-Clause AND CC0-1.0 AND ISC AND MIT AND SunPro AND Unicode-3.0"
+      },
+      {
+        "family": "init",
+        "category": "permissive",
+        "expression": "Apache-2.0 WITH LLVM-exception AND BSD-2-Clause AND BSD-3-Clause AND CC0-1.0 AND ISC AND MIT AND SunPro AND Unicode-3.0"
+      },
+      {
+        "family": "jq",
+        "category": "permissive",
+        "expression": "BSD-2-Clause AND BSD-3-Clause AND CC0-1.0 AND ICU AND ISC AND MIT AND SunPro"
+      },
+      {
+        "family": "python",
+        "category": "permissive",
+        "expression": "BSD-2-Clause AND BSD-3-Clause AND CC0-1.0 AND ISC AND MIT AND PSF-2.0 AND SunPro AND Zlib AND blessing AND bzip2-1.0.6"
+      },
+      {
+        "family": "ripgrep",
+        "category": "permissive",
+        "expression": "Apache-2.0 WITH LLVM-exception AND BSD-2-Clause AND BSD-3-Clause AND CC0-1.0 AND ISC AND MIT AND SunPro AND Unicode-3.0"
+      },
+      {
+        "family": "sed",
+        "category": "permissive",
+        "expression": "Apache-2.0 AND Apache-2.0 WITH LLVM-exception AND BSD-2-Clause AND BSD-3-Clause AND CC0-1.0 AND ISC AND MIT AND SunPro AND Unicode-3.0"
+      },
+      {
+        "family": "tar",
+        "category": "permissive",
+        "expression": "0BSD AND BSD-2-Clause AND BSD-3-Clause AND CC0-1.0 AND ISC AND MIT AND SunPro AND Zlib"
+      }
+    ]
+  },
+  "baseFamilies": ["coreutils", "findutils", "grep", "ripgrep", "sed"],
+  "families": [
+    {
+      "name": "awk",
+      "sourceDirectory": "packages/awk",
+      "sourceTree": "d789067e5ae8c59742436e2ec91c2870cc90be74",
+      "waffleHostInterface": 11,
+      "programs": [
+        {
+          "id": "awk",
+          "target": "wasm32-wasip1",
+          "path": "/usr/bin/awk",
+          "aliases": ["/bin/awk"],
+          "wasm": "awk.wasm",
+          "gzip": "awk.wasm.gz",
+          "brotli": "awk.wasm.br",
+          "copies": [],
+          "derivation": "awk-program.json",
+          "prepared": {
+            "revision": 8,
+            "source": {
+              "bytes": 162061,
+              "sha256": "9788b912a0d39439af028a13c9c89af298a35ad8a422ef1a2100fd4188c50088"
+            },
+            "output": {
+              "bytes": 174053,
+              "sha256": "2762bc186f8f6ce788236848af66e4317084b3a05ad5a3b3de6412cd8a8d71fa"
+            },
+            "profile": "ordinary",
+            "fork": null,
+            "functions": [[31, 26, 268]]
+          }
+        }
+      ],
+      "artifacts": [
+        {
+          "filename": "awk-license-LICENSE.txt",
+          "bytes": 1161,
+          "sha256": "200230e6fbeee50b17faec485fe3018dac0d224e02ef5eda6ed65e4c809d933b",
+          "mediaType": "text/plain; charset=utf-8",
+          "path": "LICENSE"
+        },
+        {
+          "filename": "awk-license-plan9port-rune-LICENSE.txt",
+          "bytes": 751,
+          "sha256": "7e2c71faa03d96cf25b6ea2c93a58de6b659dcc3eac9d42d189cd9035aa91272",
+          "mediaType": "text/plain; charset=utf-8",
+          "path": "licenses/plan9port-rune-LICENSE.txt"
+        },
+        {
+          "filename": "awk-NOTICES.txt",
+          "bytes": 103342,
+          "sha256": "0d2d2b3e0d4728bf3305c87331fba298286af7dcb4e687e13ee0a8c04ec3c6f1",
+          "mediaType": "text/plain; charset=utf-8",
+          "path": "dist/THIRD_PARTY_NOTICES.txt"
+        },
+        {
+          "filename": "awk-program.json",
+          "bytes": 3893,
+          "sha256": "90cceeaeea3301ef7db822e7cfc1079854c2c00a43bdd82e3dca11956994c6ef",
+          "mediaType": "application/json",
+          "path": "dist/awk-program.json"
+        },
+        {
+          "filename": "awk.wasm",
+          "bytes": 174053,
+          "sha256": "2762bc186f8f6ce788236848af66e4317084b3a05ad5a3b3de6412cd8a8d71fa",
+          "mediaType": "application/wasm",
+          "path": "dist/awk.wasm"
+        },
+        {
+          "filename": "awk.wasm.br",
+          "bytes": 64937,
+          "sha256": "261a5657b67dd3fd9743eb74009b7912bca93548b553fba33dfa8ddc8f093764",
+          "mediaType": "application/octet-stream",
+          "path": "dist/awk.wasm.br"
+        },
+        {
+          "filename": "awk.wasm.gz",
+          "bytes": 74372,
+          "sha256": "7d74a2364637f5fbffa0f5af1f3438734fbff62164d69c5e1e2e3193ce677aaf",
+          "mediaType": "application/gzip",
+          "path": "dist/awk.wasm.gz"
+        }
+      ],
+      "spdx": {
+        "schema": "waffle-spdx-closure/1",
+        "policy": "permissive",
+        "inBaseClosure": false,
+        "declaredSpdx": "MIT",
+        "selectedBranches": [
+          "BSD-2-Clause",
+          "BSD-3-Clause",
+          "CC0-1.0",
+          "ISC",
+          "LicenseRef-Lucent-One-True-Awk",
+          "LicenseRef-Lucent-Plan-9-UTF",
+          "MIT",
+          "SunPro"
+        ],
+        "effectiveSpdx": "BSD-2-Clause AND BSD-3-Clause AND CC0-1.0 AND ISC AND LicenseRef-Lucent-One-True-Awk AND LicenseRef-Lucent-Plan-9-UTF AND MIT AND SunPro",
+        "category": "permissive",
+        "licenseTexts": [
+          {
+            "path": "awk-license-LICENSE.txt",
+            "bytes": 1161,
+            "sha256": "200230e6fbeee50b17faec485fe3018dac0d224e02ef5eda6ed65e4c809d933b"
+          },
+          {
+            "path": "awk-license-plan9port-rune-LICENSE.txt",
+            "bytes": 751,
+            "sha256": "7e2c71faa03d96cf25b6ea2c93a58de6b659dcc3eac9d42d189cd9035aa91272"
+          },
+          {
+            "path": "awk-NOTICES.txt",
+            "bytes": 103342,
+            "sha256": "0d2d2b3e0d4728bf3305c87331fba298286af7dcb4e687e13ee0a8c04ec3c6f1"
+          }
+        ],
+        "components": [
+          {
+            "name": "awk",
+            "version": "0.0.0",
+            "role": "package",
+            "source": null,
+            "declaredSpdx": "MIT",
+            "selectedBranches": ["MIT"],
+            "effectiveSpdx": "MIT",
+            "category": "permissive",
+            "licenseTexts": [
+              {
+                "path": "awk-license-LICENSE.txt",
+                "sha256": "200230e6fbeee50b17faec485fe3018dac0d224e02ef5eda6ed65e4c809d933b"
+              }
+            ]
+          },
+          {
+            "name": "The One True Awk",
+            "version": "20260426",
+            "role": "upstream",
+            "source": null,
+            "declaredSpdx": "LicenseRef-Lucent-One-True-Awk",
+            "selectedBranches": ["LicenseRef-Lucent-One-True-Awk"],
+            "effectiveSpdx": "LicenseRef-Lucent-One-True-Awk",
+            "category": "permissive",
+            "licenseTexts": [
+              {
+                "path": "awk-license-LICENSE.txt",
+                "sha256": "200230e6fbeee50b17faec485fe3018dac0d224e02ef5eda6ed65e4c809d933b"
+              }
+            ]
+          },
+          {
+            "name": "Plan 9 from User Space rune.c",
+            "version": "fa325e9b42b0bdfb48857d1958d9fb7ceac55151",
+            "role": "upstream",
+            "source": null,
+            "declaredSpdx": "LicenseRef-Lucent-Plan-9-UTF",
+            "selectedBranches": ["LicenseRef-Lucent-Plan-9-UTF"],
+            "effectiveSpdx": "LicenseRef-Lucent-Plan-9-UTF",
+            "category": "permissive",
+            "licenseTexts": [
+              {
+                "path": "awk-license-plan9port-rune-LICENSE.txt",
+                "sha256": "7e2c71faa03d96cf25b6ea2c93a58de6b659dcc3eac9d42d189cd9035aa91272"
+              }
+            ]
+          },
+          {
+            "name": "wasi-libc",
+            "version": "waffle-v0.4.35+bb4d1c9ba587",
+            "role": "wasi-libc",
+            "source": "https://github.com/waffle-computer/wasi-libc/releases/download/waffle-v0.4.35/waffle-wasi-libc-source-waffle-v0.4.35.tar.gz",
+            "declaredSpdx": "(Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT) AND MIT AND BSD-2-Clause AND BSD-3-Clause AND ISC AND SunPro AND CC0-1.0",
+            "selectedBranches": ["BSD-2-Clause", "BSD-3-Clause", "CC0-1.0", "ISC", "MIT", "SunPro"],
+            "effectiveSpdx": "BSD-2-Clause AND BSD-3-Clause AND CC0-1.0 AND ISC AND MIT AND SunPro",
+            "category": "permissive",
+            "licenseTexts": [
+              {
+                "path": "awk-NOTICES.txt",
+                "sha256": "0d2d2b3e0d4728bf3305c87331fba298286af7dcb4e687e13ee0a8c04ec3c6f1"
+              }
+            ]
+          }
+        ],
+        "artifacts": [
+          {
+            "path": "awk-license-LICENSE.txt",
+            "bytes": 1161,
+            "sha256": "200230e6fbeee50b17faec485fe3018dac0d224e02ef5eda6ed65e4c809d933b",
+            "effectiveSpdx": "BSD-2-Clause AND BSD-3-Clause AND CC0-1.0 AND ISC AND LicenseRef-Lucent-One-True-Awk AND LicenseRef-Lucent-Plan-9-UTF AND MIT AND SunPro",
+            "selectedBranches": [
+              "BSD-2-Clause",
+              "BSD-3-Clause",
+              "CC0-1.0",
+              "ISC",
+              "LicenseRef-Lucent-One-True-Awk",
+              "LicenseRef-Lucent-Plan-9-UTF",
+              "MIT",
+              "SunPro"
+            ],
+            "category": "permissive",
+            "componentCount": 4
+          },
+          {
+            "path": "awk-license-plan9port-rune-LICENSE.txt",
+            "bytes": 751,
+            "sha256": "7e2c71faa03d96cf25b6ea2c93a58de6b659dcc3eac9d42d189cd9035aa91272",
+            "effectiveSpdx": "BSD-2-Clause AND BSD-3-Clause AND CC0-1.0 AND ISC AND LicenseRef-Lucent-One-True-Awk AND LicenseRef-Lucent-Plan-9-UTF AND MIT AND SunPro",
+            "selectedBranches": [
+              "BSD-2-Clause",
+              "BSD-3-Clause",
+              "CC0-1.0",
+              "ISC",
+              "LicenseRef-Lucent-One-True-Awk",
+              "LicenseRef-Lucent-Plan-9-UTF",
+              "MIT",
+              "SunPro"
+            ],
+            "category": "permissive",
+            "componentCount": 4
+          },
+          {
+            "path": "awk-NOTICES.txt",
+            "bytes": 103342,
+            "sha256": "0d2d2b3e0d4728bf3305c87331fba298286af7dcb4e687e13ee0a8c04ec3c6f1",
+            "effectiveSpdx": "BSD-2-Clause AND BSD-3-Clause AND CC0-1.0 AND ISC AND LicenseRef-Lucent-One-True-Awk AND LicenseRef-Lucent-Plan-9-UTF AND MIT AND SunPro",
+            "selectedBranches": [
+              "BSD-2-Clause",
+              "BSD-3-Clause",
+              "CC0-1.0",
+              "ISC",
+              "LicenseRef-Lucent-One-True-Awk",
+              "LicenseRef-Lucent-Plan-9-UTF",
+              "MIT",
+              "SunPro"
+            ],
+            "category": "permissive",
+            "componentCount": 4
+          },
+          {
+            "path": "awk-program.json",
+            "bytes": 3893,
+            "sha256": "90cceeaeea3301ef7db822e7cfc1079854c2c00a43bdd82e3dca11956994c6ef",
+            "effectiveSpdx": "BSD-2-Clause AND BSD-3-Clause AND CC0-1.0 AND ISC AND LicenseRef-Lucent-One-True-Awk AND LicenseRef-Lucent-Plan-9-UTF AND MIT AND SunPro",
+            "selectedBranches": [
+              "BSD-2-Clause",
+              "BSD-3-Clause",
+              "CC0-1.0",
+              "ISC",
+              "LicenseRef-Lucent-One-True-Awk",
+              "LicenseRef-Lucent-Plan-9-UTF",
+              "MIT",
+              "SunPro"
+            ],
+            "category": "permissive",
+            "componentCount": 4
+          },
+          {
+            "path": "awk.wasm",
+            "bytes": 174053,
+            "sha256": "2762bc186f8f6ce788236848af66e4317084b3a05ad5a3b3de6412cd8a8d71fa",
+            "effectiveSpdx": "BSD-2-Clause AND BSD-3-Clause AND CC0-1.0 AND ISC AND LicenseRef-Lucent-One-True-Awk AND LicenseRef-Lucent-Plan-9-UTF AND MIT AND SunPro",
+            "selectedBranches": [
+              "BSD-2-Clause",
+              "BSD-3-Clause",
+              "CC0-1.0",
+              "ISC",
+              "LicenseRef-Lucent-One-True-Awk",
+              "LicenseRef-Lucent-Plan-9-UTF",
+              "MIT",
+              "SunPro"
+            ],
+            "category": "permissive",
+            "componentCount": 4
+          },
+          {
+            "path": "awk.wasm.br",
+            "bytes": 64937,
+            "sha256": "261a5657b67dd3fd9743eb74009b7912bca93548b553fba33dfa8ddc8f093764",
+            "effectiveSpdx": "BSD-2-Clause AND BSD-3-Clause AND CC0-1.0 AND ISC AND LicenseRef-Lucent-One-True-Awk AND LicenseRef-Lucent-Plan-9-UTF AND MIT AND SunPro",
+            "selectedBranches": [
+              "BSD-2-Clause",
+              "BSD-3-Clause",
+              "CC0-1.0",
+              "ISC",
+              "LicenseRef-Lucent-One-True-Awk",
+              "LicenseRef-Lucent-Plan-9-UTF",
+              "MIT",
+              "SunPro"
+            ],
+            "category": "permissive",
+            "componentCount": 4
+          },
+          {
+            "path": "awk.wasm.gz",
+            "bytes": 74372,
+            "sha256": "7d74a2364637f5fbffa0f5af1f3438734fbff62164d69c5e1e2e3193ce677aaf",
+            "effectiveSpdx": "BSD-2-Clause AND BSD-3-Clause AND CC0-1.0 AND ISC AND LicenseRef-Lucent-One-True-Awk AND LicenseRef-Lucent-Plan-9-UTF AND MIT AND SunPro",
+            "selectedBranches": [
+              "BSD-2-Clause",
+              "BSD-3-Clause",
+              "CC0-1.0",
+              "ISC",
+              "LicenseRef-Lucent-One-True-Awk",
+              "LicenseRef-Lucent-Plan-9-UTF",
+              "MIT",
+              "SunPro"
+            ],
+            "category": "permissive",
+            "componentCount": 4
+          }
+        ]
+      },
+      "correspondingSource": {
+        "schema": "waffle-corresponding-source/1",
+        "filename": "awk-source-e316b128a38a43849c83489955a03cf9b280ba45c86b2f69bd02da743dc1fbce.tar.gz",
+        "bytes": 10034462,
+        "sha256": "e316b128a38a43849c83489955a03cf9b280ba45c86b2f69bd02da743dc1fbce",
+        "manifestSha256": "8e6c0a65d2dd042cce3eb1e94c67bf04b87f53044b39a8e74528034dc6d24754",
+        "sourceCommit": "e4536939ff35143290fa0732639be6c56b67d934",
+        "sourceTree": "d789067e5ae8c59742436e2ec91c2870cc90be74"
+      },
+      "payloads": [],
+      "requires": []
+    }
+  ]
+}

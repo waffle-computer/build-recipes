@@ -17,10 +17,12 @@ import {
   parseStrictJson,
 } from "../tools/json-strict.ts"
 import {
+  BASE_FAMILIES,
   FAMILY_PAYLOAD_REQUIRES,
   MEDIA_TYPES,
   RELEASE_FAMILIES,
   RELEASE_SCHEMA_VERSION,
+  SHELL_FAMILIES,
   type KnownFamily,
   type ReleasePayload,
   type ReleasePayloadRequirement,
@@ -425,6 +427,8 @@ async function runViteConsumerQualification(
         commit: lock.runtime.kernelCommit,
         hostInterface: lock.runtime.waffleHostInterface,
       },
+      baseFamilies: BASE_FAMILIES,
+      shellFamilies: SHELL_FAMILIES,
       families: groupCatalogFamilies(targets, byFamily, assetRoutes),
     }
     catalogBytes = Buffer.from(JSON.stringify(catalog))

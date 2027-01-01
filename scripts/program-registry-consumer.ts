@@ -711,7 +711,7 @@ async function runConsumerProbeBatch(
 }
 
 /**
- * Qualify one or more `waffle-program-release/6` catalog consumer probes against a single Vite
+ * Qualify one or more release catalog consumer probes against a single Vite
  * build and Playwright browser launch, isolating each probe in its own fresh BrowserContext.
  */
 export async function qualifyConsumers(
@@ -737,7 +737,7 @@ export async function qualifyConsumers(
 }
 
 /**
- * Qualify a `waffle-program-release/6` catalog from an isolated browser page built with Vite
+ * Qualify a release catalog from an isolated browser page built with Vite
  * and `waffle()`. Verifies catalog digest before parse, bounded streaming reads, lazy install
  * with zero upfront fetches, raw or gzip companion payload verification, real command execution,
  * encoded SHA-256 integrity rejection on same-length corrupt payloads, distinct HTTP error

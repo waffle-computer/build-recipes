@@ -12,7 +12,7 @@ import {
   expectedRuntimeTarballUrl,
 } from "./sdk-lock.ts"
 
-export const RELEASE_SCHEMA_VERSION = "waffle-program-release/6" as const
+export const RELEASE_SCHEMA_VERSION = "waffle-program-release/7" as const
 export const SOURCE_RECEIPT_SCHEMA = "waffle-corresponding-source/1" as const
 export const CATALOG_MAX_BYTES = 16 * 1024 * 1024
 export const REGISTRY_ORIGIN = "https://packages.waffleos.dev"
@@ -84,7 +84,7 @@ export type CanonicalFamily = (typeof CANONICAL_FAMILIES)[number]
 const releaseFamilies = Object.values(FAMILY)
 releaseFamilies.sort()
 
-/** Every family accepted by the `waffle-program-release/6` schema, in canonical alphabetical order. */
+/** Every family a release catalog accepts, in canonical alphabetical order. */
 export const RELEASE_FAMILIES: readonly KnownFamily[] = releaseFamilies
 
 export const BLENDER_PROGRAM_ID = FAMILY.BLENDER
@@ -607,6 +607,7 @@ export type ProgramReleaseCatalog = {
   readonly runtime: ReleaseRuntime
   readonly wafflify: ReleaseWafflify
   readonly licenseGate: Readonly<Record<string, unknown>>
+  /** Both groups are whole in every catalog, also in a dry run that has only some of `families`. */
   readonly baseFamilies: readonly CanonicalFamily[]
   readonly shellFamilies: readonly CanonicalFamily[]
   readonly families: readonly ReleaseFamily[]
@@ -777,6 +778,24 @@ function assertFamilyGroup(
     value.length === expected.length && expected.every((family, index) => value[index] === family)
   if (isExpected) return
   throw new Error(`${label} must be exactly ${expected.join(", ")}, got ${value.join(", ")}`)
+}
+
+/** Refuses a catalog of another version, before anything else of it is read. */
+export function assertReleaseSchemaVersion(catalog: unknown): void {
+  const { schema } = Object(catalog) as { readonly schema?: unknown }
+  if (schema === RELEASE_SCHEMA_VERSION) return
+  throw new Error(
+    `Unsupported release catalog version "${String(schema)}", this reader takes only "${RELEASE_SCHEMA_VERSION}"`,
+  )
+}
+
+/** Both groups must name exactly the families that `FAMILY_GROUPS` puts in them. */
+export function assertFamilyGroups(catalog: {
+  readonly baseFamilies?: unknown
+  readonly shellFamilies?: unknown
+}): void {
+  assertFamilyGroup(catalog.baseFamilies, "baseFamilies", BASE_FAMILIES)
+  assertFamilyGroup(catalog.shellFamilies, "shellFamilies", SHELL_FAMILIES)
 }
 
 export function validateBaseLicensePolicy(
@@ -1557,10 +1576,8 @@ export function validateReleaseCatalog(
   value: unknown,
   options: { readonly requireFullSet?: boolean } = {},
 ): ProgramReleaseCatalog {
+  assertReleaseSchemaVersion(value)
   const root = assertPlainObject(value, "release catalog", RELEASE_KEYS)
-  if (root.schema !== RELEASE_SCHEMA_VERSION) {
-    throw new Error(`schema must be "${RELEASE_SCHEMA_VERSION}"`)
-  }
   const operation = assertNonEmptyString(root.operation, "operation")
   if (operation !== RELEASE_OPERATIONS.dryRun && operation !== RELEASE_OPERATIONS.publish) {
     throw new Error(`operation must be "dry-run" or "publish", got "${operation}"`)
@@ -1597,8 +1614,7 @@ export function validateReleaseCatalog(
   if (operation === RELEASE_OPERATIONS.publish) {
     assertPublishInvariants(root.dirty, tagState, licenseGate)
   }
-  assertFamilyGroup(root.baseFamilies, "baseFamilies", BASE_FAMILIES)
-  assertFamilyGroup(root.shellFamilies, "shellFamilies", SHELL_FAMILIES)
+  assertFamilyGroups(root)
   if (!Array.isArray(root.families) || root.families.length === 0) {
     throw new Error("families must be a non-empty array")
   }

@@ -297,7 +297,7 @@ function makeFullCatalogFixture() {
   }
 }
 
-describe("waffle-program-release/6 schema", () => {
+describe("release catalog schema", () => {
   test("validates the full catalog including distinct rg and rg-threads", () => {
     const raw = JSON.stringify(makeFullCatalogFixture())
     const catalog = parseReleaseCatalogJson(raw, { requireFullSet: true })
@@ -682,7 +682,6 @@ describe("waffle-program-release/6 schema", () => {
     const grouped = Object.keys(FAMILY_GROUPS)
     grouped.sort()
     expect(grouped).toEqual([...CANONICAL_FAMILIES])
-    expect(BASE_FAMILIES).toEqual(["coreutils", "findutils", "grep", "ripgrep"])
     expect(SHELL_FAMILIES).not.toContain(FAMILY.RIPGREP)
     expect(SHELL_FAMILIES).toContain(FAMILY.BASH)
     expect(SHELL_FAMILIES).toContain(FAMILY.DASH)

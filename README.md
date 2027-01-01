@@ -24,7 +24,7 @@ For programs from `programs-v0.0.41` and `programs-v0.0.42`, checking `waffleHos
 
 A release catalog lists two groups of families that belong together. A family can be in both.
 
-Releases up to `programs-v0.0.44` have only `baseFamilies`, and `sed` is in it there. It has since become GNU `sed`, which is under the GPL, so it is now in the shell group only.
+The groups are part of `waffle-program-release/7`. Releases up to `programs-v0.0.44` have an older catalog version without `shellFamilies`, and with `sed` in `baseFamilies`. It has since become GNU `sed`, which is under the GPL, so it is now in the shell group only.
 
 - `baseFamilies`: coreutils, findutils, grep and ripgrep. All their licenses are permissive, and the release gate checks that.
 - `shellFamilies`: a normal Unix shell, with what a person or an ordinary script expects to find. Some of these programs are under the GPL.
@@ -52,13 +52,15 @@ Releases up to `programs-v0.0.44` have only `baseFamilies`, and `sed` is in it t
 
 Each family declares its groups in `FAMILY_GROUPS` in [`tools/release-schema.ts`](tools/release-schema.ts). The catalog's `licenseGate` adds the licenses of the libraries linked into the programs.
 
+A published release has every family of both groups. A dry run can have only some families, and its catalog still names all members of the groups.
+
 ## Source code of the programs
 
 Each family has a source archive, `<family>-source-<SHA-256>.tar.gz`, in the same folder of `packages.waffleos.dev` as its programs. It has the upstream archives, our changes, the recipe and the source of the C library. `SOURCE-SHA256SUMS` lists the archives of a release, and [REBUILDING.md](REBUILDING.md) tells how to build the programs from one.
 
 ## Design
 
-- Recipes publish raw `.wasm` (plus `.wasm.gz` / `.wasm.br` companions), declared payload archives (`<family>-<payload>.tgz`, such as `python-stdlib.tgz`), notices, corresponding-source tarballs, and a `waffle-program-release/6` catalog straight to `packages.waffleos.dev`. Every program is packed: the build has already done what a page would do before its first start and first `fork`. Large programs that fork have the copies for it in files of their own (`bash.fork.wasm` and `bash.fork-rest.wasm`), which the catalog lists in the program's `copies`, the usual ones first. Each catalog family lists its payloads (name, filename, mount path, and archive descriptor) and any payloads it `requires` from other families.
+- Recipes publish raw `.wasm` (plus `.wasm.gz` / `.wasm.br` companions), declared payload archives (`<family>-<payload>.tgz`, such as `python-stdlib.tgz`), notices, corresponding-source tarballs, and a `waffle-program-release/7` catalog straight to `packages.waffleos.dev`. Every program is packed: the build has already done what a page would do before its first start and first `fork`. Large programs that fork have the copies for it in files of their own (`bash.fork.wasm` and `bash.fork-rest.wasm`), which the catalog lists in the program's `copies`, the usual ones first. Each catalog family lists its payloads (name, filename, mount path, and archive descriptor) and any payloads it `requires` from other families.
 - [Fastfetch](packages/fastfetch/README.md) installs at `/usr/bin/fastfetch`. Its `config` payload supplies the bitten pixel waffle and guest information layout under `/etc/xdg/fastfetch`.
 - [Binutils](packages/binutils/README.md) installs GNU `strings` at `/usr/bin/strings`. No other program of Binutils is built.
 - [file](packages/file/README.md) installs at `/usr/bin/file`. Its `magic` payload carries upstream's complete compiled database under `/usr/share/misc`.

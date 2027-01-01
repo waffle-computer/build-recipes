@@ -39,6 +39,7 @@ import {
   expectedMediaTypeForFilename,
   FAMILY,
   RELEASE_OPERATIONS,
+  RELEASE_SCHEMA_VERSION,
   WASI_TARGETS,
   type CanonicalFamily,
 } from "../tools/release-schema.ts"
@@ -1113,7 +1114,7 @@ async function runAssemblyDeterminismAndTamperChecks(): Promise<void> {
     )
 
     const awkEntry = JSON.parse(catalog1).families[0]
-    expect(JSON.parse(catalog1).schema).toBe("waffle-program-release/6")
+    expect(JSON.parse(catalog1).schema).toBe(RELEASE_SCHEMA_VERSION)
     expect([awkEntry.payloads, awkEntry.requires]).toEqual([[], []])
 
     // A required hardware profile without a committed receipt blocks assembly.

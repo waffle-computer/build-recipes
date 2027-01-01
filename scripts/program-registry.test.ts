@@ -950,7 +950,7 @@ async function runHostingReconcileCheck(): Promise<void> {
 }
 
 describe("program registry contract, publisher, hosting, and anonymous delivery fixture", () => {
-  test("maps all waffle-program-release/6 object roles to canonical media types", () => {
+  test("maps all object roles of a release to canonical media types", () => {
     expect(mediaTypeFor("awk.wasm")).toBe(mediaType.wasm)
     expect(mediaTypeFor("awk.wasm.gz")).toBe(mediaType.gzip)
     expect(mediaTypeFor("awk.wasm.br")).toBe(mediaType.brotli)
