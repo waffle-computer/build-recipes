@@ -278,7 +278,7 @@ function verifyRouteImports(route: LinkedRoute, filePath: string, commandName?: 
   const actual = fnImports.map((entry) => `${entry.module}.${entry.name}`).toSorted()
   assert.deepEqual(actual, expected, `Retained function imports of ${key}`)
 
-  verifyProgramStack(bytes, filePath)
+  verifyProgramStack(module, bytes, filePath)
 
   const threaded = fnImports.some(
     (entry) => entry.module === WASM_MODULE_NAME.WASI && entry.name === WASI_THREAD_SPAWN,
