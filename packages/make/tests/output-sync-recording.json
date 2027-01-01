@@ -1,0 +1,230 @@
+{
+  "source": "dd16fb1d67bfab79a72f5e8390735c49e3e8e70b4945a15ab1f81ddb78658fb3",
+  "cases": [
+    {
+      "name": "four parallel recipes mix their lines without --output-sync",
+      "definition": "1322e9358e7d40dbed8dd1ea7c59057a19d4b30a1fab045de0d0e52998416638",
+      "run": [
+        {
+          "argv": ["make", "-j4", "-Onone"],
+          "status": 0,
+          "stdout": "a 1\nb 1\nc 1\nd 1\na 2\nb 2\nc 2\nd 2\na 3\nb 3\nc 3\nd 3\na 4\nb 4\nc 4\nd 4\n",
+          "stderr": "a warns 1\nb warns 1\nc warns 1\nd warns 1\na warns 2\nb warns 2\nc warns 2\nd warns 2\na warns 3\nb warns 3\nc warns 3\nd warns 3\na warns 4\nb warns 4\nc warns 4\nd warns 4\n"
+        }
+      ],
+      "files": [
+        [
+          "Makefile",
+          "file 644 time 1767323045000000000 \"waitFor = while ! [ -e $(1) ]; do :; done\\ntake = for turn in $(1); do $(call waitFor,$(before)); \\\\\\n  echo \\\"$@ $$turn\\\"; echo \\\"$@ warns $$turn\\\" >&2; echo > $@.$$turn; done\\nbefore = $(previous).$$turn\\nall: a.shown b.shown c.shown d.shown\\na: before = d.$$((turn - 1))\\nb: previous = a\\nc: previous = b\\nd: previous = c\\na b c d:\\n\\t@$(call take,1 2); $(if $(previous),$(call waitFor,$(previous).next))\\n\\t@echo > $@.next; $(call take,3 4); $(if $(previous),$(call waitFor,$(previous).shown))\\n%.shown: %\\n\\t@echo > $@\\n.PHONY: a b c d\\n\""
+        ],
+        ["a.1", "file 644 \"\\n\""],
+        ["a.2", "file 644 \"\\n\""],
+        ["a.3", "file 644 \"\\n\""],
+        ["a.4", "file 644 \"\\n\""],
+        ["a.next", "file 644 \"\\n\""],
+        ["a.shown", "file 644 \"\\n\""],
+        ["b.1", "file 644 \"\\n\""],
+        ["b.2", "file 644 \"\\n\""],
+        ["b.3", "file 644 \"\\n\""],
+        ["b.4", "file 644 \"\\n\""],
+        ["b.next", "file 644 \"\\n\""],
+        ["b.shown", "file 644 \"\\n\""],
+        ["c.1", "file 644 \"\\n\""],
+        ["c.2", "file 644 \"\\n\""],
+        ["c.3", "file 644 \"\\n\""],
+        ["c.4", "file 644 \"\\n\""],
+        ["c.next", "file 644 \"\\n\""],
+        ["c.shown", "file 644 \"\\n\""],
+        ["d.0", "file 644 time 1767323045000000000 \"\""],
+        ["d.1", "file 644 \"\\n\""],
+        ["d.2", "file 644 \"\\n\""],
+        ["d.3", "file 644 \"\\n\""],
+        ["d.4", "file 644 \"\\n\""],
+        ["d.next", "file 644 \"\\n\""],
+        ["d.shown", "file 644 \"\\n\""]
+      ]
+    },
+    {
+      "name": "-O keeps the output of four parallel targets together",
+      "definition": "85e993b7a5bae409beb295ffb7996208a10636e187b1dc504c31e55594d69291",
+      "run": [
+        {
+          "argv": ["make", "-j4", "-O"],
+          "status": 0,
+          "stdout": "a 1\na 2\na 3\na 4\nb 1\nb 2\nb 3\nb 4\nc 1\nc 2\nc 3\nc 4\nd 1\nd 2\nd 3\nd 4\n",
+          "stderr": "a warns 1\na warns 2\na warns 3\na warns 4\nb warns 1\nb warns 2\nb warns 3\nb warns 4\nc warns 1\nc warns 2\nc warns 3\nc warns 4\nd warns 1\nd warns 2\nd warns 3\nd warns 4\n"
+        }
+      ],
+      "files": [
+        [
+          "Makefile",
+          "file 644 time 1767323045000000000 \"waitFor = while ! [ -e $(1) ]; do :; done\\ntake = for turn in $(1); do $(call waitFor,$(before)); \\\\\\n  echo \\\"$@ $$turn\\\"; echo \\\"$@ warns $$turn\\\" >&2; echo > $@.$$turn; done\\nbefore = $(previous).$$turn\\nall: a.shown b.shown c.shown d.shown\\na: before = d.$$((turn - 1))\\nb: previous = a\\nc: previous = b\\nd: previous = c\\na b c d:\\n\\t@$(call take,1 2); $(if $(previous),$(call waitFor,$(previous).next))\\n\\t@echo > $@.next; $(call take,3 4); $(if $(previous),$(call waitFor,$(previous).shown))\\n%.shown: %\\n\\t@echo > $@\\n.PHONY: a b c d\\n\""
+        ],
+        ["a.1", "file 644 \"\\n\""],
+        ["a.2", "file 644 \"\\n\""],
+        ["a.3", "file 644 \"\\n\""],
+        ["a.4", "file 644 \"\\n\""],
+        ["a.next", "file 644 \"\\n\""],
+        ["a.shown", "file 644 \"\\n\""],
+        ["b.1", "file 644 \"\\n\""],
+        ["b.2", "file 644 \"\\n\""],
+        ["b.3", "file 644 \"\\n\""],
+        ["b.4", "file 644 \"\\n\""],
+        ["b.next", "file 644 \"\\n\""],
+        ["b.shown", "file 644 \"\\n\""],
+        ["c.1", "file 644 \"\\n\""],
+        ["c.2", "file 644 \"\\n\""],
+        ["c.3", "file 644 \"\\n\""],
+        ["c.4", "file 644 \"\\n\""],
+        ["c.next", "file 644 \"\\n\""],
+        ["c.shown", "file 644 \"\\n\""],
+        ["d.0", "file 644 time 1767323045000000000 \"\""],
+        ["d.1", "file 644 \"\\n\""],
+        ["d.2", "file 644 \"\\n\""],
+        ["d.3", "file 644 \"\\n\""],
+        ["d.4", "file 644 \"\\n\""],
+        ["d.next", "file 644 \"\\n\""],
+        ["d.shown", "file 644 \"\\n\""]
+      ]
+    },
+    {
+      "name": "-Oline keeps the output of each recipe line together",
+      "definition": "1380b1f556e9fbc785280888a5d79d31a3944849685ad9b641c78e7647d3c287",
+      "run": [
+        {
+          "argv": ["make", "-j4", "-Oline"],
+          "status": 0,
+          "stdout": "a 1\na 2\nb 1\nb 2\nc 1\nc 2\nd 1\nd 2\na 3\na 4\nb 3\nb 4\nc 3\nc 4\nd 3\nd 4\n",
+          "stderr": "a warns 1\na warns 2\nb warns 1\nb warns 2\nc warns 1\nc warns 2\nd warns 1\nd warns 2\na warns 3\na warns 4\nb warns 3\nb warns 4\nc warns 3\nc warns 4\nd warns 3\nd warns 4\n"
+        }
+      ],
+      "files": [
+        [
+          "Makefile",
+          "file 644 time 1767323045000000000 \"waitFor = while ! [ -e $(1) ]; do :; done\\ntake = for turn in $(1); do $(call waitFor,$(before)); \\\\\\n  echo \\\"$@ $$turn\\\"; echo \\\"$@ warns $$turn\\\" >&2; echo > $@.$$turn; done\\nbefore = $(previous).$$turn\\nall: a.shown b.shown c.shown d.shown\\na: before = d.$$((turn - 1))\\nb: previous = a\\nc: previous = b\\nd: previous = c\\na b c d:\\n\\t@$(call take,1 2); $(if $(previous),$(call waitFor,$(previous).next))\\n\\t@echo > $@.next; $(call take,3 4); $(if $(previous),$(call waitFor,$(previous).shown))\\n%.shown: %\\n\\t@echo > $@\\n.PHONY: a b c d\\n\""
+        ],
+        ["a.1", "file 644 \"\\n\""],
+        ["a.2", "file 644 \"\\n\""],
+        ["a.3", "file 644 \"\\n\""],
+        ["a.4", "file 644 \"\\n\""],
+        ["a.next", "file 644 \"\\n\""],
+        ["a.shown", "file 644 \"\\n\""],
+        ["b.1", "file 644 \"\\n\""],
+        ["b.2", "file 644 \"\\n\""],
+        ["b.3", "file 644 \"\\n\""],
+        ["b.4", "file 644 \"\\n\""],
+        ["b.next", "file 644 \"\\n\""],
+        ["b.shown", "file 644 \"\\n\""],
+        ["c.1", "file 644 \"\\n\""],
+        ["c.2", "file 644 \"\\n\""],
+        ["c.3", "file 644 \"\\n\""],
+        ["c.4", "file 644 \"\\n\""],
+        ["c.next", "file 644 \"\\n\""],
+        ["c.shown", "file 644 \"\\n\""],
+        ["d.0", "file 644 time 1767323045000000000 \"\""],
+        ["d.1", "file 644 \"\\n\""],
+        ["d.2", "file 644 \"\\n\""],
+        ["d.3", "file 644 \"\\n\""],
+        ["d.4", "file 644 \"\\n\""],
+        ["d.next", "file 644 \"\\n\""],
+        ["d.shown", "file 644 \"\\n\""]
+      ]
+    },
+    {
+      "name": "-Otarget shares its lock with four submakes after a generated header",
+      "definition": "ba46ce199203a8c2c575020cb4145f202ad9bcbf117ae7f51c23524b0354e15f",
+      "run": [
+        {
+          "argv": ["make", "-j4", "-Otarget"],
+          "status": 0,
+          "stdout": "generate generated.h\nmake[1]: Entering directory '/tmp/linux-cases/lib0'\nlib0 compiles with #define ANSWER 42\nlib0 1\nlib0 2\nlib0 3\nmake[1]: Leaving directory '/tmp/linux-cases/lib0'\nmake[1]: Entering directory '/tmp/linux-cases/lib0'\nlib0 is complete\nmake[1]: Leaving directory '/tmp/linux-cases/lib0'\nmake[1]: Entering directory '/tmp/linux-cases/lib1'\nlib1 compiles with #define ANSWER 42\nlib1 1\nlib1 2\nlib1 3\nmake[1]: Leaving directory '/tmp/linux-cases/lib1'\nmake[1]: Entering directory '/tmp/linux-cases/lib1'\nlib1 is complete\nmake[1]: Leaving directory '/tmp/linux-cases/lib1'\nmake[1]: Entering directory '/tmp/linux-cases/lib2'\nlib2 compiles with #define ANSWER 42\nlib2 1\nlib2 2\nlib2 3\nmake[1]: Leaving directory '/tmp/linux-cases/lib2'\nmake[1]: Entering directory '/tmp/linux-cases/lib2'\nlib2 is complete\nmake[1]: Leaving directory '/tmp/linux-cases/lib2'\nmake[1]: Entering directory '/tmp/linux-cases/lib3'\nlib3 compiles with #define ANSWER 42\nlib3 1\nlib3 2\nlib3 3\nmake[1]: Leaving directory '/tmp/linux-cases/lib3'\nmake[1]: Entering directory '/tmp/linux-cases/lib3'\nlib3 is complete\nmake[1]: Leaving directory '/tmp/linux-cases/lib3'\n",
+          "stderr": ""
+        }
+      ],
+      "files": [
+        [
+          "Makefile",
+          "file 644 time 1767323045000000000 \"all: lib0.shown lib1.shown lib2.shown lib3.shown\\ngenerated.h:\\n\\t@echo 'generate $@'; echo '#define ANSWER 42' > $@\\nlib0 lib1 lib2 lib3: generated.h\\n\\t@$(MAKE) -C $@ -f ../library.mk library=$@\\n%.shown: %\\n\\t@echo > $@\\n.PHONY: lib0 lib1 lib2 lib3\\n\""
+        ],
+        ["generated.h", "file 644 \"#define ANSWER 42\\n\""],
+        ["lib0", "directory 755 time 1767323045000000000"],
+        ["lib0.1", "file 644 \"\\n\""],
+        ["lib0.2", "file 644 \"\\n\""],
+        ["lib0.3", "file 644 \"\\n\""],
+        ["lib0.shown", "file 644 \"\\n\""],
+        ["lib0/source.c", "file 644 time 1767323045000000000 \"\""],
+        ["lib1", "directory 755 time 1767323045000000000"],
+        ["lib1.1", "file 644 \"\\n\""],
+        ["lib1.2", "file 644 \"\\n\""],
+        ["lib1.3", "file 644 \"\\n\""],
+        ["lib1.shown", "file 644 \"\\n\""],
+        ["lib1/source.c", "file 644 time 1767323045000000000 \"\""],
+        ["lib2", "directory 755 time 1767323045000000000"],
+        ["lib2.1", "file 644 \"\\n\""],
+        ["lib2.2", "file 644 \"\\n\""],
+        ["lib2.3", "file 644 \"\\n\""],
+        ["lib2.shown", "file 644 \"\\n\""],
+        ["lib2/source.c", "file 644 time 1767323045000000000 \"\""],
+        ["lib3", "directory 755 time 1767323045000000000"],
+        ["lib3.0", "file 644 time 1767323045000000000 \"\""],
+        ["lib3.1", "file 644 \"\\n\""],
+        ["lib3.2", "file 644 \"\\n\""],
+        ["lib3.3", "file 644 \"\\n\""],
+        ["lib3.shown", "file 644 \"\\n\""],
+        ["lib3/source.c", "file 644 time 1767323045000000000 \"\""],
+        [
+          "library.mk",
+          "file 644 time 1767323045000000000 \"waitFor = while ! [ -e $(1) ]; do :; done\\nlib0 = ../lib3.$$((turn - 1))\\nlib1 = ../lib0.$$turn\\nlib2 = ../lib1.$$turn\\nlib3 = ../lib2.$$turn\\nlib1.previous = ../lib0.shown\\nlib2.previous = ../lib1.shown\\nlib3.previous = ../lib2.shown\\nprevious = $($(library).previous)\\nall: object\\n\\t@echo '$(library) is complete'\\nobject: ../generated.h\\n\\t@read line < $<; echo \\\"$(library) compiles with $$line\\\"; \\\\\\n  for turn in 1 2 3; do $(call waitFor,$($(library))); \\\\\\n  echo \\\"$(library) $$turn\\\"; echo > ../$(library).$$turn; done; \\\\\\n  $(if $(previous),$(call waitFor,$(previous)))\\n\""
+        ]
+      ]
+    },
+    {
+      "name": "-Orecurse keeps the output of each submake together",
+      "definition": "e7b6234e8fe38c311f742a3a535ee57b0afb99f3d767595d3701a9e268d09686",
+      "run": [
+        {
+          "argv": ["make", "-j4", "-Orecurse"],
+          "status": 0,
+          "stdout": "generate generated.h\nmake[1]: Entering directory '/tmp/linux-cases/lib0'\nlib0 compiles with #define ANSWER 42\nlib0 1\nlib0 2\nlib0 3\nlib0 is complete\nmake[1]: Leaving directory '/tmp/linux-cases/lib0'\nmake[1]: Entering directory '/tmp/linux-cases/lib1'\nlib1 compiles with #define ANSWER 42\nlib1 1\nlib1 2\nlib1 3\nlib1 is complete\nmake[1]: Leaving directory '/tmp/linux-cases/lib1'\nmake[1]: Entering directory '/tmp/linux-cases/lib2'\nlib2 compiles with #define ANSWER 42\nlib2 1\nlib2 2\nlib2 3\nlib2 is complete\nmake[1]: Leaving directory '/tmp/linux-cases/lib2'\nmake[1]: Entering directory '/tmp/linux-cases/lib3'\nlib3 compiles with #define ANSWER 42\nlib3 1\nlib3 2\nlib3 3\nlib3 is complete\nmake[1]: Leaving directory '/tmp/linux-cases/lib3'\n",
+          "stderr": ""
+        }
+      ],
+      "files": [
+        [
+          "Makefile",
+          "file 644 time 1767323045000000000 \"all: lib0.shown lib1.shown lib2.shown lib3.shown\\ngenerated.h:\\n\\t@echo 'generate $@'; echo '#define ANSWER 42' > $@\\nlib0 lib1 lib2 lib3: generated.h\\n\\t@$(MAKE) -C $@ -f ../library.mk library=$@\\n%.shown: %\\n\\t@echo > $@\\n.PHONY: lib0 lib1 lib2 lib3\\n\""
+        ],
+        ["generated.h", "file 644 \"#define ANSWER 42\\n\""],
+        ["lib0", "directory 755 time 1767323045000000000"],
+        ["lib0.1", "file 644 \"\\n\""],
+        ["lib0.2", "file 644 \"\\n\""],
+        ["lib0.3", "file 644 \"\\n\""],
+        ["lib0.shown", "file 644 \"\\n\""],
+        ["lib0/source.c", "file 644 time 1767323045000000000 \"\""],
+        ["lib1", "directory 755 time 1767323045000000000"],
+        ["lib1.1", "file 644 \"\\n\""],
+        ["lib1.2", "file 644 \"\\n\""],
+        ["lib1.3", "file 644 \"\\n\""],
+        ["lib1.shown", "file 644 \"\\n\""],
+        ["lib1/source.c", "file 644 time 1767323045000000000 \"\""],
+        ["lib2", "directory 755 time 1767323045000000000"],
+        ["lib2.1", "file 644 \"\\n\""],
+        ["lib2.2", "file 644 \"\\n\""],
+        ["lib2.3", "file 644 \"\\n\""],
+        ["lib2.shown", "file 644 \"\\n\""],
+        ["lib2/source.c", "file 644 time 1767323045000000000 \"\""],
+        ["lib3", "directory 755 time 1767323045000000000"],
+        ["lib3.0", "file 644 time 1767323045000000000 \"\""],
+        ["lib3.1", "file 644 \"\\n\""],
+        ["lib3.2", "file 644 \"\\n\""],
+        ["lib3.3", "file 644 \"\\n\""],
+        ["lib3.shown", "file 644 \"\\n\""],
+        ["lib3/source.c", "file 644 time 1767323045000000000 \"\""],
+        [
+          "library.mk",
+          "file 644 time 1767323045000000000 \"waitFor = while ! [ -e $(1) ]; do :; done\\nlib0 = ../lib3.$$((turn - 1))\\nlib1 = ../lib0.$$turn\\nlib2 = ../lib1.$$turn\\nlib3 = ../lib2.$$turn\\nlib1.previous = ../lib0.shown\\nlib2.previous = ../lib1.shown\\nlib3.previous = ../lib2.shown\\nprevious = $($(library).previous)\\nall: object\\n\\t@echo '$(library) is complete'\\nobject: ../generated.h\\n\\t@read line < $<; echo \\\"$(library) compiles with $$line\\\"; \\\\\\n  for turn in 1 2 3; do $(call waitFor,$($(library))); \\\\\\n  echo \\\"$(library) $$turn\\\"; echo > ../$(library).$$turn; done; \\\\\\n  $(if $(previous),$(call waitFor,$(previous)))\\n\""
+        ]
+      ]
+    }
+  ]
+}

@@ -12,6 +12,8 @@ import { FAMILY } from "../../../tools/release-schema.ts"
 import lock from "../sources.lock.json" with { type: "json" }
 import { cases } from "./linux-cases.ts"
 import recording from "./linux-recording.json" with { type: "json" }
+import { cases as outputSyncCases } from "./output-sync-cases.ts"
+import outputSyncRecording from "./output-sync-recording.json" with { type: "json" }
 import { cases as shellCases } from "./shell-cases.ts"
 import shellRecording from "./shell-recording.json" with { type: "json" }
 
@@ -93,6 +95,7 @@ async function interrupt(session: FamilyAcceptanceSession, signal: number) {
 export const makeAcceptanceCases: readonly FamilyAcceptanceCase[] = [
   linuxAcceptance(family, cases, recording, source),
   { ...linuxAcceptance(family, shellCases, shellRecording, source), needs },
+  { ...linuxAcceptance(family, outputSyncCases, outputSyncRecording, source), needs },
   ...jobservers.map(recursiveBuild),
   {
     name: "make and its shell stop on SIGINT and SIGTERM and delete unfinished targets",

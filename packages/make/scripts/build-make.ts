@@ -34,6 +34,8 @@ const family = FAMILY.MAKE
 const recipe = { root: resolve(root, "../.."), waffle: runtimeBuildInputs().root }
 const wasm = `${family}.wasm`
 const PREPARE_ONLY = "--prepare-only"
+// --output-sync locks its output with fcntl. Without the lock object libc refuses every lock.
+const linkOptions = { profile: true, locks: true } as const
 
 function compile(source: string, config: ReturnType<typeof wasiBuildConfiguration>, out: string) {
   const build = mkdtempSync(join(tmpdir(), `${family}-`))
@@ -43,7 +45,7 @@ function compile(source: string, config: ReturnType<typeof wasiBuildConfiguratio
     cwd: build,
     stdio: "inherit",
     env: {
-      ...wasiBuildEnvironment(recipe, `.build/${family}`, { profile: true }),
+      ...wasiBuildEnvironment(recipe, `.build/${family}`, linkOptions),
       CC: config.linker,
       AR: join(config.sdk, "bin/llvm-ar"),
       RANLIB: join(config.sdk, "bin/llvm-ranlib"),
@@ -90,7 +92,7 @@ async function buildRaw(out: string, sysroot?: string) {
     const [command, args] = wasiSysrootCommand(recipe)
     execFileSync(command, args, { cwd: recipe.root, stdio: "inherit" })
   }
-  const config = wasiBuildConfiguration({ ...recipe, sysroot }, { profile: true })
+  const config = wasiBuildConfiguration({ ...recipe, sysroot }, linkOptions)
   compile(source, config, out)
   const route = findLinkedRoute(family, family)
   assert.ok(route)
