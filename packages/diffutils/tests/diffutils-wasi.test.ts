@@ -1,3 +1,4 @@
+import { ownCases } from "./acceptance.ts"
 import assert from "node:assert/strict"
 import { test } from "bun:test"
 import { createRuntime } from "@waffle-os/runtime"
@@ -172,6 +173,7 @@ test("optional GNU diffutils catalog loads lazily and runs through Waffle", asyn
       packages: [],
       launcher: launcherPackage(),
       cases: [
+        ...ownCases,
         { name: "real GNU diffutils through onDemand", family: "coreutils", run: proveDiffutils },
         {
           name: "shared command-cwd ignores absent or forged PWD",
