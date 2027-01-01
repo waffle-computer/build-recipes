@@ -143,12 +143,12 @@ async function threads(session: FamilyAcceptanceSession) {
     ["map", "value * 2 as double"],
   ]
   for (const [name, ...rest] of commands) {
-    const [alone, together] = [
-      await answer(session, [name].concat(rest, "table.csv")),
-      await answer(session, [name, "-t", "4"].concat(rest, "table.csv")),
-    ]
+    const alone = await answer(session, [name].concat(rest, "table.csv"))
     assert(alone.length > 1, `${name} has no answer`)
-    assert(sortedLines(alone) === sortedLines(together), `${name} differs with threads`)
+    for (const option of ["-t4", "-p"]) {
+      const together = await answer(session, [name, option].concat(rest, "table.csv"))
+      assert(sortedLines(alone) === sortedLines(together), `${name} differs with ${option}`)
+    }
   }
   const sorted = await answer(session, ["sort", "-N", "-s", "key", "table.csv"])
   assert(sorted === (await answer(session, ["sort", "-p", "-N", "-s", "key", "table.csv"])), "sort")
@@ -166,6 +166,19 @@ async function threads(session: FamilyAcceptanceSession) {
     sortedLines(counted) === sortedLines(`file,count\ntable.csv,${ROWS}\nsmall.csv,2\n`),
     `parallel count: ${counted}`,
   )
+}
+
+/** With a single file, `parallel` says whether it found only one processor. */
+async function processors(session: FamilyAcceptanceSession) {
+  await session.filesystem.writeFile(`${FOLDER}/table.csv`, table())
+  const { exit, stdout, stderr } = await run(session, ["parallel", "count", "table.csv"])
+  const said = decoder.decode(stderr)
+  assert(
+    exit.kind === "exited" && exit.code === 0 && decoder.decode(stdout) === `${ROWS}\n`,
+    `parallel count: ${JSON.stringify(exit)} ${said}`,
+  )
+  const expected = navigator.hardwareConcurrency > 1 ? "" : "nothing is actually parallelized!\n"
+  assert(said === expected, `${navigator.hardwareConcurrency} processors, xan said: ${said}`)
 }
 
 /** The words are Linux's. The numbers are the C library's: 2, 13 and 21 on Linux. */
@@ -208,6 +221,7 @@ export const xanAcceptanceCases: readonly FamilyAcceptanceCase[] = [
   guestCase("xan fits a table into the terminal", terminalWidth),
   guestCase("xan hands a table to the pager", shellPager, [FAMILY.DASH]),
   guestCase("xan answers the same with threads", threads),
+  guestCase("xan uses the computer's processors", processors),
   guestCase("xan reports files it can't use", errorNumbers),
   guestCase("xan refuses dedup on disk", externalDedup),
 ]

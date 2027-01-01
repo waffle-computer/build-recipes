@@ -12,12 +12,12 @@ xan plot day price sales.csv
 
 - **Memory:** a program gets at most 256 MiB. `sort` and `dedup` without `-e`, and `view -A`, read the whole file into memory. Sort a large file with `sort -e -m 64`, because `-e` alone uses up to 512 MiB. It keeps a copy of the file in `/tmp` until it has written the result, so there must be room for both. Files in memory have 512 MiB together, unless the page sets another limit. A file of 159 MB fits, one of 326 MB doesn't.
 - **`dedup -e` doesn't work.** It ends with `Function not implemented (os error 52)`, because its index is a mapped file that several processes may write to. `dedup` without `-e` works, and for a sorted file `dedup -S` needs little memory.
-- **Threads:** give their number with `-t`, up to 32 for the whole process. `-p`, and `parallel` without `-t`, use one thread, because the crate `num_cpus` doesn't know this target and answers 1.
+- **Threads:** `-p`, and `parallel` without `-t`, use one for each processor that the browser shows, 16 at most. With `-t` a command gets up to 128.
 - **Error numbers** are Waffle's: `No such file or directory (os error 44)`, on Linux `(os error 2)`.
 
 `view -p` shows the table in `less`, which has to be installed.
 
-With `-t 4`, `count` takes about half the time on a file of 109 MB. `groupby` and `stats` don't get faster, so leave `-t` out there. As on Linux, threads can change the order of groups and the last digits of a sum.
+With 16 threads, `count -p` takes about a third of the time on a file of 106 MB. `groupby`, `stats` and `search` take longer with threads, so leave `-p` and `-t` out there. As on Linux, threads can change the order of groups and the last digits of a sum.
 
 ## License
 
