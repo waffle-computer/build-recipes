@@ -1,11 +1,14 @@
 import { execFileSync } from "node:child_process"
-import { delimiter, join, resolve } from "node:path"
+import { delimiter, join } from "node:path"
 import { installRustSdk } from "@waffle-os/runtime/tooling"
 import { withCargoHome } from "../../../tools/offline/build-paths.ts"
-import { root } from "./source.ts"
 
 export const RUST_TARGET = "wasm32-unknown-waffle-threads"
-const INSTALLATION = resolve(root, "../../.waffle-cache/rust-sdk")
+/**
+ * Inside of xan's source. Cargo identifies the crates that the SDK changes by their folder, and the program's symbols
+ * have that identity. Only below the workspace is it the same in every checkout.
+ */
+const INSTALLATION = ".waffle-rust-sdk"
 
 /** The parts of `cargo waffle config` that the recipe reads. */
 interface SdkInputs {
@@ -30,9 +33,9 @@ const output = (command: string, args: readonly string[], cwd: string, env: Node
     stdio: ["ignore", "pipe", "inherit"],
   })
 
-/** The Rust SDK of the locked runtime. */
-export async function rustSdk(offline: boolean): Promise<RustSdk> {
-  const sdk = await installRustSdk({ directory: INSTALLATION, offline })
+/** The Rust SDK of the locked runtime, for the program in `source`. */
+export async function rustSdk(source: string, offline: boolean): Promise<RustSdk> {
+  const sdk = await installRustSdk({ directory: join(source, INSTALLATION), offline })
   const env = withCargoHome(process.env)
   env.PATH = [sdk.bin, env.PATH].join(delimiter)
   const args = [join(sdk.root, "tools/rust-sdk/ports.ts")].concat(offline ? ["--offline"] : [])

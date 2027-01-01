@@ -37,7 +37,7 @@ const cPathMaps = (source: string, target: string) =>
   )
 
 async function compile(source: string, out: string, offline: boolean) {
-  const sdk = await rustSdk(offline)
+  const sdk = await rustSdk(source, offline)
   const target = join(dirname(out), "target")
   const args = ["waffle", "build", "--release", "--locked", "--bin", family]
     .concat(offline ? ["--offline"] : [], sdk.options, ["-Zprofile-rustflags", "-Ztrim-paths"])

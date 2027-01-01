@@ -7,8 +7,9 @@ import { FAMILY } from "../../../tools/release-schema.ts"
 import { cargoMetadata, rustSdk } from "./sdk.ts"
 import { crateArchives, lockfile, metadataFile, prepareSource, root } from "./source.ts"
 
-const sdk = await rustSdk(false)
-const metadata = cargoMetadata(sdk, await prepareSource())
+const source = await prepareSource()
+const sdk = await rustSdk(source, false)
+const metadata = cargoMetadata(sdk, source)
 mkdirSync(join(root, ".build"), { recursive: true })
 writeFileSync(metadataFile, metadata)
 const sdkLockfile = join(sdk.root, "tools/rust-sdk/ports/Cargo.lock")
