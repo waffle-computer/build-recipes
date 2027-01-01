@@ -7,6 +7,7 @@ import { subprocessCases, type SubprocessMode } from "../packages/python/test/su
 import { assertKnownNetworkGap, KNOWN_NETWORK_GAP } from "./network-fixtures/known-gap.ts"
 import { binutilsAcceptanceCases } from "./browser/binutils-acceptance.ts"
 import { coreutilsAcceptanceCases } from "./browser/coreutils-acceptance.ts"
+import { fileAcceptanceCases } from "./browser/file-acceptance.ts"
 import { shellAcceptanceCases } from "./browser/shell-acceptance.ts"
 import {
   assert,
@@ -548,6 +549,7 @@ export const CANONICAL_FAMILY_ACCEPTANCE_CASES: readonly FamilyAcceptanceCase[] 
     initShutdownAcceptanceCases,
     shellAcceptanceCases,
     coreutilsAcceptanceCases,
+    fileAcceptanceCases,
     TAIL_FAMILY_ACCEPTANCE_CASES,
     sqlite3AcceptanceCases,
   )

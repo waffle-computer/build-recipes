@@ -240,6 +240,13 @@ export const LINKED_ARTIFACTS: readonly LinkedRoute[] = [
     commands: [FAMILY.FASTFETCH],
     target: wasiTarget,
   },
+  {
+    id: "file-upstream-c",
+    packageName: FAMILY.FILE,
+    commands: [FAMILY.FILE],
+    target: wasiTarget,
+    forkProfile: FORK_PROFILE.CONTINUATION,
+  },
   { id: "jq-upstream-c", packageName: "jq", commands: ["jq"], target: wasiTarget },
   {
     id: "sqlite3-upstream-c",
