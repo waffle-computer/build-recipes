@@ -22,6 +22,7 @@ import {
   HARD_LINKS,
   LONG,
   LONG_OUTPUT_BYTES,
+  NAMED,
   NAMES,
   NOT_UTF8,
   STDIN,
@@ -48,6 +49,7 @@ beforeAll(async () => {
       output,
       SOURCE,
       "sh=/bin/sh",
+      "named-shell=/bin/sh",
     ],
     { encoding: "utf8", timeout: RECORDER_TIMEOUT_MS },
   )
@@ -99,6 +101,7 @@ const actions: Readonly<Record<string, () => Promise<string | void>>> = {
     return lines.join("")
   },
   [LONG]: async () => "x".repeat(LONG_OUTPUT_BYTES),
+  [NAMED]: async () => "found",
 }
 
 async function copyInstead() {

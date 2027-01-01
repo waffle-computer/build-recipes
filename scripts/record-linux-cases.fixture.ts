@@ -13,6 +13,7 @@ export const NAMES = "names that are no ordinary text"
 export const FOLDERS = "folders with rights of their own"
 export const FIXTURE_TIMES = "the times of what a case starts with"
 export const LONG = "a long output"
+export const NAMED = "a shell that starts a named program"
 
 const shell = (
   name: string,
@@ -39,4 +40,5 @@ export const cases: readonly LinuxCase[] = [
     ["link", { link: "absent" }],
   ]),
   shell(LONG, `head -c ${LONG_OUTPUT_BYTES} /dev/zero | tr '\\0' x`),
+  shell(NAMED, "named-shell -c 'printf found'"),
 ]
