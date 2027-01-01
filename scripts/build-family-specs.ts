@@ -94,7 +94,16 @@ function offlineRawRebuild(
 
 /** A family with one program. */
 function singleProgramSpec(
-  family: typeof FAMILY.BINUTILS | typeof FAMILY.BTOP | typeof FAMILY.FASTFETCH | typeof FAMILY.FILE | typeof FAMILY.GZIP | typeof FAMILY.PATCH | typeof FAMILY.SED | typeof FAMILY.SQLITE3 | typeof FAMILY.TREE,
+  family:
+    | typeof FAMILY.BINUTILS
+    | typeof FAMILY.BTOP
+    | typeof FAMILY.FASTFETCH
+    | typeof FAMILY.FILE
+    | typeof FAMILY.GZIP
+    | typeof FAMILY.PATCH
+    | typeof FAMILY.SED
+    | typeof FAMILY.SQLITE3
+    | typeof FAMILY.TREE,
   target: WasiTarget,
 ): FamilyProducerSpec {
   return oneRouteSpec(family, target)
