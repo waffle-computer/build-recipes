@@ -75,6 +75,7 @@ const JOB_INPUTS: readonly string[] = [
 export const SHARED_TABLES: readonly string[] = [
   "tools/linked-imports/programs.ts",
   "tools/release-schema.ts",
+  "tools/rust-sdk-library.ts",
 ]
 
 /** Parts of the Blender package the job does not run: scene, desktop and unit tests. */
