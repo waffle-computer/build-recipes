@@ -1,7 +1,7 @@
 import assert from "node:assert/strict"
 import { test } from "bun:test"
 import { createRuntime } from "@waffle-os/runtime"
-import { Signal, type LaunchRequest } from "../../../tools/acceptance/launch.ts"
+import { RedirectKind, Signal, type LaunchRequest } from "../../../tools/acceptance/launch.ts"
 import { launcherPackage } from "../../../tools/acceptance/launcher.ts"
 import {
   runFamilyAcceptance,
@@ -14,7 +14,7 @@ const awk = loadStagedProgramPackage({
   distDir: new URL("../dist", import.meta.url).pathname,
   programs: [{ id: "awk", path: "/usr/bin/awk", aliases: ["/bin/awk"] }],
 })
-import { awkCases, unsupportedCases, type AwkCase } from "./awk-cases.ts"
+import { awkCases, type AwkCase } from "./awk-cases.ts"
 import { readOracle } from "./record-awk-oracle.ts"
 
 const decoder = new TextDecoder()
@@ -79,13 +79,15 @@ async function proveAwk(session: FamilyAcceptanceSession): Promise<void> {
   assert.equal(decoder.decode(alias.stdout), oracle[fixture.name]!.stdout)
 }
 
-async function proveUnsupported(session: FamilyAcceptanceSession): Promise<void> {
-  for (const fixture of unsupportedCases) {
-    const result = await execute(session, { name: fixture.name, args: [fixture.program] })
-    assert.deepEqual(result.exit, { kind: "exited", code: 2, status: 2 }, fixture.name)
-    assert.equal(result.stdout.length, 0, fixture.name)
-    assert.ok(decoder.decode(result.stderr).includes(fixture.diagnostic), fixture.name)
-  }
+async function proveClosedPipe(session: FamilyAcceptanceSession) {
+  await session.filesystem.mkdirp("/awk-work")
+  const result = await session.exec({
+    ...request({ name: "closed stdout", args: ['BEGIN { print "data"; fflush() }'] }),
+    redirects: [{ kind: RedirectKind.BROKEN_PIPE, fd: 1 }],
+  })
+  assert.deepEqual(result.exit, { kind: "signaled", code: Signal.SIGPIPE, status: 141 })
+  assert.equal(result.stdout.length, 0)
+  assert.equal(result.stderr.length, 0)
 }
 
 async function proveCommandCwd(session: FamilyAcceptanceSession): Promise<void> {
@@ -254,16 +256,16 @@ test("real optional awk shares one lazy payload, borrows its runtime, and retire
       packages: [],
       launcher: launcherPackage(),
       cases: [
-        { name: "native oracle through onDemand", family: "coreutils", run: proveAwk },
+        { name: "SIGPIPE on closed stdout", family: "awk", run: proveClosedPipe },
+        { name: "native oracle through onDemand", family: "awk", run: proveAwk },
         {
           name: "shared command-cwd ignores absent or forged PWD",
-          family: "coreutils",
+          family: "awk",
           run: proveCommandCwd,
         },
-        { name: "unsupported host operations fail", family: "coreutils", run: proveUnsupported },
         {
           name: "nontermination and physical disposal fence",
-          family: "coreutils",
+          family: "awk",
           run: proveStopFence,
         },
       ],

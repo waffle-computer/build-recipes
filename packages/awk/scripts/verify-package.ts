@@ -12,19 +12,11 @@ const receipt: unknown = JSON.parse(
   readFileSync(resolve(packageRoot, "dist/awk.sizes.json"), "utf8"),
 )
 assert.ok(
-  receipt &&
-    typeof receipt === "object" &&
-    "revision" in receipt &&
-    "archiveSha256" in receipt &&
-    "patchSha256" in receipt,
+  receipt && typeof receipt === "object" && "revision" in receipt && "archiveSha256" in receipt,
 )
 assert.equal(receipt.revision, sourceLock.upstream.revision)
 assert.equal(receipt.archiveSha256, sourceLock.upstream.archiveSha256)
 const sha256 = (bytes: Uint8Array) => createHash("sha256").update(bytes).digest("hex")
-assert.equal(
-  receipt.patchSha256,
-  sha256(readFileSync(resolve(packageRoot, "patches/wasi-unsupported-ops.patch"))),
-)
 assert.ok("final" in receipt && "brotli" in receipt && "gzip" in receipt)
 function verify(name: string, entry: unknown): Buffer {
   assert.ok(entry && typeof entry === "object" && "bytes" in entry && "sha256" in entry)

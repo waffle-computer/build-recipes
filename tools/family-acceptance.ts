@@ -1,6 +1,7 @@
 import { gitThreadCases } from "./threads/git-acceptance.ts"
 import { initHostctlAcceptanceCases } from "./browser/init-hostctl-acceptance.ts"
 import { initShutdownAcceptanceCases } from "./browser/init-shutdown-acceptance.ts"
+import { awkProcessCases } from "../packages/awk/tests/acceptance.ts"
 import { gzipAcceptanceCases } from "../packages/gzip/tests/acceptance.ts"
 import { lessAcceptanceCases } from "../packages/less/tests/acceptance.ts"
 import { patchAcceptanceCases } from "../packages/patch/tests/acceptance.ts"
@@ -549,6 +550,7 @@ const TAIL_FAMILY_ACCEPTANCE_CASES: readonly FamilyAcceptanceCase[] = [
 
 export const CANONICAL_FAMILY_ACCEPTANCE_CASES: readonly FamilyAcceptanceCase[] =
   BASE_FAMILY_ACCEPTANCE_CASES.concat(
+    awkProcessCases,
     gitThreadCases,
     initHostctlAcceptanceCases,
     initShutdownAcceptanceCases,
