@@ -426,7 +426,7 @@ pub fn touch(files: &[InputFile], opts: &Options) -> Result<(), TouchError> {
         )?;
 
         // `-d now` -> UTIME_NOW so write permission is enough (#15019).
-        #[cfg(target_os = "linux")]
+        #[cfg(any(target_os = "linux", target_os = "wasi"))]
         {
             if opts.source == Source::Now && parsed_atime == atime {
                 let now = utime_now();
@@ -435,7 +435,7 @@ pub fn touch(files: &[InputFile], opts: &Options) -> Result<(), TouchError> {
                 (parsed_atime, parsed_mtime)
             }
         }
-        #[cfg(not(target_os = "linux"))]
+        #[cfg(not(any(target_os = "linux", target_os = "wasi")))]
         {
             (parsed_atime, parsed_mtime)
         }

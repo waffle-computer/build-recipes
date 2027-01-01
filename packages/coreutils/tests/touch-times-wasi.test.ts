@@ -56,27 +56,41 @@ async function withTouch(run: (scene: Scene) => Promise<void>) {
   }
 }
 
+/** Touches a file and makes a new one, over and over, and expects that the new one is never older. */
+async function expectOrder(scene: Scene, touchThenMake: (next: string) => Promise<void>) {
+  const ahead: bigint[] = []
+  for (let round = 0; round < ROUNDS; round += 1) {
+    const next = `next-${round}`
+    await touchThenMake(next)
+    const touched = await timesOf(scene.root, OLD)
+    const { mtimeNs } = await timesOf(scene.root, `${DIR}/${next}`)
+    assert.equal(touched.atimeNs, touched.mtimeNs)
+    if (touched.mtimeNs > mtimeNs) ahead.push(touched.mtimeNs - mtimeNs)
+  }
+  assert.deepEqual(ahead, [], `${ahead.length} of ${ROUNDS} new files were older`)
+}
+
 test("a file made right after touch is never older than the file it touched", async () => {
-  await withTouch(async ({ root, touch }) => {
-    const ahead: bigint[] = []
-    for (let round = 0; round < ROUNDS; round += 1) {
-      const next = `next-${round}`
-      await touch("old", next)
-      const touched = await timesOf(root, OLD)
-      const { mtimeNs } = await timesOf(root, `${DIR}/${next}`)
-      assert.equal(touched.atimeNs, touched.mtimeNs)
-      if (touched.mtimeNs > mtimeNs) ahead.push(touched.mtimeNs - mtimeNs)
-    }
-    assert.deepEqual(ahead, [], `${ahead.length} of ${ROUNDS} new files were older`)
-  })
+  await withTouch((scene) => expectOrder(scene, (next) => scene.touch("old", next)))
 }, 120_000)
 
-test("touch -a, -m and -h set the present on what they name and leave the rest", async () => {
+test("a file made right after touch -d now is never older than the file it touched", async () => {
+  await withTouch((scene) =>
+    expectOrder(scene, async (next) => {
+      await scene.touch("-d", "now", "old")
+      // With -d, touch would date the new file itself.
+      await scene.touch(next)
+    }),
+  )
+}, 120_000)
+
+test("touch -a, -m, -h and -d now set the present on what they name and leave the rest", async () => {
   await withTouch(async ({ root, touch }) => {
     const cases = [
       { flags: ["-a"], path: OLD, other: LINK, set: ["atimeNs"], kept: ["mtimeNs"] },
       { flags: ["-m"], path: OLD, other: LINK, set: ["mtimeNs"], kept: ["atimeNs"] },
       { flags: ["-am"], path: OLD, other: LINK, set: ["atimeNs", "mtimeNs"], kept: [] },
+      { flags: ["-d", "now"], path: OLD, other: LINK, set: ["atimeNs", "mtimeNs"], kept: [] },
       { flags: ["-h"], path: LINK, other: OLD, set: ["atimeNs", "mtimeNs"], kept: [] },
       { flags: ["-ha"], path: LINK, other: OLD, set: ["atimeNs"], kept: ["mtimeNs"] },
       { flags: ["-hm"], path: LINK, other: OLD, set: ["mtimeNs"], kept: ["atimeNs"] },

@@ -23,7 +23,7 @@ family with the other everyday programs. See [installing program packages](../..
 - `mv` renames files and directories, moves files into directories, preserves both operands with `-n`, and replaces destinations with `-f`.
 - Each program resolves relative operands from the shell's current directory. Missing source or parent paths produce a nonzero status and a diagnostic. `--` permits operands beginning with `-`.
 
-These are the checked common cases, not a full GNU compatibility claim. Upstream handles parsing and I/O. The one local change is in `touch`: [wasi.patch](../vendor/uutils-touch/wasi.patch) asks for the present time with `UTIME_NOW`, as upstream does on Linux. Diagnostics need not match GNU wording.
+These are the checked common cases, not a full GNU compatibility claim. Upstream handles parsing and I/O. The one local change is in `touch`: [wasi.patch](../vendor/uutils-touch/wasi.patch) asks for the present time with `UTIME_NOW`, also for `-d now`, as upstream does on Linux. Diagnostics need not match GNU wording.
 
 ## Source and verification
 

@@ -22,7 +22,7 @@
     "src/platform/mod.rs": "a34b72daaf4e26c830fc96db25185a619560802913e1fd454c7b3e29ae55f3c7",
     "src/platform/wasi.rs": "10a98d12fc6dbdfd07d28d80588744f74d3d8b41df933b7906d070fc80388721",
     "src/platform/windows.rs": "369edbb7759c5e998645d841d175f394c31e68fe0e6f930ddf9da57954ec3751",
-    "src/touch.rs": "c8d61747e0e48434d2453408d8824375ad3f67a7a46ed34b3cb6ee1144adbf8a",
-    "wasi.patch": "6de431ff92889946d25df05f24e837302040ccf1cd506e01fd6dba2bc80b06b1"
+    "src/touch.rs": "486d2a35eba94d4fad36dbd939ce9f9c99b98d5f360673d8ecd393cdc3bddddd",
+    "wasi.patch": "dc4c49535dc410a44f4708437c7832290e4c8479ad11059a8f93483c54452822"
   }
 }
