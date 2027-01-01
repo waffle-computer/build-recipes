@@ -1164,6 +1164,25 @@ async function runAssemblyDeterminismAndTamperChecks(): Promise<void> {
       /Live publication requires all 17 canonical families/,
     )
 
+    // A bundle names its release in its notices, so another release can't take it.
+    writeBundleManifest("200", "3", { releaseTag: "programs-v0.0.98" })
+    assert.throws(
+      () =>
+        assembleProgramRelease({
+          repoRoot: REPO_ROOT,
+          tag: "programs-v0.0.99",
+          familiesRaw: FAMILY.AWK,
+          operation: RELEASE_OPERATIONS.dryRun,
+          bundlesDir,
+          browsersDir: browsersDir2,
+          downloadReceiptPath: downloadReceipt2,
+          outDir: join(scratch, "out-other-tag"),
+          skipTagCheckoutCheck: true,
+          sourceCommitOverride: sourceCommit,
+        }),
+      /awk was built for release programs-v0\.0\.98, not programs-v0\.0\.99/,
+    )
+
     // Staged cache restore bundle must be rejected for cold release assembly.
     const stagedRestoreSha = writeBundleManifest("200", "3", {
       qualificationMode: QUALIFICATION_MODE.STAGED_CACHE_RESTORE,

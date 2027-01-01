@@ -13,6 +13,8 @@ import {
 import { tmpdir } from "node:os"
 import { join, resolve } from "node:path"
 import {
+  createDeterministicTarGz,
+  readDeterministicTarGzEntries,
   WASI_THREADS_TARGET,
   wasiSysrootOutputs,
   wasiTarget,
@@ -32,6 +34,7 @@ import {
   upstreamArchiveEntryPath,
 } from "./offline/upstream-archives.ts"
 import { FAMILY } from "./release-schema.ts"
+import { SOURCE_MANIFEST_FILENAME } from "./staged-cache/primitives.ts"
 import { requiredSourceInputsForFamily } from "./staged-cache/program-key.ts"
 import {
   buildCorrespondingSourceArchive,
@@ -39,6 +42,8 @@ import {
   requiredTargetsForFamily,
   verifyArchiveAgainstReceipt,
   verifyReconstructedPathSet,
+  type BuiltSourceArchive,
+  type CorrespondingSourceManifest,
 } from "./program-source-archive.ts"
 import { readCommittedSdkLock, sha256Hex } from "./runtime-bootstrap.ts"
 import {
@@ -186,6 +191,7 @@ function createFixtureGitRepo(
   writeFileSync(join(repoDir, "waffle-sdk.lock.json"), lockText)
   writeFileSync(join(repoDir, "package.json"), '{"name":"fixture","private":true}\n')
   writeFileSync(join(repoDir, "bun.lock"), "{}\n")
+  writeFileSync(join(repoDir, "bunfig.toml"), "[install]\n")
   writeFileSync(join(repoDir, "tsconfig.json"), "{}\n")
   writeFileSync(join(repoDir, "Cargo.toml"), "[workspace]\nmembers = []\n")
   writeFileSync(join(repoDir, "Cargo.lock"), "# lock\nversion = 4\n")
@@ -257,6 +263,43 @@ function buildSpdxFixture(
       },
     ],
   }
+}
+
+/** The archive with one file taken out or exchanged. Its manifest and its receipt agree with it. */
+function withFile(
+  built: BuiltSourceArchive,
+  path: string,
+  bytes: Uint8Array | null,
+): BuiltSourceArchive {
+  const { files } = readDeterministicTarGzEntries(
+    built.archiveBytes,
+    built.receipt.archiveFilename,
+    false,
+  )
+  const manifest = JSON.parse(built.manifestJson) as CorrespondingSourceManifest
+  files.delete(path)
+  if (bytes) files.set(path, Buffer.from(bytes))
+  const records = manifest.files
+    .filter((record) => files.has(record.path))
+    .map((record) => {
+      const content = files.get(record.path)!
+      return { ...record, bytes: content.byteLength, sha256: sha256Hex(content) }
+    })
+  const manifestJson = `${JSON.stringify({ ...manifest, files: records }, null, 2)}\n`
+  files.set(SOURCE_MANIFEST_FILENAME, Buffer.from(manifestJson))
+  const archiveBytes = createDeterministicTarGz(
+    Array.from(files, ([name, content]) => ({ path: name, bytes: content, mode: 0o644 })),
+  )
+  const archiveSha256 = sha256Hex(archiveBytes)
+  const receipt = {
+    ...built.receipt,
+    archiveFilename: `${manifest.family}-source-${archiveSha256}.tar.gz`,
+    archiveBytes: archiveBytes.byteLength,
+    archiveSha256,
+    manifestSha256: sha256Hex(Buffer.from(manifestJson)),
+    includedPaths: records.map((record) => record.path),
+  }
+  return { archiveBytes, receipt, manifestJson }
 }
 
 function assertHydratedSysrootOutputs(
@@ -346,6 +389,7 @@ describe("corresponding source archives and offline replay", () => {
         "waffle-sdk.lock.json",
         "package.json",
         "bun.lock",
+        "bunfig.toml",
         "tsconfig.json",
         "Cargo.toml",
         "Cargo.lock",
@@ -545,6 +589,16 @@ describe("corresponding source archives and offline replay", () => {
           trackedPaths: fullTrackedPaths,
         }),
       ).toThrow(/wasi-libc source archive sha256 disagrees/)
+      // A reader refuses an archive without that source, or with another, even when all else agrees.
+      const read = (built: BuiltSourceArchive) =>
+        verifyArchiveAgainstReceipt(built.archiveBytes, built.receipt, lock)
+      read(withFile(builtV1, libcPath, libcSourceBytes))
+      expect(() => read(withFile(builtV1, libcPath, null))).toThrow(
+        /Archive missing the wasi-libc source/,
+      )
+      expect(() => read(withFile(builtV1, libcPath, Buffer.from("other source")))).toThrow(
+        /wasi-libc source archive sha256 disagrees/,
+      )
 
       // Rejects a missing threads sysroot and swapped pinned sysroots.
 

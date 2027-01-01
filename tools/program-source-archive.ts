@@ -32,6 +32,7 @@ import {
   type OfflineSysrootArchives,
 } from "./offline/sysroot-archives.ts"
 import type { PackageSpdxClosure } from "./program-license-closure.ts"
+import { SOURCE_MANIFEST_FILENAME } from "./staged-cache/primitives.ts"
 import { requiredSourceInputsForFamily } from "./staged-cache/program-key.ts"
 import { LINKED_LIBRARY, verifyLibraryNotices } from "./notices/library-notices.ts"
 import { requiredTargetsForFamily, type KnownFamily } from "./release-schema.ts"
@@ -55,7 +56,6 @@ const EXCLUDED_PUBLIC_BASENAMES = new Set([
 const SOURCE_ARCHIVE_BASENAME = /^[a-z0-9-]+-source-[0-9a-f]{64}\.tar\.gz$/
 const HEX_40 = /^[0-9a-f]{40}$/
 const HEX_64 = /^[0-9a-f]{64}$/
-const MANIFEST_FILENAME = "CORRESPONDING-SOURCE-MANIFEST.json"
 
 export interface PublicArtifactSummary {
   readonly path: string
@@ -467,7 +467,10 @@ export function buildCorrespondingSourceArchive(
 
   for (const extra of options.extraEntries ?? []) {
     assertSafeRelativeArchivePath(extra.path)
-    assert.ok(extra.path !== MANIFEST_FILENAME, "Reserved manifest path cannot be in extraEntries")
+    assert.ok(
+      extra.path !== SOURCE_MANIFEST_FILENAME,
+      "Reserved manifest path cannot be in extraEntries",
+    )
     assert.ok(
       !allTaggedPaths.has(extra.path) && !entriesByPath.has(extra.path),
       `extraEntries path "${extra.path}" collides with a tracked or dependency entry`,
@@ -504,7 +507,7 @@ export function buildCorrespondingSourceArchive(
   const manifestSha256 = sha256Hex(manifestBytes)
 
   const allEntries = orderedContentEntries
-    .concat([{ path: MANIFEST_FILENAME, bytes: manifestBytes, mode: 0o644 }])
+    .concat([{ path: SOURCE_MANIFEST_FILENAME, bytes: manifestBytes, mode: 0o644 }])
     .toSorted((left, right) => left.path.localeCompare(right.path))
 
   const archiveBytes = createDeterministicTarGz(allEntries)
@@ -629,8 +632,8 @@ export function verifyArchiveAgainstReceipt(
 
   const parsed = readDeterministicTarGzEntries(archiveBytes, receipt.archiveFilename, false)
   assert.equal(parsed.symlinks.size, 0, "Corresponding source archive must not contain symlinks")
-  const manifestBytes = parsed.files.get(MANIFEST_FILENAME)
-  assert.ok(manifestBytes, `Corresponding source archive missing ${MANIFEST_FILENAME}`)
+  const manifestBytes = parsed.files.get(SOURCE_MANIFEST_FILENAME)
+  assert.ok(manifestBytes, `Corresponding source archive missing ${SOURCE_MANIFEST_FILENAME}`)
   assert.equal(
     sha256Hex(manifestBytes),
     receipt.manifestSha256,
