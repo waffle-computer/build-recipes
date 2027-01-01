@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSyn
 import { tmpdir } from "node:os"
 import { dirname, join } from "node:path"
 import { describe, test } from "bun:test"
-import { WASI_THREADS_TARGET, wasiTarget } from "@waffle-os/runtime/tooling"
+import { WASI_THREADS_TARGET, wasiSysrootOutputs, wasiTarget } from "@waffle-os/runtime/tooling"
 import {
   fileSha256,
   measureHostTool,
@@ -98,6 +98,18 @@ async function withScratchAsync<T>(prefix: string, use: (scratch: string) => Pro
   }
 }
 
+/** The files that the SDK expects in a built C library, without their content. Returns one of them. */
+function fakeSysroot(directory: string): string {
+  const outputs = wasiSysrootOutputs(wasiTarget)
+  const list = join("share", wasiTarget, "sysroot-outputs.txt")
+  for (const name of outputs.concat(list)) {
+    const file = join(directory, name)
+    mkdirSync(dirname(file), { recursive: true })
+    writeFileSync(file, name === list ? `${outputs.join("\n")}\n` : "one")
+  }
+  return join(directory, outputs[0]!)
+}
+
 function installedFixture(library: StaticLibrary): InstalledStaticLibrary {
   const prefix = `/store/${library}/prefix`
   return {
@@ -168,12 +180,30 @@ describe("static-library build environment", () => {
     KEY_TEST_TIMEOUT_MS,
   )
 
-  test("an unmeasured development sysroot is refused", () => {
-    assert.throws(
-      () => staticLibraryHost(wasiTarget, repoRoot, { ...process.env, WAFFLE_DEV_SYSROOT: "/x" }),
-      /Unset WAFFLE_DEV_SYSROOT/,
-    )
-  })
+  test(
+    "a C library of one's own reaches the build, and every change to it gives a new key",
+    () => {
+      withScratch("waffle-own-libc-", (scratch) => {
+        const clean = withoutAmbient(process.env)
+        const own = { ...clean, WAFFLE_DEV_SYSROOT: scratch }
+        const library = fakeSysroot(join(scratch, wasiTarget))
+        const keys = (env: NodeJS.ProcessEnv) =>
+          staticLibraryCacheKeys([STATIC_LIBRARY.ZLIB], wasiTarget, {
+            root: repoRoot,
+            storeRoot: "/store",
+            env,
+          })
+        const first = keys(own)
+        writeFileSync(library, "two")
+        const second = keys(own)
+        assert.equal(staticLibraryHost(wasiTarget, repoRoot, own).env.WAFFLE_DEV_SYSROOT, scratch)
+        assert.notDeepEqual(first, keys(clean))
+        assert.notDeepEqual(second, keys(clean))
+        assert.notDeepEqual(first, second)
+      })
+    },
+    KEY_TEST_TIMEOUT_MS,
+  )
 
   test(
     "ambient settings and mise configuration leave every key unchanged",

@@ -20,6 +20,10 @@ Programs that draw in a window with [Wink](packages/wink/README.md#swapping-fram
 
 For programs from `programs-v0.0.41` and `programs-v0.0.42`, checking `waffleHostInterface` does not catch a runtime that is too old. It is 8 in 0.0.200 as well, but that version lacks `prlimit`, which the programs import, and `ppoll`, which some of them import. They then fail to load with `unsupported import`.
 
+## Source code of the programs
+
+Each family has a source archive, `<family>-source-<SHA-256>.tar.gz`, in the same folder of `packages.waffleos.dev` as its programs. It has the upstream archives, our changes, the recipe and the source of the C library. `SOURCE-SHA256SUMS` lists the archives of a release, and [REBUILDING.md](REBUILDING.md) tells how to build the programs from one.
+
 ## Design
 
 - Recipes publish raw `.wasm` (plus `.wasm.gz` / `.wasm.br` companions), declared payload archives (`<family>-<payload>.tgz`, such as `python-stdlib.tgz`), notices, corresponding-source tarballs, and a `waffle-program-release/6` catalog straight to `packages.waffleos.dev`. Every program is packed: the build has already done what a page would do before its first start and first `fork`. Large programs that fork have the copies for it in files of their own (`bash.fork.wasm` and `bash.fork-rest.wasm`), which the catalog lists in the program's `copies`, the usual ones first. Each catalog family lists its payloads (name, filename, mount path, and archive descriptor) and any payloads it `requires` from other families.

@@ -472,20 +472,34 @@ export function measureHostTool(
   return fingerprintHostTool(command, resolveHostTool(command, root, env), versionArgs, root, env)
 }
 
+/** The list of files at the top of a source archive. A checkout never has it. */
+export const SOURCE_MANIFEST_FILENAME = "CORRESPONDING-SOURCE-MANIFEST.json"
+
+/** The tracked files at `paths`: from Git, or in an unpacked source archive from its own list. */
+function trackedFiles(root: string, paths: readonly string[]): readonly string[] {
+  const manifestPath = resolve(root, SOURCE_MANIFEST_FILENAME)
+  if (existsSync(manifestPath)) {
+    const { files } = JSON.parse(readFileSync(manifestPath, "utf8")) as {
+      readonly files: readonly { readonly path: string }[]
+    }
+    return files
+      .map((file) => file.path)
+      .filter((file) => paths.some((path) => file === path || file.startsWith(`${path}/`)))
+  }
+  const output = execFileSync("git", ["ls-files", "-z", "--"].concat(paths), {
+    cwd: root,
+    encoding: "utf8",
+    maxBuffer: 16 * 1024 * 1024,
+  })
+  return output.split("\0").filter((entry) => entry.length > 0)
+}
+
 export function hashTrackedInputs(
   root: string,
   trackedPaths: readonly string[],
   label: string,
 ): TrackedFileDigest[] {
-  const output = execFileSync("git", ["ls-files", "-z", "--"].concat(trackedPaths), {
-    cwd: root,
-    encoding: "utf8",
-    maxBuffer: 16 * 1024 * 1024,
-  })
-  const files = output
-    .split("\0")
-    .filter((entry) => entry.length > 0)
-    .toSorted()
+  const files = trackedFiles(root, trackedPaths).toSorted()
   assert.ok(files.length > 0, `No tracked ${label} input files found`)
   return files.map((filePath) => {
     const absPath = resolve(root, filePath)

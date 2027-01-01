@@ -3,10 +3,11 @@ import { execFileSync } from "node:child_process"
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { basename, join, resolve } from "node:path"
 import type { ProgramOptimizationLevel, WasiGuestVerification } from "@waffle-os/runtime/tooling"
+import { publicBytes, publicFilename, type ReleasedSource } from "../notices/public-notices.ts"
 import type { PackageSpdxClosure } from "../program-license-closure.ts"
 import type { PublicArtifactSummary } from "../program-source-archive.ts"
 import { LICENSE_CATEGORY, LICENSE_POLICY } from "../program-spdx.ts"
-import { expectedMediaTypeForFilename } from "../release-schema.ts"
+import { expectedMediaTypeForFilename, type KnownFamily } from "../release-schema.ts"
 import { sha256Hex } from "../runtime-bootstrap.ts"
 
 const REPO_ROOT = resolve(import.meta.dirname, "../..")
@@ -24,9 +25,11 @@ export function resolveAvailableWasiLibcArchiveDir(): string {
  */
 export function createSourceRepository(scratch: string) {
   const root = join(scratch, "repository")
+  // The notices name the day of the commit, which must not change between two commits of a test.
+  const env = { ...process.env, GIT_COMMITTER_DATE: "2026-01-01T12:00:00Z" }
   const git = (args: readonly string[]) => {
     const identity = ["-c", "user.name=fixture", "-c", "user.email=fixture@example.invalid"]
-    return execFileSync("git", identity.concat(args), { cwd: root, encoding: "utf8" }).trim()
+    return execFileSync("git", identity.concat(args), { cwd: root, encoding: "utf8", env }).trim()
   }
   const commit = (): string => {
     git(["commit", "--quiet", "--message", "Fixture"])
@@ -47,23 +50,16 @@ export function createSourceRepository(scratch: string) {
   }
 }
 
-function publicFilename(family: string, relPath: string): string {
-  const base = basename(relPath)
-  if (base === "THIRD_PARTY_NOTICES.txt" || base.endsWith(".NOTICES.txt")) {
-    return `${family}-NOTICES.txt`
-  }
-  return base
-}
-
 export function buildPublicAndSpdxForAdmitted(
-  family: string,
+  family: KnownFamily,
   root: string,
   admittedFiles: readonly string[],
+  source: ReleasedSource,
 ): { readonly publicArtifacts: PublicArtifactSummary[]; readonly spdx: PackageSpdxClosure } {
   const publicFiles = admittedFiles.filter((relPath) => !EVIDENCE_JSON_PATTERN.test(relPath))
   const publicArtifacts: PublicArtifactSummary[] = publicFiles.map((relPath) => {
     const filename = publicFilename(family, relPath)
-    const bytes = readFileSync(resolve(root, relPath))
+    const bytes = publicBytes(family, relPath, readFileSync(resolve(root, relPath)), source)
     const mediaType = expectedMediaTypeForFilename(filename)
     assert.ok(mediaType, `Unexpected public filename ${filename}`)
     return {

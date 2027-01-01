@@ -39,6 +39,7 @@ import {
   assertPositiveSafeInt,
   parseStrictJson,
 } from "../tools/json-strict.ts"
+import { assertNoticesNameSource } from "../tools/notices/public-notices.ts"
 import {
   pinnedUpstreamArchivesForReleaseFamily,
   upstreamArchiveEntryPath,
@@ -133,7 +134,6 @@ export interface AssembleReleaseOptions {
   readonly expectedRunAttempt?: string
   readonly expectedSourceCommit?: string
   readonly expectedSdkLockSha256?: string
-  readonly expectedReleaseTag?: string
   readonly skipTagCheckoutCheck?: boolean
   readonly sourceCommitOverride?: string
   readonly mainRef?: string
@@ -964,8 +964,6 @@ export function assembleProgramRelease(options: AssembleReleaseOptions): Assembl
     : undefined
 
   // 1. Independently verify every family bundle directory (never merging before verification).
-  const expectedReleaseTag =
-    options.expectedReleaseTag ?? (process.env.GITHUB_ACTIONS === "true" ? options.tag : undefined)
   const bundles: VerifiedFamilyBundle[] = []
   const bundlesByFamily = new Map<KnownFamily, VerifiedFamilyBundle>()
   const spdxByFamily = new Map<KnownFamily, PackageSpdxClosure>()
@@ -975,7 +973,7 @@ export function assembleProgramRelease(options: AssembleReleaseOptions): Assembl
       expectedSdkLockSha256: sdkLockSha256,
       expectedWaffleHostInterface: lock.runtime.waffleHostInterface,
       expectedSourceCommit: sourceCommit,
-      ...(expectedReleaseTag ? { expectedReleaseTag } : {}),
+      expectedReleaseTag: options.tag,
       ...(options.expectedRunId ? { expectedRunId: options.expectedRunId } : {}),
       ...(options.expectedRunAttempt ? { expectedRunAttempt: options.expectedRunAttempt } : {}),
       requireColdBuild: true,
@@ -1050,6 +1048,11 @@ export function assembleProgramRelease(options: AssembleReleaseOptions): Assembl
       bundle.manifest.sourceTree,
       expectedSourceTree,
       `Bundle ${family} sourceTree disagrees with tagged Git tree`,
+    )
+    assertNoticesNameSource(
+      family,
+      readFileSync(join(bundle.publicDir, `${family}-NOTICES.txt`), "utf8"),
+      { repoRoot, sourceCommit, releaseTag: bundle.manifest.releaseTag },
     )
     const spdxObj = spdxByFamily.get(family)!
     const verifiedSource = verifyFamilySourceArchiveAsData(

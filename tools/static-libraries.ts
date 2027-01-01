@@ -373,12 +373,18 @@ export function staticLibraryUpstream(repoRoot: string, library: StaticLibrary):
   }
 }
 
-/** Static-library recipe inputs a family links: the lock, the driver and each library tree. */
-export function staticLibrarySourceInputs(family: CanonicalFamily): {
+interface StaticLibraryInputs {
   readonly files: readonly string[]
   readonly trees: readonly string[]
-} {
-  const libraries = FAMILY_STATIC_LIBRARIES[family] ?? []
+}
+
+/** Static-library recipe inputs a family links: the lock, the driver and each library tree. */
+export function staticLibrarySourceInputs(family: CanonicalFamily): StaticLibraryInputs {
+  return staticLibraryInputs(FAMILY_STATIC_LIBRARIES[family] ?? [])
+}
+
+/** The same for a full closure of libraries. */
+export function staticLibraryInputs(libraries: readonly StaticLibrary[]): StaticLibraryInputs {
   if (libraries.length === 0) return { files: [], trees: [] }
   return {
     files: [STATIC_LIBS_LOCK_PATH].concat(STATIC_LIBS_DRIVER_FILES),
