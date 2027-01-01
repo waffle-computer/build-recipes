@@ -532,6 +532,14 @@ export const QUALIFICATION_POLICY_BY_FAMILY: Readonly<
     expectedStatus: 0,
     expectedStdout: '"consumer-ok"\n',
   }),
+  [FAMILY.PATCH]: hostedRunPolicy({
+    family: FAMILY.PATCH,
+    programId: FAMILY.PATCH,
+    path: "/usr/bin/patch",
+    argv: ["--version"],
+    expectedStatus: 0,
+    expectedStdoutContains: "GNU patch 2.8",
+  }),
   [FAMILY.PYTHON]: hostedRunPolicy({
     family: FAMILY.PYTHON,
     programId: "python",
