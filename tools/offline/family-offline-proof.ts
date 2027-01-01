@@ -29,6 +29,7 @@ import {
   type HydratedOfflineBuild,
   type PublicArtifactSummary,
 } from "../program-source-archive.ts"
+import { crateArchiveEntries } from "./crate-archives.ts"
 import { prepareConfigReplay, type SingleFilePayloadReplay } from "./config-payload.ts"
 import { requiresCxxSysroot } from "./sysroot-archives.ts"
 import { requiredSourceInputsForFamily } from "../staged-cache/program-key.ts"
@@ -103,6 +104,8 @@ export interface FamilyOfflineProofOptions {
   readonly admitted: AdmittedFamilyResult
   readonly rawRoutes: readonly RawRouteInput[]
   readonly rebuildRaw?: OfflineRawRebuildCallback
+  /** A folder with archives of crates that the source archive has to contain. */
+  readonly crateArchives?: string
   readonly probeNetworkNamespace?: NetworkNamespaceProbe
   readonly evidenceDir?: string
   readonly sdkCacheDir?: string
@@ -703,7 +706,7 @@ export async function verifyFamilyOfflineProof(
     spdx: options.spdx,
     publicArtifacts: options.publicArtifacts,
     trackedPaths,
-    extraEntries,
+    extraEntries: extraEntries.concat(crateArchiveEntries(options.crateArchives)),
   })
 
   const hydrated = prepareExtractedOfflineBuild({

@@ -631,6 +631,7 @@ async function main(): Promise<void> {
         admitted,
         rawRoutes: spec.rawRoutes,
         ...(spec.rebuildRaw ? { rebuildRaw: spec.rebuildRaw } : {}),
+        crateArchives: spec.crateArchives,
         evidenceDir,
         sdkCacheDir: cacheDir,
         upstreamArchiveDir: process.env.WAFFLE_UPSTREAM_ARCHIVE_DIR,

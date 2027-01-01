@@ -349,7 +349,10 @@ export const FAMILY_LICENSE_METADATA: Readonly<Record<KnownFamily, FamilyLicense
       { sourceRelative: "licenses/UNLICENSE.txt", publicFilename: "xan-license-UNLICENSE.txt" },
       { sourceRelative: "licenses/MIT.txt", publicFilename: "xan-license-MIT.txt" },
     ],
-    extraLicenseFiles: [],
+    // The text that applies to the program as a whole, because of the crate `namedlock`.
+    extraLicenseFiles: [
+      { sourceRelative: "licenses/GPL-3.0.txt", publicFilename: "xan-license-GPL-3.0.txt" },
+    ],
   },
 }
 

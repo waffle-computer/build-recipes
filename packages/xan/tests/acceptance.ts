@@ -152,7 +152,16 @@ async function threads(session: FamilyAcceptanceSession) {
   }
   const sorted = await answer(session, ["sort", "-N", "-s", "key", "table.csv"])
   assert(sorted === (await answer(session, ["sort", "-p", "-N", "-s", "key", "table.csv"])), "sort")
-  const counted = await answer(session, ["parallel", "count", "-S", "file", "-t", "2", "table.csv", "small.csv"])
+  const counted = await answer(session, [
+    "parallel",
+    "count",
+    "-S",
+    "file",
+    "-t",
+    "2",
+    "table.csv",
+    "small.csv",
+  ])
   assert(
     sortedLines(counted) === sortedLines(`file,count\ntable.csv,${ROWS}\nsmall.csv,2\n`),
     `parallel count: ${counted}`,
