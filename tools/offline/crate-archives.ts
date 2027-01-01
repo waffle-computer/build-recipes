@@ -36,11 +36,15 @@ interface Dependency {
   readonly features?: readonly string[]
   readonly optional?: boolean
   readonly "default-features"?: boolean
+  /** The same in older crates. */
+  readonly default_features?: boolean
 }
 
 interface Dependencies {
   readonly dependencies?: Readonly<Record<string, string | Dependency>>
   readonly "build-dependencies"?: Readonly<Record<string, string | Dependency>>
+  /** Nobody builds them, but Cargo refuses a crate whose features name one that its index entry leaves out. */
+  readonly "dev-dependencies"?: Readonly<Record<string, string | Dependency>>
 }
 
 /** The parts of a published `Cargo.toml` that a registry's index repeats. */
@@ -97,7 +101,7 @@ function indexedDependencies(
       req: dependency.version,
       features: dependency.features ?? [],
       optional: dependency.optional ?? false,
-      default_features: dependency["default-features"] ?? true,
+      default_features: dependency["default-features"] ?? dependency.default_features ?? true,
       target,
       kind,
     }
@@ -107,6 +111,7 @@ function indexedDependencies(
 const dependenciesFor = (entries: Dependencies, target: string | null) =>
   indexedDependencies(entries.dependencies, "normal", target).concat(
     indexedDependencies(entries["build-dependencies"], "build", target),
+    indexedDependencies(entries["dev-dependencies"], "dev", target),
   )
 
 /** What a registry's index says about a crate: https://doc.rust-lang.org/cargo/reference/registry-index.html */

@@ -68,7 +68,10 @@ optional = true
 version = "2.1"
 package = "two"
 features = ["x"]
-default-features = false`
+default-features = false
+[dev-dependencies.old]
+version = "3"
+default_features = false`
   const both = crate("abc", "1.0.0")
   const entries = keep([both, crate("changed", "0.3.1", manifest)].join("\n"), both)
   expect(entries.map(({ path }) => path).toSorted()).toEqual([
@@ -86,6 +89,7 @@ default-features = false`
     features2: { default: ["dep:one"] },
     deps: [
       { ...common, name: "one", req: "1", kind: "normal" },
+      { name: "old", req: "3", default_features: false, target: null, kind: "dev" },
       {
         name: "alias",
         package: "two",
@@ -134,7 +138,8 @@ test(
   "Cargo builds from the archive alone, and fails when a crate is missing",
   () => {
     const inner = crate("inner", "1.0.0")
-    const outer = crate("outer", "1.0.0", '[dependencies]\ninner = "1"\n')
+    const tested = '[features]\ntested = ["helper/more"]\n[dev-dependencies]\nhelper = "1"\n'
+    const outer = crate("outer", "1.0.0", `[dependencies]\ninner = "1"\n${tested}`)
     const lock = `${outer}dependencies = ["inner"]\n`
     const own = '[[package]]\nname = "program"\nversion = "0.1.0"\ndependencies = ["outer"]\n'
     keep([inner, lock].join("\n"))
