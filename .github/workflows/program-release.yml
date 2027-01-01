@@ -41,8 +41,6 @@ jobs:
       sdk_lock_sha256: ${{ steps.preflight.outputs.sdk_lock_sha256 }}
       families: ${{ steps.preflight.outputs.families }}
       families_csv: ${{ steps.preflight.outputs.families_csv }}
-      has_pair_qualify: ${{ steps.preflight.outputs.has_pair_qualify }}
-      missing_pair_peer: ${{ steps.preflight.outputs.missing_pair_peer }}
       browser: ${{ steps.preflight.outputs.browser }}
     steps:
       - name: Checkout dispatch revision on main
@@ -189,96 +187,14 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
-  pair-qualify:
-    name: Pair qualification (echo + xargs)
-    needs: [preflight, build-family]
-    if: needs.preflight.outputs.has_pair_qualify == 'true'
-    permissions:
-      contents: read
-      actions: read
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
-    steps:
-      - name: Checkout frozen release commit
-        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-        with:
-          ref: ${{ needs.preflight.outputs.source_commit }}
-          persist-credentials: false
-
-      - name: Setup tools
-        uses: ./.github/actions/setup-tools
-        with:
-          bun-version: ${{ env.BUN_VERSION }}
-          node-version: ${{ env.NODE_VERSION }}
-
-      - name: Download verified pair family bundles
-        env:
-          GITHUB_TOKEN: ${{ github.token }}
-          SOURCE_COMMIT: ${{ needs.preflight.outputs.source_commit }}
-          FAMILIES_CSV: ${{ needs.preflight.outputs.families_csv }}
-        run: |
-          set -euo pipefail
-          bun scripts/download-family-bundles.ts \
-            --repo "$GITHUB_REPOSITORY" \
-            --run-id "$GITHUB_RUN_ID" \
-            --run-attempt "$GITHUB_RUN_ATTEMPT" \
-            --sha "$SOURCE_COMMIT" \
-            --families "$FAMILIES_CSV" \
-            --only coreutils,findutils \
-            --dest "$RUNNER_TEMP/pair-bundles"
-
-      - name: Provision pinned wasi-sdk (single-half peer)
-        if: needs.preflight.outputs.missing_pair_peer != 'none'
-        uses: ./.github/actions/wasi-sdk
-
-      - name: Setup Rust toolchain and cache (single-half peer)
-        if: needs.preflight.outputs.missing_pair_peer != 'none'
-        uses: ./.github/actions/rust-build-cache
-        with:
-          cache-key-suffix: release-pair-${{ needs.preflight.outputs.missing_pair_peer }}
-
-      - name: Verify SDK lock and provision Wafflify CLI (single-half peer)
-        if: needs.preflight.outputs.missing_pair_peer != 'none'
-        uses: ./.github/actions/program-sdk
-
-      - name: Provision digest-checked wasi-libc sysroot (single-half peer)
-        if: needs.preflight.outputs.missing_pair_peer != 'none'
-        uses: ./.github/actions/wasi-libc-cache
-
-      - name: Provision pinned Binaryen optimizer (single-half peer)
-        if: needs.preflight.outputs.missing_pair_peer != 'none'
-        uses: ./.github/actions/program-optimizer
-
-      - name: Run echo and xargs pair qualification
-        env:
-          MISSING_PAIR_PEER: ${{ needs.preflight.outputs.missing_pair_peer }}
-          WAFFLE_PROOF_COMMIT: ${{ needs.preflight.outputs.source_commit }}
-        run: |
-          set -euo pipefail
-          bun scripts/pair-qualify.ts \
-            --bundles-dir "$RUNNER_TEMP/pair-bundles" \
-            --download-receipt "$RUNNER_TEMP/pair-bundles/download-receipt.json" \
-            --missing-peer "$MISSING_PAIR_PEER" \
-            --output "$RUNNER_TEMP/pair-qualification.json"
-
-      - name: Upload pair qualification receipt
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
-        with:
-          name: pair-${{ needs.preflight.outputs.source_commit }}-${{ github.run_id }}-${{ github.run_attempt }}
-          path: ${{ runner.temp }}/pair-qualification.json
-          if-no-files-found: error
-          retention-days: 7
-
   assemble:
     name: Assemble immutable release (unprivileged)
-    needs: [preflight, build-family, browser-qualify, pair-qualify]
+    needs: [preflight, build-family, browser-qualify]
     if: >-
       always() &&
       needs.preflight.result == 'success' &&
       needs.build-family.result == 'success' &&
-      needs.browser-qualify.result == 'success' &&
-      (needs.pair-qualify.result == 'success' ||
-        (needs.preflight.outputs.has_pair_qualify != 'true' && needs.pair-qualify.result == 'skipped'))
+      needs.browser-qualify.result == 'success'
     permissions:
       contents: read
       actions: read
@@ -308,7 +224,7 @@ jobs:
           bun-version: ${{ env.BUN_VERSION }}
           node-version: ${{ env.NODE_VERSION }}
 
-      - name: Download verified run-attempt family, browser, and pair artifacts
+      - name: Download verified run-attempt family and browser artifacts
         env:
           GITHUB_TOKEN: ${{ github.token }}
           SOURCE_COMMIT: ${{ needs.preflight.outputs.source_commit }}
@@ -332,16 +248,11 @@ jobs:
           SDK_LOCK_SHA256: ${{ needs.preflight.outputs.sdk_lock_sha256 }}
           FAMILIES_CSV: ${{ needs.preflight.outputs.families_csv }}
           RELEASE_PUBLISH: ${{ needs.preflight.outputs.publish }}
-          HAS_PAIR_QUALIFY: ${{ needs.preflight.outputs.has_pair_qualify }}
         run: |
           set -euo pipefail
           operation="dry-run"
           if [[ "$RELEASE_PUBLISH" == "true" ]]; then
             operation="publish"
-          fi
-          pair_args=()
-          if [[ "$HAS_PAIR_QUALIFY" == "true" ]]; then
-            pair_args=(--pair-receipt "$RUNNER_TEMP/release-inputs/pair/pair-qualification.json")
           fi
           bun scripts/program-release.ts \
             --tag "$RELEASE_TAG" \
@@ -351,7 +262,6 @@ jobs:
             --operation "$operation" \
             --bundles-dir "$RUNNER_TEMP/release-inputs/bundles" \
             --browsers-dir "$RUNNER_TEMP/release-inputs/browsers" \
-            ${pair_args[@]+"${pair_args[@]}"} \
             --download-receipt "$RUNNER_TEMP/release-inputs/release-download-receipt.json" \
             --out-dir "$RUNNER_TEMP/assembled-release" \
             --github-output "$GITHUB_OUTPUT"

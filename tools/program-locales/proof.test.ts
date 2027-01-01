@@ -128,16 +128,6 @@ test("a catalog proof cannot relabel other bytes or the wrong utility selection"
     writeVersionedProof(path, "echo", bytes, ["0.12.0"])
     assert.throws(() => readProgramLocaleProof(path, "echo"), /must use pinned uucore 0\.13\.0/)
 
-    // Single-version xargs must accept 0.12.0 and reject 0.13.0.
-    const xargsPath = resolve(directory, "xargs.wasm")
-    writeVersionedProof(xargsPath, "xargs", bytes, ["0.12.0"])
-    readProgramLocaleProof(xargsPath, "xargs")
-    writeVersionedProof(xargsPath, "xargs", bytes, ["0.13.0"])
-    assert.throws(
-      () => readProgramLocaleProof(xargsPath, "xargs"),
-      /must use pinned uucore 0\.12\.0/,
-    )
-
     // Shared-manifest coreutils (env) must accept both pinned uucore versions and reject dropping either.
     const envPath = resolve(directory, "env.wasm")
     writeVersionedProof(envPath, "env", bytes, ["0.12.0", "0.13.0"])

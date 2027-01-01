@@ -100,6 +100,7 @@ export const DIFFUTILS_PROGRAM_IDS = ["diff", "cmp", "diff3", "sdiff"] as const
 export const DIFFUTILS_FORK_PROGRAM_IDS = ["diff3", "sdiff"] as const
 export const DASH_PROGRAM_ID = "dash"
 export const BASH_PROGRAM_ID = "bash"
+export const FINDUTILS_PROGRAM_IDS = ["find", "xargs"] as const
 export const HOSTCTL_PROGRAM_ID = "hostctl"
 export const INIT_PROGRAM_ID = "init"
 export const STRINGS_PROGRAM_ID = "strings"
@@ -161,7 +162,7 @@ export const CANONICAL_PROGRAMS: Readonly<Record<CanonicalFamily, readonly strin
   diffutils: DIFFUTILS_PROGRAM_IDS.toSorted(),
   [FAMILY.FASTFETCH]: [FAMILY.FASTFETCH],
   [FAMILY.FILE]: [FAMILY.FILE],
-  findutils: ["find", "xargs"],
+  [FAMILY.FINDUTILS]: FINDUTILS_PROGRAM_IDS,
   [FAMILY.GIT_WASI]: [GIT_PROGRAM_ID],
   grep: ["grep"],
   [FAMILY.GZIP]: [FAMILY.GZIP],
@@ -228,7 +229,7 @@ export const FAMILY_GROUPS: Readonly<Record<CanonicalFamily, readonly FamilyGrou
   [FAMILY.DIFFUTILS]: [SHELL],
   [FAMILY.FASTFETCH]: [],
   [FAMILY.FILE]: [],
-  [FAMILY.FINDUTILS]: [BASE, SHELL],
+  [FAMILY.FINDUTILS]: [SHELL],
   [FAMILY.GIT_WASI]: [],
   [FAMILY.GREP]: [SHELL],
   [FAMILY.GZIP]: [SHELL],
@@ -261,6 +262,7 @@ export const COPYLEFT_OPT_IN_FAMILIES = [
   FAMILY.BLENDER,
   FAMILY.DASH,
   FAMILY.DIFFUTILS,
+  FAMILY.FINDUTILS,
   FAMILY.GIT_WASI,
   FAMILY.GREP,
   FAMILY.GZIP,
@@ -308,6 +310,7 @@ export const ORDINARY_CONTINUATION_PROGRAM_IDS: ReadonlySet<string> = new Set([
   FAMILY.FILE,
   INIT_PROGRAM_ID,
   ...DIFFUTILS_FORK_PROGRAM_IDS,
+  ...FINDUTILS_PROGRAM_IDS,
 ])
 export const THREADED_PROGRAM_IDS: ReadonlySet<string> = new Set([
   BLENDER_PROGRAM_ID,

@@ -18,14 +18,12 @@ import { tmpdir } from "node:os"
 import { basename, dirname, join, resolve } from "node:path"
 import { pathToFileURL } from "node:url"
 import { WASI_THREADS_TARGET, wasiTarget } from "@waffle-os/runtime/tooling"
-import { writeEchoPairEvidence } from "../packages/coreutils/scripts/echo-artifact.ts"
 import { prepareChecksumSource } from "../packages/coreutils/scripts/prepare-checksum-source.ts"
 import { prepareUtilitiesSource } from "../packages/coreutils/scripts/prepare-utilities-source.ts"
 import {
   populateCoreutilsSnapshot,
   restoreCoreutilsSnapshot,
 } from "../packages/coreutils/scripts/staged-cache.ts"
-import { writeXargsArtifact } from "../packages/findutils/scripts/xargs-artifact.ts"
 import { metadataFile as xanMetadataFile } from "../packages/xan/scripts/source.ts"
 import {
   collectBundleSubtreeFiles,
@@ -211,9 +209,6 @@ export function cargoGraphsForFamily(family: KnownFamily): readonly CargoGraphIn
   if (family === FAMILY.INIT) {
     return [{ manifestRoot: pkgDir(FAMILY.INIT), roots: ["waffle-init"], targets: [wasiTarget] }]
   }
-  if (family === FAMILY.FINDUTILS) {
-    return [{ manifestRoot: REPO_ROOT, roots: ["waffle-findutils-source"], targets: [wasiTarget] }]
-  }
   if (family === FAMILY.RIPGREP) {
     const ripgrepRoot = resolve(pkgDir("ripgrep"), ".sources/ripgrep")
     return [
@@ -350,7 +345,7 @@ function hasNonEmptyDirectory(directory: string): boolean {
 
 function ensureCargoOfflineMetadataReady(family: KnownFamily): void {
   const cleanEnv = withCargoHome(stripTokens(process.env))
-  if (family === FAMILY.COREUTILS || family === FAMILY.FINDUTILS) {
+  if (family === FAMILY.COREUTILS) {
     execFileSync(
       "cargo",
       ["fetch", "--locked", "--manifest-path", resolve(REPO_ROOT, "Cargo.toml")],
@@ -360,8 +355,6 @@ function ensureCargoOfflineMetadataReady(family: KnownFamily): void {
         stdio: "inherit",
       },
     )
-  }
-  if (family === FAMILY.COREUTILS) {
     prepareChecksumSource()
     prepareUtilitiesSource()
     const coreutilsRoot = pkgDir("coreutils")
@@ -420,17 +413,6 @@ function resolveReleaseMetadata(): {
   const rawTag = process.env.WAFFLE_RELEASE_TAG?.trim()
   const releaseTag = rawTag && rawTag.length > 0 ? rawTag : undefined
   return { sourceCommit, releaseTag }
-}
-
-function emitPairEvidenceIfApplicable(family: KnownFamily, evidenceDir: string): void {
-  const pairDir = join(evidenceDir, "pair-evidence")
-  if (family === FAMILY.FINDUTILS) {
-    writeXargsArtifact(pairDir, { root: REPO_ROOT })
-    return
-  }
-  if (family === FAMILY.COREUTILS) {
-    writeEchoPairEvidence(pairDir, { root: REPO_ROOT })
-  }
 }
 
 async function verifyFamily(spec: FamilyProducerSpec, gates: FamilyBundleGateResult[]) {
@@ -636,10 +618,6 @@ async function main(): Promise<void> {
         `${JSON.stringify(offlineProof.receipt, null, 2)}\n`,
       )
       gates.push({ name: `${args.family}:offline-source-and-parity`, passed: true })
-    }
-
-    if (!args.skipBuild || restoredFromStagedCache) {
-      emitPairEvidenceIfApplicable(args.family, evidenceDir)
     }
 
     const spdxJson = `${JSON.stringify(spdx, null, 2)}\n`

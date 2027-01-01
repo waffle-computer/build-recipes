@@ -52,7 +52,6 @@ function keyPaths(family: KnownFamily): readonly string[] {
 /** The Cargo manifests that the builds of Rust families start from and the repository has. */
 const CARGO_MANIFESTS: Partial<Record<KnownFamily, string>> = {
   coreutils: "Cargo.toml",
-  findutils: "Cargo.toml",
   [FAMILY.HOSTCTL]: `packages/${FAMILY.HOSTCTL}/Cargo.toml`,
   [FAMILY.INIT]: `packages/${FAMILY.INIT}/Cargo.toml`,
 }

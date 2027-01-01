@@ -42,8 +42,6 @@ jobs:
       blender_is_out: ${{ steps.plan.outputs.blender_is_out }}
       has_blender_checks: ${{ steps.plan.outputs.has_blender_checks }}
       has_browser: ${{ steps.plan.outputs.has_browser }}
-      has_pair_qualify: ${{ steps.plan.outputs.has_pair_qualify }}
-      missing_pair_peer: ${{ steps.plan.outputs.missing_pair_peer }}
       selection_reason: ${{ steps.plan.outputs.selection_reason }}
     steps:
       - name: Checkout repository
@@ -600,83 +598,6 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
-  pair-qualify:
-    name: Pair qualification (echo + xargs)
-    needs: [plan, build-family]
-    if: needs.plan.outputs.has_pair_qualify == 'true'
-    permissions:
-      contents: read
-      actions: read
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
-    steps:
-      - name: Checkout repository
-        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-        with:
-          persist-credentials: false
-
-      - name: Setup tools
-        uses: ./.github/actions/setup-tools
-        with:
-          bun-version: ${{ env.BUN_VERSION }}
-          node-version: ${{ env.NODE_VERSION }}
-
-      - name: Download verified pair family bundles
-        env:
-          GITHUB_TOKEN: ${{ github.token }}
-          FAMILIES_CSV: ${{ needs.plan.outputs.families_csv }}
-        run: |
-          set -euo pipefail
-          bun scripts/download-family-bundles.ts \
-            --repo "$GITHUB_REPOSITORY" \
-            --run-id "$GITHUB_RUN_ID" \
-            --run-attempt "$GITHUB_RUN_ATTEMPT" \
-            --sha "$GITHUB_SHA" \
-            --families "$FAMILIES_CSV" \
-            --only coreutils,findutils \
-            --dest "$RUNNER_TEMP/pair-bundles"
-
-      - name: Provision pinned wasi-sdk (single-half peer)
-        if: needs.plan.outputs.missing_pair_peer != 'none'
-        uses: ./.github/actions/wasi-sdk
-
-      - name: Setup Rust toolchain and cache (single-half peer)
-        if: needs.plan.outputs.missing_pair_peer != 'none'
-        uses: ./.github/actions/rust-build-cache
-        with:
-          cache-key-suffix: pair-${{ needs.plan.outputs.missing_pair_peer }}
-
-      - name: Verify SDK lock and provision Wafflify CLI (single-half peer)
-        if: needs.plan.outputs.missing_pair_peer != 'none'
-        uses: ./.github/actions/program-sdk
-
-      - name: Provision digest-checked wasi-libc sysroot (single-half peer)
-        if: needs.plan.outputs.missing_pair_peer != 'none'
-        uses: ./.github/actions/wasi-libc-cache
-
-      - name: Provision pinned Binaryen optimizer (single-half peer)
-        if: needs.plan.outputs.missing_pair_peer != 'none'
-        uses: ./.github/actions/program-optimizer
-
-      - name: Run echo and xargs pair qualification
-        env:
-          MISSING_PAIR_PEER: ${{ needs.plan.outputs.missing_pair_peer }}
-        run: |
-          set -euo pipefail
-          bun scripts/pair-qualify.ts \
-            --bundles-dir "$RUNNER_TEMP/pair-bundles" \
-            --download-receipt "$RUNNER_TEMP/pair-bundles/download-receipt.json" \
-            --missing-peer "$MISSING_PAIR_PEER" \
-            --output "$RUNNER_TEMP/pair-qualification.json"
-
-      - name: Upload pair qualification receipt
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
-        with:
-          name: pair-${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}
-          path: ${{ runner.temp }}/pair-qualification.json
-          if-no-files-found: error
-          retention-days: 7
-
   gate:
     name: Complete CI gate
     needs:
@@ -690,7 +611,6 @@ jobs:
         build-family,
         blender,
         browser,
-        pair-qualify,
       ]
     if: always()
     runs-on: ubuntu-latest
@@ -716,8 +636,6 @@ jobs:
           BLENDER_RESULT: ${{ needs.blender.result }}
           HAS_BROWSER: ${{ needs.plan.outputs.has_browser }}
           BROWSER_RESULT: ${{ needs.browser.result }}
-          HAS_PAIR_QUALIFY: ${{ needs.plan.outputs.has_pair_qualify }}
-          PAIR_QUALIFY_RESULT: ${{ needs.pair-qualify.result }}
         run: |
           set -euo pipefail
           if [[ "$PLAN_RESULT" != "success" ]]; then
@@ -746,7 +664,6 @@ jobs:
           check_job "rust-guests" "$HAS_RUST_GUESTS" "$RUST_GUESTS_RESULT"
           check_job "build-family" "$HAS_FAMILIES" "$BUILD_FAMILY_RESULT"
           check_job "browser" "$HAS_BROWSER" "$BROWSER_RESULT"
-          check_job "pair-qualify" "$HAS_PAIR_QUALIFY" "$PAIR_QUALIFY_RESULT"
           # Blender is the only job that can be out. Every other one has to succeed when the plan
           # asks for it.
           if [[ "$BLENDER_IS_OUT" == "true" ]]; then

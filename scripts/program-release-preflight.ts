@@ -17,7 +17,6 @@ import {
   BROWSER_ENGINES,
   CANONICAL_FAMILIES,
   expandRequiredProviderFamilies,
-  FAMILY,
   RELEASE_FAMILIES,
   type KnownFamily,
 } from "../tools/release-schema.ts"
@@ -32,7 +31,6 @@ import {
   resolvePinnedWafflifyCli,
   verifyAndLoadInstalledSdk,
 } from "../tools/wafflify-cli.ts"
-import { PAIR_PEERS, type MissingPairPeer } from "./ci-plan.ts"
 
 const REPO_ROOT = resolve(import.meta.dirname, "..")
 const KERNEL_REPO = "waffle-computer/kernel"
@@ -79,8 +77,6 @@ export interface FrozenReleasePlan {
   readonly runtimeVersion: string
   readonly waffleHostInterface: number
   readonly families: readonly KnownFamily[]
-  readonly hasPairQualify: boolean
-  readonly missingPairPeer: MissingPairPeer
   readonly familySourceTrees: Readonly<Record<string, string>>
 }
 
@@ -359,24 +355,6 @@ export async function verifyKernelRelayReleaseIdentity(
   )
 }
 
-export function resolvePairQualificationMode(families: readonly KnownFamily[]): {
-  readonly hasPairQualify: boolean
-  readonly missingPairPeer: MissingPairPeer
-} {
-  const hasCoreutils = families.includes(FAMILY.COREUTILS)
-  const hasFindutils = families.includes(FAMILY.FINDUTILS)
-  if (hasCoreutils && hasFindutils) {
-    return { hasPairQualify: true, missingPairPeer: PAIR_PEERS.none }
-  }
-  if (hasCoreutils) {
-    return { hasPairQualify: true, missingPairPeer: PAIR_PEERS.findutils }
-  }
-  if (hasFindutils) {
-    return { hasPairQualify: true, missingPairPeer: PAIR_PEERS.coreutils }
-  }
-  return { hasPairQualify: false, missingPairPeer: PAIR_PEERS.none }
-}
-
 export function formatPreflightGithubOutputs(plan: FrozenReleasePlan): string {
   const lines = [
     `tag=${plan.tag}`,
@@ -387,8 +365,6 @@ export function formatPreflightGithubOutputs(plan: FrozenReleasePlan): string {
     `sdk_lock_sha256=${plan.sdkLockSha256}`,
     `families=${JSON.stringify({ family: plan.families })}`,
     `families_csv=${plan.families.join(",")}`,
-    `has_pair_qualify=${String(plan.hasPairQualify)}`,
-    `missing_pair_peer=${plan.missingPairPeer}`,
     `browser=${JSON.stringify({ engine: Array.from(BROWSER_ENGINES) })}`,
   ]
   return `${lines.join("\n")}\n`
@@ -433,7 +409,6 @@ export async function runReleasePreflight(
     ])
   }
 
-  const { hasPairQualify, missingPairPeer } = resolvePairQualificationMode(families)
   const plan: FrozenReleasePlan = {
     schema: "waffle-release-preflight/1",
     tag: inputs.tag,
@@ -445,8 +420,6 @@ export async function runReleasePreflight(
     runtimeVersion: lock.runtime.version,
     waffleHostInterface: lock.runtime.waffleHostInterface,
     families,
-    hasPairQualify,
-    missingPairPeer,
     familySourceTrees,
   }
 

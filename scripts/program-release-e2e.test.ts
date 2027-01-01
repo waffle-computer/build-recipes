@@ -88,13 +88,10 @@ import {
   requiredConsumerProbes,
 } from "./browser-qualification-receipt.ts"
 import { ORDINARY_EXIT_KIND } from "./qualification-policy.ts"
-import { PAIR_PEERS } from "./ci-plan.ts"
 import {
   browserArtifactName,
-  pairArtifactName,
   RELEASE_DOWNLOAD_RECEIPT_SCHEMA,
 } from "./download-release-artifacts.ts"
-import { PAIR_QUALIFICATION_SCHEMA } from "./pair-qualify.ts"
 import { errorCacheControl, mediaType, registry, releaseFiles } from "./program-registry.ts"
 import { runFixture } from "./program-registry-fixture.ts"
 import { assembleProgramRelease } from "./program-release.ts"
@@ -390,55 +387,6 @@ function writeExtraEvidenceForFamily(
     })
   }
   return results
-}
-
-function writePairEvidenceForFamily(
-  family: CanonicalFamily,
-  evidenceDir: string,
-  rawWasmBytes: Uint8Array,
-  symbolsBytes: Buffer,
-): FamilyBundleEvidenceFile[] {
-  if (family !== FAMILY.COREUTILS && family !== FAMILY.FINDUTILS) return []
-  const pairDir = join(evidenceDir, "pair-evidence")
-  mkdirSync(pairDir, { recursive: true })
-  const wasmName = family === FAMILY.COREUTILS ? "echo.wasm" : "xargs.wasm"
-  const localesName = `${wasmName}.locales.json`
-  const localesBytes = Buffer.from(`${JSON.stringify({ program: wasmName })}\n`)
-  const rawSha = sha256Hex(rawWasmBytes)
-  const receiptPayload =
-    family === FAMILY.COREUTILS
-      ? { echoGuest: { bytes: rawWasmBytes.byteLength, sha256: rawSha } }
-      : { guest: { bytes: rawWasmBytes.byteLength, sha256: rawSha } }
-  const receiptBytes = Buffer.from(`${JSON.stringify(receiptPayload, null, 2)}\n`)
-  writeFileSync(join(pairDir, wasmName), rawWasmBytes)
-  writeFileSync(join(pairDir, localesName), localesBytes)
-  writeFileSync(join(pairDir, "receipt.json"), receiptBytes)
-  const files: FamilyBundleEvidenceFile[] = [
-    {
-      path: `evidence/pair-evidence/${wasmName}`,
-      bytes: rawWasmBytes.byteLength,
-      sha256: rawSha,
-    },
-    {
-      path: `evidence/pair-evidence/${localesName}`,
-      bytes: localesBytes.byteLength,
-      sha256: sha256Hex(localesBytes),
-    },
-    {
-      path: "evidence/pair-evidence/receipt.json",
-      bytes: receiptBytes.byteLength,
-      sha256: sha256Hex(receiptBytes),
-    },
-  ]
-  if (family === FAMILY.COREUTILS) {
-    writeFileSync(join(pairDir, "echo-symbols.json"), symbolsBytes)
-    files.push({
-      path: "evidence/pair-evidence/echo-symbols.json",
-      bytes: symbolsBytes.byteLength,
-      sha256: sha256Hex(symbolsBytes),
-    })
-  }
-  return files
 }
 
 async function handleInMemoryR2Put(
@@ -871,12 +819,6 @@ async function runFullFamilyPipelineEndToEnd(): Promise<void> {
       writeFileSync(join(evidenceDir, "source-receipt.json"), sourceReceiptJson)
 
       const extraEvidenceFiles = writeExtraEvidenceForFamily(family, evidenceDir)
-      const pairEvidenceFiles = writePairEvidenceForFamily(
-        family,
-        evidenceDir,
-        rawBytes,
-        symbolsTemplate.symbols!,
-      )
       const evidenceFiles: FamilyBundleEvidenceFile[] = [
         {
           path: "evidence/source-receipt.json",
@@ -894,7 +836,6 @@ async function runFullFamilyPipelineEndToEnd(): Promise<void> {
           sha256: sha256Hex(builtSource.archiveBytes),
         },
         ...extraEvidenceFiles,
-        ...pairEvidenceFiles,
       ].toSorted((left, right) => left.path.localeCompare(right.path))
 
       const manifest: FamilyBundleManifest = {
@@ -925,7 +866,7 @@ async function runFullFamilyPipelineEndToEnd(): Promise<void> {
       manifestShaByFamily.set(family, sha256Hex(manifestText))
     }
 
-    // Write download receipt, all 3 browser receipts, and pair receipt.
+    // Write download receipt, and all 3 browser receipts.
     const downloadReceiptPath = join(scratch, "release-download-receipt.json")
     const familyArtifactRecords = CANONICAL_FAMILIES.map((family, index) => ({
       family,
@@ -951,12 +892,6 @@ async function runFullFamilyPipelineEndToEnd(): Promise<void> {
             zipDigest: `sha256:${sha256Hex(`browser-${engine}`)}`,
             zipBytes: 1024,
           })),
-          pair: {
-            artifactId: 7000,
-            artifactName: pairArtifactName(sourceCommit, runId, runAttempt),
-            zipDigest: `sha256:${sha256Hex("pair")}`,
-            zipBytes: 512,
-          },
         },
         null,
         2,
@@ -1045,29 +980,6 @@ async function runFullFamilyPipelineEndToEnd(): Promise<void> {
       writeFullBrowserReceipt(engine)
     }
 
-    const pairReceiptPath = join(scratch, "pair-qualification.json")
-    const rawGuestSha = sha256Hex(rawBytes)
-    writeFileSync(
-      pairReceiptPath,
-      `${JSON.stringify(
-        {
-          schema: PAIR_QUALIFICATION_SCHEMA,
-          sourceCommit,
-          runId,
-          runAttempt,
-          missingPeer: PAIR_PEERS.none,
-          sdkLockSha256,
-          coreutilsBundleManifestSha256: manifestShaByFamily.get(FAMILY.COREUTILS)!,
-          findutilsBundleManifestSha256: manifestShaByFamily.get(FAMILY.FINDUTILS)!,
-          echoGuestSha256: rawGuestSha,
-          xargsGuestSha256: rawGuestSha,
-          passed: true,
-        },
-        null,
-        2,
-      )}\n`,
-    )
-
     // Negative check: omitting any required probe from consumerQualification fails full assembly.
     writeFullBrowserReceipt(
       "webkit",
@@ -1082,7 +994,6 @@ async function runFullFamilyPipelineEndToEnd(): Promise<void> {
           operation: RELEASE_OPERATIONS.publish,
           bundlesDir,
           browsersDir,
-          pairReceiptPath,
           downloadReceiptPath,
           outDir: join(scratch, "assembled-missing-consumer"),
           expectedRunId: runId,
@@ -1104,7 +1015,6 @@ async function runFullFamilyPipelineEndToEnd(): Promise<void> {
         outputs.publish === "true" ? RELEASE_OPERATIONS.publish : RELEASE_OPERATIONS.dryRun,
       bundlesDir,
       browsersDir,
-      pairReceiptPath,
       downloadReceiptPath,
       outDir: join(scratch, "assembled"),
       expectedRunId: runId,

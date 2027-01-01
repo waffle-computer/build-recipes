@@ -84,11 +84,7 @@ const REPLAY_RUNNER = {
 
 type ReplayRunnerKind = (typeof REPLAY_RUNNER)[keyof typeof REPLAY_RUNNER]
 
-const BUN_BUILT_FAMILIES = new Set<KnownFamily>([
-  FAMILY.BLENDER,
-  FAMILY.COREUTILS,
-  FAMILY.FINDUTILS,
-])
+const BUN_BUILT_FAMILIES = new Set<KnownFamily>([FAMILY.BLENDER, FAMILY.COREUTILS])
 const EVIDENCE_JSON_PATTERN = /\.(?:sizes|source)\.json$/
 /** Below the root of the archived source. */
 const REPLAY_SCRIPT = "tools/offline/replay-stage-program.ts"

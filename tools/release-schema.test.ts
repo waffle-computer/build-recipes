@@ -400,7 +400,7 @@ describe("release catalog schema", () => {
       Object.assign(git.prepared, { profile, fork: null })
       expect(() => validateReleaseCatalog(gitCatalog)).toThrow(/continuation fork/)
     }
-    for (const id of ["dash", "bash", "file", "init", "diff3", "sdiff"]) {
+    for (const id of ["dash", "bash", "file", "find", "xargs", "init", "diff3", "sdiff"]) {
       const forkCatalog = makeFullCatalogFixture()
       const program = forkCatalog.families
         .flatMap((family) => family.programs)
@@ -654,6 +654,7 @@ describe("release catalog schema", () => {
           expression: "BSD-3-Clause AND GPL-2.0-or-later",
         },
         { family: "diffutils", category: LICENSE_POLICY.copyleft, expression: "GPL-3.0-or-later" },
+        { family: "findutils", category: LICENSE_POLICY.copyleft, expression: "GPL-3.0-or-later" },
         { family: "git-wasi", category: LICENSE_POLICY.copyleft, expression: "GPL-2.0-only" },
         { family: FAMILY.GREP, category: LICENSE_POLICY.copyleft, expression: "GPL-3.0-or-later" },
         { family: "gzip", category: LICENSE_POLICY.copyleft, expression: "GPL-3.0-or-later" },
@@ -684,6 +685,8 @@ describe("release catalog schema", () => {
     const grouped = Object.keys(FAMILY_GROUPS)
     grouped.sort()
     expect(grouped).toEqual([...CANONICAL_FAMILIES])
+    expect(BASE_FAMILIES).toEqual([FAMILY.COREUTILS, FAMILY.RIPGREP])
+    expect(SHELL_FAMILIES).toContain(FAMILY.FINDUTILS)
     expect(BASE_FAMILIES).not.toContain(FAMILY.GREP)
     expect(SHELL_FAMILIES).toContain(FAMILY.GREP)
     expect(SHELL_FAMILIES).not.toContain(FAMILY.RIPGREP)

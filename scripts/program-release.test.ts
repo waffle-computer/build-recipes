@@ -57,7 +57,6 @@ import {
   type FamilyConsumerQualificationReceipt,
   type QualificationPolicyTable,
 } from "./browser-qualification-receipt.ts"
-import { PAIR_PEERS } from "./ci-plan.ts"
 import {
   HARDWARE_RECEIPT_ROOT,
   HARDWARE_RECEIPT_SCHEMA,
@@ -80,13 +79,11 @@ import type { GitHubArtifact } from "./download-family-bundles.ts"
 import {
   assembledArtifactName,
   browserArtifactName,
-  pairArtifactName,
   RELEASE_DOWNLOAD_RECEIPT_SCHEMA,
   selectAssembleArtifacts,
   selectAssembledArtifactForPublish,
 } from "./download-release-artifacts.ts"
-import { PAIR_QUALIFICATION_SCHEMA } from "./pair-qualify.ts"
-import { assembleProgramRelease, verifyPairQualificationReceipt } from "./program-release.ts"
+import { assembleProgramRelease } from "./program-release.ts"
 import { computeReleaseSums, releaseFiles } from "./program-registry.ts"
 import {
   parseReleaseFamiliesSelection,
@@ -416,7 +413,6 @@ function runAttemptArtifactSelectionChecks(): void {
     makeArtifact(3, browserArtifactName("chromium", sha, runId, attempt)),
     makeArtifact(4, browserArtifactName("firefox", sha, runId, attempt)),
     makeArtifact(5, browserArtifactName("webkit", sha, runId, attempt)),
-    makeArtifact(6, pairArtifactName(sha, runId, attempt)),
   ]
   const selected = selectAssembleArtifacts(validArtifacts, {
     sha,
@@ -426,7 +422,6 @@ function runAttemptArtifactSelectionChecks(): void {
   })
   expect(selected.families).toHaveLength(2)
   expect(selected.browsers).toHaveLength(3)
-  expect(selected.pair?.id).toBe(6)
 
   // Stale prior-attempt release artifacts in the same run must be rejected with fresh-dispatch guidance.
   assert.throws(
@@ -1698,7 +1693,6 @@ describe("program-release preflight, artifact selection, and deterministic assem
       /Live publication requires all \d+ canonical families/,
     )
     assert.throws(() => parseReleaseFamiliesSelection("awk,awk", false), /Duplicate family/)
-    expect(PAIR_QUALIFICATION_SCHEMA).toBe("waffle-pair-qualification/1")
   })
 
   test(
@@ -1713,96 +1707,6 @@ describe("program-release preflight, artifact selection, and deterministic assem
     "selects exact run-attempt release artifacts and rejects mixed or extra artifacts",
     runAttemptArtifactSelectionChecks,
   )
-  test("enforces pair qualification receipt bindings for dual and single-half selections", () => {
-    const scratch = mkdtempSync(join(tmpdir(), "waffle-pair-receipt-check-"))
-    try {
-      const receiptPath = join(scratch, "pair-qualification.json")
-      const coreDir = join(scratch, "coreutils")
-      const findDir = join(scratch, "findutils")
-      mkdirSync(join(coreDir, "evidence", "pair-evidence"), { recursive: true })
-      mkdirSync(join(findDir, "evidence", "pair-evidence"), { recursive: true })
-      const echoBytes = Buffer.from("echo-raw-guest")
-      const xargsBytes = Buffer.from("xargs-raw-guest")
-      const echoSha = sha256Hex(echoBytes)
-      const xargsSha = sha256Hex(xargsBytes)
-      writeFileSync(join(coreDir, "evidence", "pair-evidence", "echo.wasm"), echoBytes)
-      writeFileSync(
-        join(coreDir, "evidence", "pair-evidence", "receipt.json"),
-        JSON.stringify({ echoGuest: { bytes: echoBytes.byteLength, sha256: echoSha } }),
-      )
-      writeFileSync(join(findDir, "evidence", "pair-evidence", "xargs.wasm"), xargsBytes)
-      writeFileSync(
-        join(findDir, "evidence", "pair-evidence", "receipt.json"),
-        JSON.stringify({ guest: { bytes: xargsBytes.byteLength, sha256: xargsSha } }),
-      )
-
-      const coreSha = "1".repeat(64)
-      const findSha = "2".repeat(64)
-      const lockSha = "3".repeat(64)
-      const commitSha = "a".repeat(40)
-      const baseReceipt = {
-        schema: PAIR_QUALIFICATION_SCHEMA,
-        sourceCommit: commitSha,
-        runId: "55",
-        runAttempt: "1",
-        missingPeer: PAIR_PEERS.none,
-        sdkLockSha256: lockSha,
-        coreutilsBundleManifestSha256: coreSha,
-        findutilsBundleManifestSha256: findSha,
-        echoGuestSha256: echoSha,
-        xargsGuestSha256: xargsSha,
-        passed: true,
-      }
-      const fakeBundles = new Map([
-        [
-          FAMILY.COREUTILS,
-          { bundleDir: coreDir, manifest: { family: FAMILY.COREUTILS }, manifestSha256: coreSha },
-        ],
-        [
-          FAMILY.FINDUTILS,
-          { bundleDir: findDir, manifest: { family: FAMILY.FINDUTILS }, manifestSha256: findSha },
-        ],
-      ]) as unknown as Parameters<typeof verifyPairQualificationReceipt>[1]
-
-      writeFileSync(receiptPath, JSON.stringify(baseReceipt))
-      verifyPairQualificationReceipt(receiptPath, fakeBundles, commitSha, lockSha, "55", "1")
-
-      writeFileSync(
-        receiptPath,
-        JSON.stringify({ ...baseReceipt, echoGuestSha256: "f".repeat(64) }),
-      )
-      assert.throws(
-        () => verifyPairQualificationReceipt(receiptPath, fakeBundles, commitSha, lockSha),
-        /echo\.wasm sha256 disagrees/,
-      )
-
-      writeFileSync(
-        receiptPath,
-        JSON.stringify({ ...baseReceipt, missingPeer: PAIR_PEERS.findutils }),
-      )
-      assert.throws(
-        () => verifyPairQualificationReceipt(receiptPath, fakeBundles, commitSha, lockSha),
-        /must verify both bundles/,
-      )
-
-      writeFileSync(receiptPath, JSON.stringify({ ...baseReceipt, passed: false }))
-      assert.throws(
-        () => verifyPairQualificationReceipt(receiptPath, fakeBundles, commitSha, lockSha),
-        /did not pass/,
-      )
-
-      writeFileSync(
-        receiptPath,
-        JSON.stringify({ ...baseReceipt, coreutilsBundleManifestSha256: "9".repeat(64) }),
-      )
-      assert.throws(
-        () => verifyPairQualificationReceipt(receiptPath, fakeBundles, commitSha, lockSha),
-        /coreutils manifestSha256 mismatch/,
-      )
-    } finally {
-      rmSync(scratch, { recursive: true, force: true })
-    }
-  })
   test("round-trips multi-family consumer probe entries and rejects omitted or malformed entries", () => {
     const subset: readonly CanonicalFamily[] = [FAMILY.AWK, FAMILY.GREP, FAMILY.SED]
     const serializedSubset = JSON.stringify(
