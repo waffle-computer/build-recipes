@@ -110,6 +110,9 @@ describe("linked program import contracts", () => {
       expect(() => verifyProgramImports("unknown", "nope", wasmPath)).toThrow(
         /Unknown program contract/,
       )
+      expect(() => verifyProgramImports(FAMILY.YQ, FAMILY.YQ, wasmPath)).toThrow(
+        /Retained function imports/,
+      )
       expect(() => verifyProgramImports("jq", "jq", wasmPath)).toThrow(/Retained function imports/)
       expect(() =>
         verifyLinkedInventoryArtifacts([{ routeId: "git-wasi-upstream-c", wasmPath }]),

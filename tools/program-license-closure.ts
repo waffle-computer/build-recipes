@@ -4,8 +4,12 @@ import { existsSync, lstatSync, readFileSync } from "node:fs"
 import { basename, resolve, sep } from "node:path"
 import { readWasiLibcPin, runtimeBuildInputs, type WasiTarget } from "@waffle-os/runtime/tooling"
 import {
+  goStdNoticePaths,
+  goStdVersion,
+  LINKED_LIBRARY,
   rustStdNoticePaths,
   rustStdVersion,
+  systemLibrary,
   wasiLibcNoticePaths,
 } from "./notices/library-notices.ts"
 import {
@@ -47,6 +51,14 @@ const WASI_LIBC_SPDX =
 const RUST_STD_SPDX =
   "(MIT OR Apache-2.0) AND MIT AND BSD-2-Clause AND SunPro AND Unicode-3.0 AND Apache-2.0 WITH LLVM-exception"
 const RUST_STD_SOURCE = "https://github.com/rust-lang/rust"
+/**
+ * Go's own code, the notices its ports of others' code keep, Google's in the profile reader, and
+ * the data its tables of characters and of HTML's entities are made from.
+ * The files that Waffle's build of Go changes keep Go's license.
+ */
+const GO_STD_SPDX =
+  "BSD-3-Clause AND BSD-2-Clause AND BSD-1-Clause AND MIT AND Apache-2.0 AND SunPro AND Unicode-3.0 AND ISO-permission AND LicenseRef-Cephes"
+const GO_STD_SOURCE = "https://go.googlesource.com/go"
 /** Licenses of third-party code a crate compiles in but leaves out of its `license` field. */
 const BUNDLED_CRATE_SPDX: ReadonlyMap<string, string> = new Map([
   ["crc-fast", "Zlib"], // Mark Adler's crccomb.c, in src/combine.rs
@@ -64,6 +76,7 @@ export const SPDX_COMPONENT_ROLE = {
   CARGO_DEPENDENCY: "cargo-dependency",
   WASI_LIBC: "wasi-libc",
   RUST_STD: "rust-std",
+  GO_STD: "go-std",
 } as const
 
 export type SpdxComponentRole = (typeof SPDX_COMPONENT_ROLE)[keyof typeof SPDX_COMPONENT_ROLE]
@@ -313,11 +326,23 @@ function rustStdDeclaration(): LinkedLibraryDeclaration {
   }
 }
 
+function goStdDeclaration(): LinkedLibraryDeclaration {
+  return {
+    name: "Go standard library",
+    version: goStdVersion(),
+    role: SPDX_COMPONENT_ROLE.GO_STD,
+    source: GO_STD_SOURCE,
+    declaredSpdx: GO_STD_SPDX,
+    noticePaths: goStdNoticePaths,
+  }
+}
+
 /** The libraries a family links that neither its upstream locks nor its Cargo graphs name. */
 function linkedLibraryDeclarations(
   options: CollectSpdxClosureOptions,
 ): readonly LinkedLibraryDeclaration[] {
   if (!options.artifacts.some((artifact) => wasmFile.test(artifact.path))) return []
+  if (systemLibrary(options.family) === LINKED_LIBRARY.GO_STD) return [goStdDeclaration()]
   if ((options.cargoGraphs ?? []).length === 0) return [wasiLibcDeclaration()]
   return [rustStdDeclaration(), wasiLibcDeclaration()]
 }

@@ -3,6 +3,8 @@ import { readFileSync } from "node:fs"
 import { resolve } from "node:path"
 import { runtimeBuildInputs } from "@waffle-os/runtime/tooling"
 import { assertLowerHex40, assertLowerHex64, assertNonEmptyString } from "../json-strict.ts"
+import { LINKED_LIBRARY, systemLibrary } from "../notices/library-notices.ts"
+import { goModuleUrl, type GoModulePin, type GoSourceLock } from "./go-archives.ts"
 import { PYTHON_UPSTREAM_ARCHIVE } from "../payloads/python-descriptor.ts"
 import { FAMILY, type KnownFamily } from "../release-schema.ts"
 import {
@@ -36,6 +38,7 @@ export const UPSTREAM_ARCHIVE_FAMILIES = [
   FAMILY.TAR,
   FAMILY.TREE,
   FAMILY.UTIL_LINUX,
+  FAMILY.YQ,
 ] as const
 
 /** What every GPU stack build fetches as an archive: libepoxy and the Wayland SDK's upstreams. */
@@ -159,6 +162,23 @@ function pinnedArchives(
   return entries.map(([key, pin]) => pinnedArchive(`${owner}/${key}`, pin))
 }
 
+/** The archive of one Go module, from Go's module proxy. */
+export function goModuleArchive(module: GoModulePin): PinnedUpstreamArchive {
+  const { path, version } = module
+  return pinnedArchive(`${path} ${version}`, { ...module, archive: goModuleUrl(module) })
+}
+
+/** Everything a Go program is built from: its source, the compiler and every module it links. */
+function goProgramArchives(
+  family: UpstreamArchiveFamily,
+  { upstream, go, modules }: GoSourceLock,
+): readonly PinnedUpstreamArchive[] {
+  const commit = assertLowerHex40(upstream.commit, `${family} commit`)
+  const { url } = upstream.archive
+  assert.ok(url.endsWith(`/tar.gz/${commit}`), `${family} archive ${url} isn't ${commit}`)
+  return [upstream.archive, pinnedArchive(go.version, go)].concat(modules.map(goModuleArchive))
+}
+
 function familyOwnArchives(
   family: UpstreamArchiveFamily,
   repoRoot: string,
@@ -222,6 +242,9 @@ function familyOwnArchives(
         bytes: assertPositiveArchiveBytes(bytes, family),
       },
     ]
+  }
+  if (systemLibrary(family) === LINKED_LIBRARY.GO_STD) {
+    return goProgramArchives(family, lock as GoSourceLock)
   }
   if (
     family === FAMILY.BINUTILS ||

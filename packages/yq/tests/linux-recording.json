@@ -1,0 +1,1304 @@
+{
+  "source": "a8e4070f2b9ba913d0f88eb6556bd7ee18cde46bf530a81e218ea0defd239bf5",
+  "cases": [
+    {
+      "name": "paths, filters and their results",
+      "definition": "3c6743fec0e8c38f0b64a3ba854851037008a170e2dff1cda7d0cb991155a59e",
+      "run": [
+        {
+          "argv": ["yq", ".name", "config.yaml"],
+          "status": 0,
+          "stdout": "web\n",
+          "stderr": ""
+        },
+        {
+          "argv": [
+            "yq",
+            "--yaml-fix-merge-anchor-to-spec",
+            ".environments[1].image.repository",
+            "config.yaml"
+          ],
+          "status": 0,
+          "stdout": "example/web\n",
+          "stderr": ""
+        },
+        {
+          "argv": ["yq", ".environments[] | select(.replicas > 1) | .name", "config.yaml"],
+          "status": 0,
+          "stdout": "production\n",
+          "stderr": ""
+        },
+        {
+          "argv": ["yq", "[.[] | select(.age == 41) | .name] | sort", "people.yaml"],
+          "status": 0,
+          "stdout": "- Ana\n- ZoÃ«\n",
+          "stderr": ""
+        },
+        {
+          "argv": ["yq", "sort_by(.age, .name) | .[].name", "people.yaml"],
+          "status": 0,
+          "stdout": "Bo\nAna\nZoÃ«\n",
+          "stderr": ""
+        },
+        {
+          "argv": [
+            "yq",
+            "group_by(.age) | map({\"age\": .[0].age, \"count\": length})",
+            "people.yaml"
+          ],
+          "status": 0,
+          "stdout": "- age: 41\n  count: 2\n- age: 7\n  count: 1\n",
+          "stderr": ""
+        },
+        {
+          "argv": ["yq", ".missing", "config.yaml"],
+          "status": 0,
+          "stdout": "null\n",
+          "stderr": ""
+        },
+        {
+          "argv": ["yq", ".. | select(tag == \"!!int\")", "config.yaml"],
+          "status": 0,
+          "stdout": "1\n3\n1\n0x1F\n",
+          "stderr": ""
+        },
+        {
+          "argv": ["yq", "keys", "config.yaml"],
+          "status": 0,
+          "stdout": "- name\n- image\n- environments\n- script\n- folded\n- empty\n- none\n- flow\n- date\n# The end\n",
+          "stderr": ""
+        },
+        {
+          "argv": ["yq", ".environments | length", "config.yaml"],
+          "status": 0,
+          "stdout": "2\n",
+          "stderr": ""
+        },
+        {
+          "argv": ["yq", ".[] | .name + \" (\" + (.age | tostring) + \")\"", "people.yaml"],
+          "status": 0,
+          "stdout": "ZoÃ« (41)\nBo (7)\nAna (41)\n",
+          "stderr": ""
+        },
+        {
+          "argv": ["yq", ".[] | \"\\(.name) from \\(.city | upcase)\"", "people.yaml"],
+          "status": 0,
+          "stdout": "ZoÃ« from KÃLN\nBo from NEW YORK\nAna from LIMA\n",
+          "stderr": ""
+        },
+        {
+          "argv": ["yq", ".[] as $p ireduce ({}; .[$p.name] = $p.age)", "people.yaml"],
+          "status": 0,
+          "stdout": "ZoÃ«: 41\nBo: 7\nAna: 41\n",
+          "stderr": ""
+        },
+        {
+          "argv": ["yq", ".name | (test(\"^w\"), sub(\"w\", \"W\"))", "config.yaml"],
+          "status": 0,
+          "stdout": "true\nWeb\n",
+          "stderr": ""
+        },
+        {
+          "argv": ["yq", ".date | from_yaml | tag", "config.yaml"],
+          "status": 0,
+          "stdout": "!!timestamp\n",
+          "stderr": ""
+        }
+      ],
+      "files": [
+        [
+          "config.yaml",
+          "file 644 time 1767323045000000000 \"# The deployment\\n\\n# About the name\\nname: web # after the value\\nimage: &image\\n  repository: example/web\\n  tag: \\\"1.10\\\"   # quoted, or it is a number\\n\\nenvironments:\\n  # Before an entry\\n  - name: test\\n    replicas: 1\\n    image: *image\\n  - name: production\\n    replicas: 3\\n    image:\\n      <<: *image\\n      tag: '1.9'\\nscript: |\\n  set -e\\n  echo \\\"one: two\\\"\\nfolded: >-\\n  a long line\\n  in two parts\\nempty:\\nnone: ~\\nflow: {a: [1, 2.50, 0x1F], b: \\\"caf\\\\u00e9\\\"}\\ndate: 2026-01-02\\n# The end\\n\""
+        ],
+        [
+          "people.yaml",
+          "file 644 time 1767323045000000000 \"- {name: ZoÃ«, age: 41, city: KÃ¶ln}\\n- {name: Bo, age: 7, city: \\\"New York\\\"}\\n- {name: Ana, age: 41, city: Lima}\\n\""
+        ]
+      ]
+    },
+    {
+      "name": "comments, anchors, styles and order stay",
+      "definition": "9b3f8130fbc33bb8a2014de58c92478692d21ea1e59e99d33016580c401f9fd8",
+      "run": [
+        {
+          "argv": ["yq", ".", "config.yaml"],
+          "status": 0,
+          "stdout": "# The deployment\n\n# About the name\nname: web # after the value\nimage: &image\n  repository: example/web\n  tag: \"1.10\" # quoted, or it is a number\nenvironments:\n  # Before an entry\n  - name: test\n    replicas: 1\n    image: *image\n  - name: production\n    replicas: 3\n    image:\n      <<: *image\n      tag: '1.9'\nscript: |\n  set -e\n  echo \"one: two\"\nfolded: >-\n  a long line in two parts\nempty:\nnone: ~\nflow: {a: [1, 2.50, 0x1F], b: \"cafÃ©\"}\ndate: 2026-01-02\n# The end\n",
+          "stderr": ""
+        },
+        {
+          "argv": ["yq", ".environments[0].replicas = 2 | .name = \"api\"", "config.yaml"],
+          "status": 0,
+          "stdout": "# The deployment\n\n# About the name\nname: api # after the value\nimage: &image\n  repository: example/web\n  tag: \"1.10\" # quoted, or it is a number\nenvironments:\n  # Before an entry\n  - name: test\n    replicas: 2\n    image: *image\n  - name: production\n    replicas: 3\n    image:\n      <<: *image\n      tag: '1.9'\nscript: |\n  set -e\n  echo \"one: two\"\nfolded: >-\n  a long line in two parts\nempty:\nnone: ~\nflow: {a: [1, 2.50, 0x1F], b: \"cafÃ©\"}\ndate: 2026-01-02\n# The end\n",
+          "stderr": ""
+        },
+        {
+          "argv": ["yq", "--yaml-fix-merge-anchor-to-spec", "explode(.)", "config.yaml"],
+          "status": 0,
+          "stdout": "# The deployment\n\n# About the name\nname: web # after the value\nimage:\n  repository: example/web\n  tag: \"1.10\" # quoted, or it is a number\nenvironments:\n  # Before an entry\n  - name: test\n    replicas: 1\n    image:\n      repository: example/web\n      tag: \"1.10\" # quoted, or it is a number\n  - name: production\n    replicas: 3\n    image:\n      repository: example/web\n      tag: '1.9'\nscript: |\n  set -e\n  echo \"one: two\"\nfolded: >-\n  a long line in two parts\nempty:\nnone: ~\nflow: {a: [1, 2.50, 0x1F], b: \"cafÃ©\"}\ndate: 2026-01-02\n# The end\n",
+          "stderr": ""
+        },
+        {
+          "argv": [
+            "yq",
+            "--yaml-fix-merge-anchor-to-spec",
+            ".environments[1].image | explode(.)",
+            "config.yaml"
+          ],
+          "status": 0,
+          "stdout": "repository: example/web\ntag: '1.9'\n",
+          "stderr": ""
+        },
+        {
+          "argv": ["yq", "del(.environments[0], .empty)", "config.yaml"],
+          "status": 0,
+          "stdout": "# The deployment\n\n# About the name\nname: web # after the value\nimage: &image\n  repository: example/web\n  tag: \"1.10\" # quoted, or it is a number\nenvironments:\n  - name: production\n    replicas: 3\n    image:\n      <<: *image\n      tag: '1.9'\nscript: |\n  set -e\n  echo \"one: two\"\nfolded: >-\n  a long line in two parts\nnone: ~\nflow: {a: [1, 2.50, 0x1F], b: \"cafÃ©\"}\ndate: 2026-01-02\n# The end\n",
+          "stderr": ""
+        },
+        {
+          "argv": ["yq", "... comments=\"\"", "config.yaml"],
+          "status": 0,
+          "stdout": "name: web\nimage: &image\n  repository: example/web\n  tag: \"1.10\"\nenvironments:\n  - name: test\n    replicas: 1\n    image: *image\n  - name: production\n    replicas: 3\n    image:\n      <<: *image\n      tag: '1.9'\nscript: |\n  set -e\n  echo \"one: two\"\nfolded: >-\n  a long line in two parts\nempty:\nnone: ~\nflow: {a: [1, 2.50, 0x1F], b: \"cafÃ©\"}\ndate: 2026-01-02\n",
+          "stderr": ""
+        },
+        {
+          "argv": [
+            "yq",
+            ".name line_comment = \"new\" | .image head_comment = \"above\"",
+            "config.yaml"
+          ],
+          "status": 0,
+          "stdout": "# The deployment\n\n# About the name\nname: web # new\nimage: &image\n  # above\n  repository: example/web\n  tag: \"1.10\" # quoted, or it is a number\nenvironments:\n  # Before an entry\n  - name: test\n    replicas: 1\n    image: *image\n  - name: production\n    replicas: 3\n    image:\n      <<: *image\n      tag: '1.9'\nscript: |\n  set -e\n  echo \"one: two\"\nfolded: >-\n  a long line in two parts\nempty:\nnone: ~\nflow: {a: [1, 2.50, 0x1F], b: \"cafÃ©\"}\ndate: 2026-01-02\n# The end\n",
+          "stderr": ""
+        },
+        {
+          "argv": ["yq", ".image | anchor", "config.yaml"],
+          "status": 0,
+          "stdout": "image\n",
+          "stderr": ""
+        },
+        {
+          "argv": ["yq", ".environments[0].image | alias", "config.yaml"],
+          "status": 0,
+          "stdout": "image\n",
+          "stderr": ""
+        },
+        {
+          "argv": ["yq", "sort_keys(.)", "config.yaml"],
+          "status": 0,
+          "stdout": "# The deployment\n\n# About the name\ndate: 2026-01-02\n# The end\n\nempty:\nenvironments:\n  # Before an entry\n  - name: test\n    replicas: 1\n    image: *image\n  - name: production\n    replicas: 3\n    image:\n      <<: *image\n      tag: '1.9'\nflow: {a: [1, 2.50, 0x1F], b: \"cafÃ©\"}\nfolded: >-\n  a long line in two parts\nimage: &image\n  repository: example/web\n  tag: \"1.10\" # quoted, or it is a number\nname: web # after the value\nnone: ~\nscript: |\n  set -e\n  echo \"one: two\"\n",
+          "stderr": ""
+        },
+        {
+          "argv": ["yq", "-P", ".flow", "config.yaml"],
+          "status": 0,
+          "stdout": "a:\n  - 1\n  - 2.50\n  - 0x1F\nb: cafÃ©\n",
+          "stderr": ""
+        },
+        {
+          "argv": ["yq", "-I", "4", "config.yaml"],
+          "status": 0,
+          "stdout": "# The deployment\n\n# About the name\nname: web # after the value\nimage: &image\n    repository: example/web\n    tag: \"1.10\" # quoted, or it is a number\nenvironments:\n    # Before an entry\n    - name: test\n      replicas: 1\n      image: *image\n    - name: production\n      replicas: 3\n      image:\n        <<: *image\n        tag: '1.9'\nscript: |\n    set -e\n    echo \"one: two\"\nfolded: >-\n    a long line in two parts\nempty:\nnone: ~\nflow: {a: [1, 2.50, 0x1F], b: \"cafÃ©\"}\ndate: 2026-01-02\n# The end\n",
+          "stderr": ""
+        },
+        {
+          "argv": ["yq", "-c", "config.yaml"],
+          "status": 0,
+          "stdout": "# The deployment\n\n# About the name\nname: web # after the value\nimage: &image\n  repository: example/web\n  tag: \"1.10\" # quoted, or it is a number\nenvironments:\n# Before an entry\n- name: test\n  replicas: 1\n  image: *image\n- name: production\n  replicas: 3\n  image:\n    <<: *image\n    tag: '1.9'\nscript: |\n  set -e\n  echo \"one: two\"\nfolded: >-\n  a long line in two parts\nempty:\nnone: ~\nflow: {a: [1, 2.50, 0x1F], b: \"cafÃ©\"}\ndate: 2026-01-02\n# The end\n",
+          "stderr": ""
+        },
+        {
+          "argv": ["yq", "-C", ".flow", "config.yaml"],
+          "status": 0,
+          "stdout": "{\u001b[36ma\u001b[0m: [\u001b[95m1\u001b[0m,\u001b[95m 2.50\u001b[0m, 0x1F],\u001b[36m b\u001b[0m:\u001b[32m \"cafÃ©\"\u001b[0m}\n",
+          "stderr": ""
+        },
+        {
+          "argv": ["yq", ".script | line", "config.yaml"],
+          "status": 0,
+          "stdout": "19\n",
+          "stderr": ""
+        }
+      ],
+      "files": [
+        [
+          "config.yaml",
+          "file 644 time 1767323045000000000 \"# The deployment\\n\\n# About the name\\nname: web # after the value\\nimage: &image\\n  repository: example/web\\n  tag: \\\"1.10\\\"   # quoted, or it is a number\\n\\nenvironments:\\n  # Before an entry\\n  - name: test\\n    replicas: 1\\n    image: *image\\n  - name: production\\n    replicas: 3\\n    image:\\n      <<: *image\\n      tag: '1.9'\\nscript: |\\n  set -e\\n  echo \\\"one: two\\\"\\nfolded: >-\\n  a long line\\n  in two parts\\nempty:\\nnone: ~\\nflow: {a: [1, 2.50, 0x1F], b: \\\"caf\\\\u00e9\\\"}\\ndate: 2026-01-02\\n# The end\\n\""
+        ]
+      ]
+    },
+    {
+      "name": "several documents and several files",
+      "definition": "8d95ac2235948c9510cce8d813d22cf781f4499e12f7467981ff2ea4edf085c8",
+      "run": [
+        {
+          "argv": ["yq", ".metadata.name", "all.yaml"],
+          "status": 0,
+          "stdout": "front\n---\nback\n---\nthird\n",
+          "stderr": ""
+        },
+        {
+          "argv": ["yq", "-N", ".metadata.name", "all.yaml"],
+          "status": 0,
+          "stdout": "front\nback\nthird\n",
+          "stderr": ""
+        },
+        {
+          "argv": ["yq", "select(document_index == 1)", "all.yaml"],
+          "status": 0,
+          "stdout": "kind: Deployment\nmetadata: {name: back}\n",
+          "stderr": ""
+        },
+        {
+          "argv": ["yq", "select(.kind == \"Service\")", "all.yaml"],
+          "status": 0,
+          "stdout": "# first\nkind: Service\nmetadata: {name: front}\n---\nkind: Service\nmetadata: {name: third}\n",
+          "stderr": ""
+        },
+        {
+          "argv": ["yq", ".a", "one.yaml", "two.yaml"],
+          "status": 0,
+          "stdout": "1\n---\n2\n",
+          "stderr": ""
+        },
+        {
+          "argv": ["yq", "filename + \" \" + (file_index | tostring)", "one.yaml", "two.yaml"],
+          "status": 0,
+          "stdout": "one.yaml 0\ntwo.yaml 1\n",
+          "stderr": ""
+        },
+        {
+          "argv": ["yq", "ea", "select(fi == 0) * select(fi == 1)", "one.yaml", "two.yaml"],
+          "status": 0,
+          "stdout": "a: 2\nkeep: {x: 1, y: 2}\nlist: [2]\n",
+          "stderr": ""
+        },
+        {
+          "argv": ["yq", "ea", "select(fi == 0) *+ select(fi == 1)", "one.yaml", "two.yaml"],
+          "status": 0,
+          "stdout": "a: 2\nkeep: {x: 1, y: 2}\nlist: [1, 2]\n",
+          "stderr": ""
+        },
+        {
+          "argv": ["yq", "ea", ". as $item ireduce ({}; . * $item)", "one.yaml", "two.yaml"],
+          "status": 0,
+          "stdout": "a: 2\nkeep: {x: 1, y: 2}\nlist: [2]\n",
+          "stderr": ""
+        },
+        {
+          "argv": ["yq", "ea", "[.metadata.name]", "all.yaml"],
+          "status": 0,
+          "stdout": "- front\n- back\n- third\n",
+          "stderr": ""
+        },
+        {
+          "argv": ["yq", "eval-all", "[.]", "one.yaml", "two.yaml"],
+          "status": 0,
+          "stdout": "- a: 1\n  keep: {x: 1}\n  list: [1]\n- a: 2\n  keep: {y: 2}\n  list: [2]\n",
+          "stderr": ""
+        },
+        {
+          "argv": ["yq", ". * load(\"two.yaml\")", "one.yaml"],
+          "status": 0,
+          "stdout": "a: 2\nkeep: {x: 1, y: 2}\nlist: [2]\n",
+          "stderr": ""
+        },
+        {
+          "argv": ["yq", "-0", ".a", "one.yaml", "two.yaml"],
+          "status": 0,
+          "stdout": "1\u0000---\n2\u0000",
+          "stderr": ""
+        },
+        {
+          "argv": ["yq", ".[] | split_doc", "one.yaml"],
+          "status": 0,
+          "stdout": "1\n---\n{x: 1}\n---\n[1]\n",
+          "stderr": ""
+        }
+      ],
+      "files": [
+        [
+          "all.yaml",
+          "file 644 time 1767323045000000000 \"# first\\nkind: Service\\nmetadata: {name: front}\\n---\\nkind: Deployment\\nmetadata: {name: back}\\n---\\nkind: Service\\nmetadata: {name: third}\\n\""
+        ],
+        ["one.yaml", "file 644 time 1767323045000000000 \"a: 1\\nkeep: {x: 1}\\nlist: [1]\\n\""],
+        ["two.yaml", "file 644 time 1767323045000000000 \"a: 2\\nkeep: {y: 2}\\nlist: [2]\\n\""]
+      ]
+    },
+    {
+      "name": "each output format",
+      "definition": "5731088c5ca27ef07ceaa5c81f009c00fa31e45c0dc164ef6c88bb5bcf615f17",
+      "run": [
+        {
+          "argv": ["yq", "-o", "json", "in.yaml"],
+          "status": 0,
+          "stdout": "{\n  \"owner\": {\n    \"name\": \"Tom\",\n    \"tags\": [\n      \"a\",\n      \"b\"\n    ],\n    \"address\": {\n      \"city\": \"Oslo\",\n      \"zip\": \"0150\"\n    }\n  },\n  \"port\": 8080,\n  \"debug\": true,\n  \"ratio\": 1.5\n}\n",
+          "stderr": ""
+        },
+        {
+          "argv": ["yq", "-o", "json", "-I", "0", "in.yaml"],
+          "status": 0,
+          "stdout": "{\"owner\":{\"name\":\"Tom\",\"tags\":[\"a\",\"b\"],\"address\":{\"city\":\"Oslo\",\"zip\":\"0150\"}},\"port\":8080,\"debug\":true,\"ratio\":1.5}\n",
+          "stderr": ""
+        },
+        {
+          "argv": ["yq", "-o", "xml", "in.yaml"],
+          "status": 0,
+          "stdout": "<owner>\n  <name>Tom</name>\n  <tags>a</tags>\n  <tags>b</tags>\n  <address>\n    <city>Oslo</city>\n    <zip>0150</zip>\n  </address>\n</owner>\n<port>8080</port>\n<debug>true</debug>\n<ratio>1.5</ratio>\n",
+          "stderr": ""
+        },
+        {
+          "argv": ["yq", "-o", "props", "in.yaml"],
+          "status": 0,
+          "stdout": "owner.name = Tom\nowner.tags.0 = a\nowner.tags.1 = b\nowner.address.city = Oslo\nowner.address.zip = 0150\nport = 8080\ndebug = true\nratio = 1.5\n",
+          "stderr": ""
+        },
+        {
+          "argv": ["yq", "-o", "props", "--properties-separator", ":", "in.yaml"],
+          "status": 0,
+          "stdout": "owner.name:Tom\nowner.tags.0:a\nowner.tags.1:b\nowner.address.city:Oslo\nowner.address.zip:0150\nport:8080\ndebug:true\nratio:1.5\n",
+          "stderr": ""
+        },
+        {
+          "argv": ["yq", "-o", "csv", "people.yaml"],
+          "status": 0,
+          "stdout": "name,age,city\nZoÃ«,41,KÃ¶ln\nBo,7,New York\nAna,41,Lima\n",
+          "stderr": ""
+        },
+        {
+          "argv": ["yq", "-o", "tsv", "people.yaml"],
+          "status": 0,
+          "stdout": "name\tage\tcity\nZoÃ«\t41\tKÃ¶ln\nBo\t7\tNew York\nAna\t41\tLima\n",
+          "stderr": ""
+        },
+        {
+          "argv": [
+            "yq",
+            "-o",
+            "csv",
+            "--csv-separator",
+            ";",
+            "[.[] | [.name, .age]]",
+            "people.yaml"
+          ],
+          "status": 0,
+          "stdout": "ZoÃ«;41\nBo;7\nAna;41\n",
+          "stderr": ""
+        },
+        {
+          "argv": ["yq", "-o", "toml", "in.yaml"],
+          "status": 0,
+          "stdout": "port = 8080\ndebug = true\nratio = 1.5\n\n[owner]\nname = \"Tom\"\ntags = [\"a\", \"b\"]\n\n[owner.address]\ncity = \"Oslo\"\nzip = \"0150\"\n",
+          "stderr": ""
+        },
+        {
+          "argv": ["yq", "-o", "ini", ".owner | pick([\"name\"])", "in.yaml"],
+          "status": 0,
+          "stdout": "name = Tom\n",
+          "stderr": ""
+        },
+        {
+          "argv": ["yq", "-o", "shell", "in.yaml"],
+          "status": 0,
+          "stdout": "owner_name=Tom\nowner_tags_0=a\nowner_tags_1=b\nowner_address_city=Oslo\nowner_address_zip=0150\nport=8080\ndebug=true\nratio='1.5'\n",
+          "stderr": ""
+        },
+        {
+          "argv": ["yq", "-o", "lua", "in.yaml"],
+          "status": 0,
+          "stdout": "return {\n\t[\"owner\"] = {\n\t\t[\"name\"] = \"Tom\";\n\t\t[\"tags\"] = {\n\t\t\t\"a\",\n\t\t\t\"b\",\n\t\t};\n\t\t[\"address\"] = {\n\t\t\t[\"city\"] = \"Oslo\";\n\t\t\t[\"zip\"] = \"0150\";\n\t\t};\n\t};\n\t[\"port\"] = 8080;\n\t[\"debug\"] = true;\n\t[\"ratio\"] = 1.5;\n};\n",
+          "stderr": ""
+        },
+        {
+          "argv": ["yq", "-o", "hcl", "in.yaml"],
+          "status": 0,
+          "stdout": "owner {\n  name = Tom\n  tags = [\"a\", \"b\"]\n  address = {\n    city = \"Oslo\"\n    zip = \"0150\"\n  }\n}\nport = 8080\ndebug = true\nratio = 1.5\n",
+          "stderr": ""
+        },
+        {
+          "argv": ["yq", "-o", "kyaml", "in.yaml"],
+          "status": 0,
+          "stdout": "{\n  owner: {\n    name: \"Tom\",\n    tags: [\n      \"a\",\n      \"b\",\n    ],\n    address: {\n      city: \"Oslo\",\n      zip: \"0150\",\n    },\n  },\n  port: 8080,\n  debug: true,\n  ratio: 1.5,\n}\n",
+          "stderr": ""
+        },
+        {
+          "argv": ["yq", "-o", "base64", ".owner.name", "in.yaml"],
+          "status": 0,
+          "stdout": "VG9t",
+          "stderr": ""
+        },
+        {
+          "argv": ["yq", "-o", "uri", ".owner.name + \" & co\"", "in.yaml"],
+          "status": 0,
+          "stdout": "Tom+%26+co",
+          "stderr": ""
+        },
+        {
+          "argv": ["yq", ".owner | (@json, @yaml, @xml, @props)", "in.yaml"],
+          "status": 0,
+          "stdout": "{\"name\":\"Tom\",\"tags\":[\"a\",\"b\"],\"address\":{\"city\":\"Oslo\",\"zip\":\"0150\"}}\nname: Tom\ntags: [a, b]\naddress: {city: Oslo, zip: \"0150\"}\n\n<name>Tom</name><tags>a</tags><tags>b</tags><address><city>Oslo</city><zip>0150</zip></address>\n\nname = Tom\ntags.0 = a\ntags.1 = b\naddress.city = Oslo\naddress.zip = 0150\n\n",
+          "stderr": ""
+        },
+        {
+          "argv": ["yq", ".owner | ((.tags | (@csv, @tsv)), (.name | (@sh, @base64)))", "in.yaml"],
+          "status": 0,
+          "stdout": "a,b\na\tb\nTom\nVG9t\n",
+          "stderr": ""
+        }
+      ],
+      "files": [
+        [
+          "in.yaml",
+          "file 644 time 1767323045000000000 \"owner:\\n  name: Tom\\n  tags: [a, b]\\n  address: {city: Oslo, zip: \\\"0150\\\"}\\nport: 8080\\ndebug: true\\nratio: 1.5\\n\""
+        ],
+        [
+          "people.yaml",
+          "file 644 time 1767323045000000000 \"- {name: ZoÃ«, age: 41, city: KÃ¶ln}\\n- {name: Bo, age: 7, city: \\\"New York\\\"}\\n- {name: Ana, age: 41, city: Lima}\\n\""
+        ]
+      ]
+    },
+    {
+      "name": "each input format",
+      "definition": "81061f40771c17c640bcd8bb01597d8d19e77e9f6c5442957a69a027f6cd5ccb",
+      "run": [
+        {
+          "argv": ["yq", "-o", "yaml", "a.json"],
+          "status": 0,
+          "stdout": "b:\n  - 1\n  - 2\n  - 1000\n  - \"Ã©\\U0001F9C7\"\na:\n  deep: null\nbig: 1.2345678901234567e+19\n",
+          "stderr": ""
+        },
+        {
+          "argv": ["yq", "-o", "yaml", "a.xml"],
+          "status": 0,
+          "stdout": "# top\n+p_xml: version=\"1.0\"\npets:\n  cat:\n    - +content: Tom\n      +@id: \"1\"\n    - +content: Meg & Mo\n      +@id: \"2\"\n  dog:\n",
+          "stderr": ""
+        },
+        {
+          "argv": ["yq", "-o", "yaml", "a.properties"],
+          "status": 0,
+          "stdout": "server:\n  # About\n  port: \"8080\"\n  names:\n    - one\n    - two\n",
+          "stderr": ""
+        },
+        {
+          "argv": ["yq", "-o", "yaml", "a.csv"],
+          "status": 0,
+          "stdout": "- name: Ana\n  age: 41\n  note: a, b\n- name: Bo\n  age: 7\n  note:\n",
+          "stderr": ""
+        },
+        {
+          "argv": ["yq", "-o", "yaml", "a.tsv"],
+          "status": 0,
+          "stdout": "- name: Ana\n  age: 41\n",
+          "stderr": ""
+        },
+        {
+          "argv": ["yq", "-o", "yaml", "a.toml"],
+          "status": 0,
+          "stdout": "# About\ntitle: T\nowner:\n  born: 1979-05-27T07:32:00-08:00\nitem:\n  - n: 1\n  - n: 2\n",
+          "stderr": ""
+        },
+        {
+          "argv": ["yq", "-o", "yaml", "a.ini"],
+          "status": 0,
+          "stdout": "core:\n  editor: vi\nuser:\n  name: Ana\n",
+          "stderr": ""
+        },
+        {
+          "argv": ["yq", "-o", "yaml", "a.lua"],
+          "status": 0,
+          "stdout": "a: 1\nb:\n  - x\n  - y\n",
+          "stderr": ""
+        },
+        {
+          "argv": ["yq", "-o", "yaml", "a.hcl"],
+          "status": 0,
+          "stdout": "service:\n  web:\n    port: 80\n    hosts:\n      - \"a\"\n      - \"b\"\n",
+          "stderr": ""
+        },
+        {
+          "argv": ["yq", "a.json"],
+          "status": 0,
+          "stdout": "{\n  \"b\": [\n    1,\n    2,\n    1000,\n    \"Ã©ð§\"\n  ],\n  \"a\": {\n    \"deep\": null\n  },\n  \"big\": 1.2345678901234567e+19\n}\n",
+          "stderr": ""
+        },
+        {
+          "argv": ["yq", "a.toml"],
+          "status": 0,
+          "stdout": "# About\ntitle = \"T\"\n\n[owner]\nborn = 1979-05-27T07:32:00-08:00\n\n[[item]]\nn = 1\n[[item]]\nn = 2\n",
+          "stderr": ""
+        },
+        {
+          "argv": ["yq", "a.unknown"],
+          "status": 0,
+          "stdout": "a: 1\n",
+          "stderr": ""
+        },
+        {
+          "argv": ["yq", "-p", "xml", "-o", "json", "a.xml"],
+          "status": 0,
+          "stdout": "{\n  \"+p_xml\": \"version=\\\"1.0\\\"\",\n  \"pets\": {\n    \"cat\": [\n      {\n        \"+content\": \"Tom\",\n        \"+@id\": \"1\"\n      },\n      {\n        \"+content\": \"Meg & Mo\",\n        \"+@id\": \"2\"\n      }\n    ],\n    \"dog\": null\n  }\n}\n",
+          "stderr": ""
+        },
+        {
+          "argv": ["yq", "-p", "base64", "-o", "yaml"],
+          "status": 0,
+          "stdout": "hello\n",
+          "stderr": ""
+        },
+        {
+          "argv": ["yq", "-p", "uri", "-o", "yaml"],
+          "status": 0,
+          "stdout": "a b&c\n",
+          "stderr": ""
+        }
+      ],
+      "files": [
+        [
+          "a.csv",
+          "file 644 time 1767323045000000000 \"name,age,note\\nAna,41,\\\"a, b\\\"\\nBo,7,\\n\""
+        ],
+        [
+          "a.hcl",
+          "file 644 time 1767323045000000000 \"service \\\"web\\\" {\\n  port = 80\\n  hosts = [\\\"a\\\", \\\"b\\\"]\\n}\\n\""
+        ],
+        [
+          "a.ini",
+          "file 644 time 1767323045000000000 \"[core]\\neditor = vi\\n[user]\\nname = Ana\\n\""
+        ],
+        [
+          "a.json",
+          "file 644 time 1767323045000000000 \"{\\\"b\\\": [1, 2.0, 1e3, \\\"\\\\u00e9\\\\ud83e\\\\uddc7\\\"], \\\"a\\\": {\\\"deep\\\": null}, \\\"big\\\": 12345678901234567890}\\n\""
+        ],
+        [
+          "a.lua",
+          "file 644 time 1767323045000000000 \"return { [\\\"a\\\"] = 1; b = { \\\"x\\\", \\\"y\\\" }; }\\n\""
+        ],
+        [
+          "a.properties",
+          "file 644 time 1767323045000000000 \"# About\\nserver.port = 8080\\nserver.names.0 = one\\nserver.names.1 = two\\n\""
+        ],
+        [
+          "a.toml",
+          "file 644 time 1767323045000000000 \"# About\\ntitle = \\\"T\\\"\\n[owner]\\nborn = 1979-05-27T07:32:00-08:00\\n[[item]]\\nn = 1\\n[[item]]\\nn = 2\\n\""
+        ],
+        ["a.tsv", "file 644 time 1767323045000000000 \"name\\tage\\nAna\\t41\\n\""],
+        ["a.unknown", "file 644 time 1767323045000000000 \"a: 1\\n\""],
+        [
+          "a.xml",
+          "file 644 time 1767323045000000000 \"<?xml version=\\\"1.0\\\"?>\\n<!-- top -->\\n<pets><cat id=\\\"1\\\">Tom</cat><cat id=\\\"2\\\">Meg &amp; Mo</cat><dog/></pets>\\n\""
+        ]
+      ]
+    },
+    {
+      "name": "-i keeps the rights of a file",
+      "definition": "56e11ffb38419f0458d43067dd62a26c25cf9c5f8ef77bc48f0a53f9bb7ea7ae",
+      "run": [
+        {
+          "argv": ["yq", "-i", ".a = 2", "644.yaml"],
+          "status": 0,
+          "stdout": "",
+          "stderr": ""
+        },
+        {
+          "argv": ["yq", "-i", ".a = 2", "600.yaml"],
+          "status": 0,
+          "stdout": "",
+          "stderr": ""
+        },
+        {
+          "argv": ["yq", "-i", ".a = 2", "755.yaml"],
+          "status": 0,
+          "stdout": "",
+          "stderr": ""
+        },
+        {
+          "argv": ["yq", "-i", ".a = 2", "640.yaml"],
+          "status": 0,
+          "stdout": "",
+          "stderr": ""
+        },
+        {
+          "argv": ["yq", "-i", ".a = 2", "666.yaml"],
+          "status": 0,
+          "stdout": "",
+          "stderr": ""
+        }
+      ],
+      "files": [
+        ["600.yaml", "file 600 \"# Keep\\na: 2 # one\\n\""],
+        ["640.yaml", "file 640 \"# Keep\\na: 2 # one\\n\""],
+        ["644.yaml", "file 644 \"# Keep\\na: 2 # one\\n\""],
+        ["666.yaml", "file 666 \"# Keep\\na: 2 # one\\n\""],
+        ["755.yaml", "file 755 \"# Keep\\na: 2 # one\\n\""]
+      ]
+    },
+    {
+      "name": "-i refuses a file that nobody may write",
+      "definition": "0de09975e4d2c5e9c2fc71246cff5d2f4c92718aea35cfc01829567c150e4ec2",
+      "run": [
+        {
+          "argv": ["yq", "-i", ".a = 2", "444.yaml"],
+          "status": 1,
+          "stdout": "",
+          "stderr": "Error: cannot write in place to read-only file \"444.yaml\"\n"
+        },
+        {
+          "argv": ["yq", ".a", "444.yaml"],
+          "status": 0,
+          "stdout": "1\n",
+          "stderr": ""
+        }
+      ],
+      "files": [["444.yaml", "file 444 time 1767323045000000000 \"a: 1\\n\""]]
+    },
+    {
+      "name": "-i with links, folders and several files",
+      "definition": "01227745730ee914b44774750e7cb0048b536d019c0397aa962340e0552ba5b4",
+      "run": [
+        {
+          "argv": ["yq", "-i", ".b = 1", "folder-link/real.yaml"],
+          "status": 0,
+          "stdout": "",
+          "stderr": ""
+        },
+        {
+          "argv": ["yq", "-i", ".a = 2", "link"],
+          "status": 0,
+          "stdout": "",
+          "stderr": ""
+        },
+        {
+          "argv": ["yq", "-i", ".n += 10", "one.yaml", "two.yaml"],
+          "status": 0,
+          "stdout": "",
+          "stderr": ""
+        },
+        {
+          "argv": ["yq", "ea", "-i", "select(fi == 0) * select(fi == 1)", "two.yaml", "one.yaml"],
+          "status": 0,
+          "stdout": "",
+          "stderr": ""
+        },
+        {
+          "argv": ["yq", "-i", "(select(.kind == \"Service\") | .port) = 80", "all.yaml"],
+          "status": 0,
+          "stdout": "",
+          "stderr": ""
+        },
+        {
+          "argv": ["yq", "-i", "-o", "json", "-P", "data/real.yaml"],
+          "status": 0,
+          "stdout": "",
+          "stderr": ""
+        }
+      ],
+      "files": [
+        [
+          "all.yaml",
+          "file 644 \"# first\\nkind: Service\\nmetadata: {name: front}\\nport: 80\\n---\\nkind: Deployment\\nmetadata: {name: back}\\n---\\nkind: Service\\nmetadata: {name: third}\\nport: 80\\n\""
+        ],
+        ["data", "directory 755"],
+        ["data/real.yaml", "file 640 \"{\\n  \\\"a\\\": 1,\\n  \\\"b\\\": 1\\n}\\n\""],
+        ["folder-link", "symlink 777 time 1767323045000000000 \"data\""],
+        ["link", "file 640 \"a: 2\\nb: 1\\n\""],
+        ["one.yaml", "file 644 \"n: 11\\n---\\nn: 12\\n\""],
+        ["two.yaml", "file 644 \"n: 11\\nn: 12\\n\""]
+      ]
+    },
+    {
+      "name": "-i leaves a file alone when it fails",
+      "definition": "82f031e1f1a9e4234c53439b729e9eaee30d91b919b0961e04298fab13b43ee1",
+      "run": [
+        {
+          "argv": ["yq", "-i", ".a = 1", "bad.yaml"],
+          "status": 1,
+          "stdout": "",
+          "stderr": "Error: bad file 'bad.yaml': go-yaml load error in parser (while parsing a flow sequence) at L1.C4-L2.C1: did not find expected ',' or ']'\n"
+        },
+        {
+          "argv": ["yq", "-i", ".a | error(\"no\")", "good.yaml"],
+          "status": 1,
+          "stdout": "",
+          "stderr": "Error: no\n"
+        },
+        {
+          "argv": ["yq", "-i", ".a |", "good.yaml"],
+          "status": 1,
+          "stdout": "",
+          "stderr": "Error: '|' expects 2 args but there is 1\n"
+        }
+      ],
+      "files": [
+        ["bad.yaml", "file 644 time 1767323045000000000 \"a: [1\\n\""],
+        ["good.yaml", "file 644 time 1767323045000000000 \"a: 1\\n\""]
+      ]
+    },
+    {
+      "name": "-s splits into files",
+      "definition": "1b5eddcee9c113076ab933414a7a57d4e23d6aeca5f3444c38d1af7e9d95f281",
+      "run": [
+        {
+          "argv": ["yq", "-s", ".metadata.name", "all.yaml"],
+          "status": 0,
+          "stdout": "",
+          "stderr": ""
+        },
+        {
+          "argv": ["yq", "-s", "\"doc_\" + $index", "all.yaml"],
+          "status": 0,
+          "stdout": "",
+          "stderr": ""
+        },
+        {
+          "argv": [
+            "yq",
+            "-s",
+            "\"by-kind/\" + .kind + \"/\" + .metadata.name + \".yml\"",
+            "all.yaml"
+          ],
+          "status": 0,
+          "stdout": "",
+          "stderr": ""
+        },
+        {
+          "argv": ["yq", "-s", ".name", "-o", "json", ".[]", "people.yaml"],
+          "status": 0,
+          "stdout": "",
+          "stderr": ""
+        },
+        {
+          "argv": ["yq", "--split-exp-file", "name", "-N", "all.yaml"],
+          "status": 0,
+          "stdout": "",
+          "stderr": ""
+        },
+        {
+          "argv": ["yq", "-s", "\"/tmp/linux-cases/absolute\"", "select(di == 0)", "all.yaml"],
+          "status": 0,
+          "stdout": "",
+          "stderr": ""
+        },
+        {
+          "argv": ["yq", "-s", ".kind", "-i", "all.yaml"],
+          "status": 1,
+          "stdout": "",
+          "stderr": "Error: write in place cannot be used with split file\n"
+        }
+      ],
+      "files": [
+        [
+          "Ana.json",
+          "file 644 \"{\\n  \\\"name\\\": \\\"Ana\\\",\\n  \\\"age\\\": 41,\\n  \\\"city\\\": \\\"Lima\\\"\\n}\\n\""
+        ],
+        [
+          "Bo.json",
+          "file 644 \"{\\n  \\\"name\\\": \\\"Bo\\\",\\n  \\\"age\\\": 7,\\n  \\\"city\\\": \\\"New York\\\"\\n}\\n\""
+        ],
+        [
+          "ZoÃ«.json",
+          "file 644 \"{\\n  \\\"name\\\": \\\"ZoÃ«\\\",\\n  \\\"age\\\": 41,\\n  \\\"city\\\": \\\"KÃ¶ln\\\"\\n}\\n\""
+        ],
+        ["absolute.yml", "file 644 \"# first\\nkind: Service\\nmetadata: {name: front}\\n\""],
+        [
+          "all.yaml",
+          "file 644 time 1767323045000000000 \"# first\\nkind: Service\\nmetadata: {name: front}\\n---\\nkind: Deployment\\nmetadata: {name: back}\\n---\\nkind: Service\\nmetadata: {name: third}\\n\""
+        ],
+        ["back.yml", "file 644 \"kind: Deployment\\nmetadata: {name: back}\\n\""],
+        ["by-kind", "directory 750"],
+        ["by-kind/Deployment", "directory 750"],
+        [
+          "by-kind/Deployment/back.yml",
+          "file 644 \"---\\nkind: Deployment\\nmetadata: {name: back}\\n\""
+        ],
+        ["by-kind/Service", "directory 750"],
+        [
+          "by-kind/Service/front.yml",
+          "file 644 \"# first\\nkind: Service\\nmetadata: {name: front}\\n\""
+        ],
+        [
+          "by-kind/Service/third.yml",
+          "file 644 \"---\\nkind: Service\\nmetadata: {name: third}\\n\""
+        ],
+        ["doc_0.yml", "file 644 \"# first\\nkind: Service\\nmetadata: {name: front}\\n\""],
+        ["doc_1.yml", "file 644 \"---\\nkind: Deployment\\nmetadata: {name: back}\\n\""],
+        ["doc_2.yml", "file 644 \"---\\nkind: Service\\nmetadata: {name: third}\\n\""],
+        ["front.yml", "file 644 \"# first\\nkind: Service\\nmetadata: {name: front}\\n\""],
+        ["name", "file 644 time 1767323045000000000 \".metadata.name\""],
+        [
+          "people.yaml",
+          "file 644 time 1767323045000000000 \"- {name: ZoÃ«, age: 41, city: KÃ¶ln}\\n- {name: Bo, age: 7, city: \\\"New York\\\"}\\n- {name: Ana, age: 41, city: Lima}\\n\""
+        ],
+        ["third.yml", "file 644 \"kind: Service\\nmetadata: {name: third}\\n\""]
+      ]
+    },
+    {
+      "name": "standard input",
+      "definition": "1f92bbd5b1506b548052c90015fca4ed9e8b7f6671cc5ca396c85d4ca741c050",
+      "run": [
+        {
+          "argv": ["yq", ".a"],
+          "status": 0,
+          "stdout": "pipe\n",
+          "stderr": ""
+        },
+        {
+          "argv": ["yq"],
+          "status": 0,
+          "stdout": "a: pipe\n",
+          "stderr": ""
+        },
+        {
+          "argv": ["yq", "-"],
+          "status": 0,
+          "stdout": "a: pipe\n",
+          "stderr": ""
+        },
+        {
+          "argv": ["yq", ".a", "-"],
+          "status": 0,
+          "stdout": "pipe\n",
+          "stderr": ""
+        },
+        {
+          "argv": ["yq", ".a", "in.yaml"],
+          "status": 0,
+          "stdout": "file\n",
+          "stderr": ""
+        },
+        {
+          "argv": ["yq", "ea", "[.a]", "in.yaml", "-"],
+          "status": 0,
+          "stdout": "- file\n- pipe\n",
+          "stderr": ""
+        },
+        {
+          "argv": ["yq", "."],
+          "status": 0,
+          "stdout": "\n",
+          "stderr": ""
+        },
+        {
+          "argv": ["yq", "."],
+          "status": 0,
+          "stdout": "# only this\n",
+          "stderr": ""
+        },
+        {
+          "argv": ["yq", "-p", "json", "-o", "yaml"],
+          "status": 0,
+          "stdout": "a:\n  - 1\n  - 2\n",
+          "stderr": ""
+        },
+        {
+          "argv": ["yq", ".a | length"],
+          "status": 0,
+          "stdout": "199999\n",
+          "stderr": ""
+        },
+        {
+          "argv": ["yq", "."],
+          "status": 1,
+          "stdout": "",
+          "stderr": "Error: bad file '-': go-yaml load error in reader at <unknown position>: control characters are not allowed (value: 1)\n"
+        },
+        {
+          "argv": ["yq", "."],
+          "status": 1,
+          "stdout": "",
+          "stderr": "Error: bad file '-': go-yaml load error in reader at <unknown position>: invalid leading UTF-8 octet (value: 255)\n"
+        }
+      ],
+      "files": [["in.yaml", "file 644 time 1767323045000000000 \"a: file\\n\""]]
+    },
+    {
+      "name": "expressions without input and from files",
+      "definition": "31c5e17d99b304e66dcc859e61bb22d5d2f64fc03cc244d36149301acc23e244",
+      "run": [
+        {
+          "argv": ["yq", "-n", ".a.b[1] = \"x\""],
+          "status": 0,
+          "stdout": "a:\n  b:\n    - null\n    - x\n",
+          "stderr": ""
+        },
+        {
+          "argv": [
+            "yq",
+            "-n",
+            "-o",
+            "json",
+            "{\"x\": 1 + 2 * 3, \"y\": 7 % 4, \"z\": [3, 1, 2] | sort | reverse}"
+          ],
+          "status": 0,
+          "stdout": "{\n  \"x\": 7,\n  \"y\": 3,\n  \"z\": [\n    3,\n    2,\n    1\n  ]\n}\n",
+          "stderr": ""
+        },
+        {
+          "argv": ["yq", "--from-file", "set.yq", "in.yaml"],
+          "status": 0,
+          "stdout": "c: 3\na: 1\nb: 2\n",
+          "stderr": ""
+        },
+        {
+          "argv": ["yq", "--expression", ".c", "in.yaml"],
+          "status": 0,
+          "stdout": "3\n",
+          "stderr": ""
+        },
+        {
+          "argv": ["yq", "-n", "\"2026-01-02T03:04:05Z\" | to_unix"],
+          "status": 0,
+          "stdout": "1767323045\n",
+          "stderr": ""
+        },
+        {
+          "argv": ["yq", "-n", "1767323045 | from_unix | tz(\"UTC\")"],
+          "status": 0,
+          "stdout": "2026-01-02T03:04:05Z\n",
+          "stderr": ""
+        },
+        {
+          "argv": ["yq", ".a += \"3h10m\""],
+          "status": 0,
+          "stdout": "a: 2026-01-02T06:14:05Z\n",
+          "stderr": ""
+        },
+        {
+          "argv": [
+            "yq",
+            "-n",
+            "\"2026-01-02T03:04:05Z\" | format_datetime(\"Monday, 02-Jan-06 15:04\")"
+          ],
+          "status": 0,
+          "stdout": "Friday, 02-Jan-26 03:04\n",
+          "stderr": ""
+        }
+      ],
+      "files": [
+        ["in.yaml", "file 644 time 1767323045000000000 \"c: 3\\n\""],
+        ["set.yq", "file 644 time 1767323045000000000 \"# Set\\n.a = 1 |\\n.b = 2\\n\""]
+      ]
+    },
+    {
+      "name": "local time and other time zones",
+      "definition": "639973a085632318a1814a87582d98683d4a3bd72ab2bad116eaaf1a01ebfd61",
+      "run": [
+        {
+          "argv": ["yq", "-n", "(1767323045, 1783047845) | from_unix"],
+          "status": 0,
+          "stdout": "2026-01-01T22:04:05-05:00\n2026-07-02T23:04:05-04:00\n",
+          "stderr": ""
+        },
+        {
+          "argv": ["yq", "-n", "\"2026-07-03T03:04:05Z\" | tz(\"Local\")"],
+          "status": 0,
+          "stdout": "2026-07-02T23:04:05-04:00\n",
+          "stderr": ""
+        },
+        {
+          "argv": ["yq", "-n", "1767323045 | from_unix"],
+          "status": 0,
+          "stdout": "2026-01-02T03:04:05Z\n",
+          "stderr": ""
+        },
+        {
+          "argv": ["yq", "-n", "\"2026-01-02T03:04:05Z\" | tz(\"Asia/Tokyo\")"],
+          "status": 0,
+          "stdout": "2026-01-02T12:04:05+09:00\n",
+          "stderr": ""
+        },
+        {
+          "argv": ["yq", "-n", "\"2026-01-02T03:04:05Z\" | tz(\"Nowhere/Land\")"],
+          "status": 1,
+          "stdout": "",
+          "stderr": "Error: could not load tz [Nowhere/Land]: unknown time zone Nowhere/Land\n"
+        }
+      ],
+      "files": []
+    },
+    {
+      "name": "the environment and the current folder",
+      "definition": "280b89e5eac8d82a88d865aacbecc05565909638046d7a0fda36e19c4e44e586",
+      "run": [
+        {
+          "argv": ["yq", "-n", ".a = strenv(NAME) | .b = env(NUMBER)"],
+          "status": 0,
+          "stdout": "a: 'ZoÃ«: 1'\nb: 3\n",
+          "stderr": ""
+        },
+        {
+          "argv": ["yq", "-n", "\"${NAME} and ${NOBODY:-none}\" | envsubst"],
+          "status": 0,
+          "stdout": "web and none\n",
+          "stderr": ""
+        },
+        {
+          "argv": ["yq", "-n", "\"${NOBODY}\" | envsubst(nu)"],
+          "status": 1,
+          "stdout": "",
+          "stderr": "Error: variable ${NOBODY} not set\n"
+        },
+        {
+          "argv": ["yq", "--security-disable-env-ops", "-n", "env(NAME)"],
+          "status": 1,
+          "stdout": "",
+          "stderr": "Error: env operations have been disabled\n"
+        },
+        {
+          "argv": ["yq", ".a", "sub/in.yaml"],
+          "status": 0,
+          "stdout": "2\n",
+          "stderr": ""
+        },
+        {
+          "argv": ["yq", ".a", "sub/in.yaml"],
+          "status": 0,
+          "stdout": "2\n",
+          "stderr": ""
+        },
+        {
+          "argv": ["yq", ".a", "in.yaml"],
+          "status": 0,
+          "stdout": "1\n",
+          "stderr": ""
+        },
+        {
+          "argv": ["yq", ".a", "sub/../in.yaml"],
+          "status": 0,
+          "stdout": "1\n",
+          "stderr": ""
+        },
+        {
+          "argv": ["yq", ".a", "./sub//in.yaml"],
+          "status": 0,
+          "stdout": "2\n",
+          "stderr": ""
+        },
+        {
+          "argv": ["yq", ".a", "/tmp/linux-cases/sub/in.yaml"],
+          "status": 0,
+          "stdout": "2\n",
+          "stderr": ""
+        }
+      ],
+      "files": [
+        ["in.yaml", "file 644 time 1767323045000000000 \"a: 1\\n\""],
+        ["sub", "directory 755 time 1767323045000000000"],
+        ["sub/in.yaml", "file 644 time 1767323045000000000 \"a: 2\\n\""]
+      ]
+    },
+    {
+      "name": "exit codes and messages",
+      "definition": "a37ecd8ccc360f3d7349ff248e664bbc302db4b410bbb60d1bcd98b6806b080f",
+      "run": [
+        {
+          "argv": ["yq", "-e", ".a", "in.yaml"],
+          "status": 1,
+          "stdout": "false\n",
+          "stderr": "Error: no matches found\n"
+        },
+        {
+          "argv": ["yq", "-e", ".b", "in.yaml"],
+          "status": 0,
+          "stdout": "1\n",
+          "stderr": ""
+        },
+        {
+          "argv": ["yq", "-e", ".missing", "in.yaml"],
+          "status": 1,
+          "stdout": "null\n",
+          "stderr": "Error: no matches found\n"
+        },
+        {
+          "argv": ["yq", ".a[", "in.yaml"],
+          "status": 1,
+          "stdout": "",
+          "stderr": "Error: bad expression, could not find matching `]`\n"
+        },
+        {
+          "argv": ["yq", "nothing(1)", "in.yaml"],
+          "status": 1,
+          "stdout": "",
+          "stderr": "Error: 1:4: lexer: invalid input text \"hing(1)\"\n"
+        },
+        {
+          "argv": ["yq", ".b.c", "in.yaml"],
+          "status": 0,
+          "stdout": "",
+          "stderr": ""
+        },
+        {
+          "argv": ["yq", ".b + {\"x\": 1}", "in.yaml"],
+          "status": 1,
+          "stdout": "",
+          "stderr": "Error: !!map () cannot be added to a !!int (b)\n"
+        },
+        {
+          "argv": ["yq", ".", "bad.yaml"],
+          "status": 1,
+          "stdout": "",
+          "stderr": "Error: bad file 'bad.yaml': go-yaml load error in scanner at L1.C5: mapping values are not allowed in this context\n"
+        },
+        {
+          "argv": ["yq", ".", "bad.json"],
+          "status": 1,
+          "stdout": "",
+          "stderr": "Error: bad file 'bad.json': invalid character '}' looking for beginning of value\n"
+        },
+        {
+          "argv": ["yq", "--no-such-option"],
+          "status": 1,
+          "stdout": "",
+          "stderr": "…7640 bytes, sha256 653bc45276c3f9cc4fd330e9ee4c3990b8c513338fbb7d0d6b3aaaa169c145ec"
+        },
+        {
+          "argv": ["yq", "-o", "nothing", "in.yaml"],
+          "status": 1,
+          "stdout": "",
+          "stderr": "Error: unknown format 'nothing' please use [yaml|y|kyaml|ky|json|j|props|p|csv|c|tsv|t|xml|x|base64|base64url|uri|toml|hcl|h|shell|s|lua|l|ini|i]\n"
+        },
+        {
+          "argv": ["yq", "-i", "-n", ".a"],
+          "status": 1,
+          "stdout": "",
+          "stderr": "Error: write in place flag only applicable when giving an expression and at least one file\n"
+        },
+        {
+          "argv": ["yq", "-n", ".a", "in.yaml"],
+          "status": 1,
+          "stdout": "",
+          "stderr": "Error: cannot pass files in when using null-input flag\n"
+        },
+        {
+          "argv": ["yq", "--front-matter", "nothing", "in.yaml"],
+          "status": 0,
+          "stdout": "a: false\nb: 1\n",
+          "stderr": ""
+        },
+        {
+          "argv": ["yq", "-n", "system(\"ls\")"],
+          "status": 1,
+          "stdout": "",
+          "stderr": "Error: system operations are disabled, use --security-enable-system-operator to enable\n"
+        },
+        {
+          "argv": ["yq", "--security-disable-file-ops", ". * load(\"in.yaml\")", "in.yaml"],
+          "status": 1,
+          "stdout": "",
+          "stderr": "Error: file operations have been disabled\n"
+        },
+        {
+          "argv": ["yq", "sort", "in.yaml"],
+          "status": 0,
+          "stdout": "a: false\nb: 1\n",
+          "stderr": ""
+        }
+      ],
+      "files": [
+        ["bad.json", "file 644 time 1767323045000000000 \"{\\\"a\\\": }\""],
+        ["bad.yaml", "file 644 time 1767323045000000000 \"a: b: c\\n\""],
+        ["in.yaml", "file 644 time 1767323045000000000 \"a: false\\nb: 1\\n\""]
+      ]
+    },
+    {
+      "name": "front matter",
+      "definition": "ce8d2d6a9fd5249a3118e4289dda7d9ea5e1a2a41a3e87c3fd733087d9de8143",
+      "run": [
+        {
+          "argv": ["yq", "--front-matter", "extract", ".title", "post.md"],
+          "status": 0,
+          "stdout": "Old\n",
+          "stderr": ""
+        },
+        {
+          "argv": ["yq", "--front-matter", "process", ".title = \"New\"", "post.md"],
+          "status": 0,
+          "stdout": "---\ntitle: New\n---\n# Text\n\na: b: c\n",
+          "stderr": ""
+        },
+        {
+          "argv": ["yq", "-i", "--front-matter", "process", ".title = \"Newer\"", "post.md"],
+          "status": 0,
+          "stdout": "",
+          "stderr": ""
+        }
+      ],
+      "files": [["post.md", "file 644 \"---\\ntitle: Newer\\n---\\n# Text\\n\\na: b: c\\n\""]]
+    },
+    {
+      "name": "help, version and completion",
+      "definition": "4ba13d905423358648184634941b6e52cf82204039c7d9880a59bb5923440cb6",
+      "run": [
+        {
+          "argv": ["yq", "--version"],
+          "status": 0,
+          "stdout": "yq (https://github.com/mikefarah/yq/) version v4.55.1\n",
+          "stderr": ""
+        },
+        {
+          "argv": ["yq", "--help"],
+          "status": 0,
+          "stdout": "…7766 bytes, sha256 600ccd90e3a7467956af0e5452a1528cb7b62a21275793a8e74b960c1c44f891",
+          "stderr": ""
+        },
+        {
+          "argv": ["yq", "eval-all", "--help"],
+          "status": 0,
+          "stdout": "…7599 bytes, sha256 4c7ffbaf766663d8ccc83b8b1d53df6eff43bf9439b8b8da69f885ef4fcd776e",
+          "stderr": ""
+        },
+        {
+          "argv": ["yq", "completion", "bash"],
+          "status": 0,
+          "stdout": "…15913 bytes, sha256 5e1bfad101abf6cfd1db3a3982539436a30edf31730cd9479f75916b48826cdc",
+          "stderr": ""
+        },
+        {
+          "argv": ["yq", "completion", "nothing"],
+          "status": 1,
+          "stdout": "",
+          "stderr": "…6792 bytes, sha256 47ae06d4f7179794c8677011288c1857d3adb732485f5262147854fa76710444"
+        }
+      ],
+      "files": []
+    },
+    {
+      "name": "a closed input, output or error",
+      "definition": "62646140e9715e151895de995545f617c8221822e2404eec44f80525e1c0d82c",
+      "run": [
+        {
+          "argv": ["bash", "-c", "yq -s '\"part\" + $index' 'explode(.)' split.yaml 2>&-"],
+          "status": 0,
+          "stdout": "",
+          "stderr": ""
+        },
+        {
+          "argv": ["bash", "-c", "yq -i 'explode(.)' warned.yaml 2>&-"],
+          "status": 0,
+          "stdout": "",
+          "stderr": ""
+        },
+        {
+          "argv": ["bash", "-c", "yq -i '.d.x = 2' all.yaml <&- >&- 2>&-"],
+          "status": 0,
+          "stdout": "",
+          "stderr": ""
+        },
+        {
+          "argv": ["bash", "-c", "yq .d.x warned.yaml >&-"],
+          "status": 0,
+          "stdout": "",
+          "stderr": ""
+        }
+      ],
+      "files": [
+        ["all.yaml", "file 644 \"d: &d\\n  host: a\\n  x: 2\\ndev:\\n  <<: *d\\n  host: b\\n\""],
+        ["part0.yml", "file 644 \"d:\\n  host: a\\n  x: 1\\ndev:\\n  x: 1\\n  host: b\\n\""],
+        [
+          "split.yaml",
+          "file 644 time 1767323045000000000 \"d: &d\\n  host: a\\n  x: 1\\ndev:\\n  <<: *d\\n  host: b\\n\""
+        ],
+        ["warned.yaml", "file 644 \"d:\\n  host: a\\n  x: 1\\ndev:\\n  x: 1\\n  host: b\\n\""]
+      ]
+    }
+  ]
+}

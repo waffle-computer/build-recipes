@@ -48,7 +48,7 @@ import {
 import { admitProgramArtifacts } from "../tools/program-admission.ts"
 import { collectFamilySpdxClosure } from "../tools/program-license-closure.ts"
 import { verifyBtopNotices } from "../tools/notices/btop.ts"
-import { wasiLibcNotices } from "../tools/notices/library-notices.ts"
+import { systemLibraryNotices } from "../tools/notices/library-notices.ts"
 import { sourceDirections } from "../tools/notices/public-notices.ts"
 import { fetchLibcSource } from "../tools/offline/libc-source-fixture.ts"
 import { buildCorrespondingSourceArchive } from "../tools/program-source-archive.ts"
@@ -765,7 +765,7 @@ async function runFullFamilyPipelineEndToEnd(): Promise<void> {
       })
 
       const noticeName = `${family}-NOTICES.txt`
-      const notices = family === FAMILY.BTOP ? btopNotices() : wasiLibcNotices()
+      const notices = family === FAMILY.BTOP ? btopNotices() : systemLibraryNotices(family)
       writeFileSync(join(publicDir, noticeName), sourceDirections(family, releasedSource) + notices)
       publicList.push([`dist/THIRD_PARTY_NOTICES.txt`, noticeName])
 

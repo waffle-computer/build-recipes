@@ -3,6 +3,7 @@ import { join, resolve } from "node:path"
 import { WASI_THREADS_TARGET, wasiTarget, type WasiTarget } from "@waffle-os/runtime/tooling"
 import type { OfflineRawRebuildCallback } from "../tools/offline/family-offline-proof.ts"
 import type { OnboardedFamily } from "../tools/family-spec.ts"
+import { LINKED_LIBRARY, systemLibrary } from "../tools/notices/library-notices.ts"
 import { findLinkedRoute, LINKED_ARTIFACTS } from "../tools/linked-artifacts.ts"
 import {
   BLENDER_LINKED_ROUTE_ID,
@@ -65,6 +66,18 @@ function coreutilsRawRoutes(): RawRouteCheck[] {
   return routes
 }
 
+/** The option that names the C library. A program without one takes no such option. */
+function offlineSysroot(
+  family: OnboardedFamily,
+  target: WasiTarget,
+  sysroots: ReadonlyMap<WasiTarget, string>,
+): readonly string[] {
+  if (systemLibrary(family) !== LINKED_LIBRARY.WASI_LIBC) return []
+  const sysroot = sysroots.get(target)
+  assert.ok(sysroot, `Offline raw rebuild for ${family} missing hydrated ${target} sysroot`)
+  return ["--sysroot", sysroot]
+}
+
 function offlineRawRebuild(
   family: OnboardedFamily,
   routeId: string,
@@ -73,8 +86,7 @@ function offlineRawRebuild(
   programs?: readonly string[],
 ): OfflineRawRebuildCallback {
   return (context) => {
-    const sysroot = context.sysroots.get(target)
-    assert.ok(sysroot, `Offline raw rebuild for ${family} missing hydrated ${target} sysroot`)
+    const sysroot = offlineSysroot(family, target, context.sysroots)
     const names = programs ?? RELEASE_PROGRAMS[family]
     const wasmFile = (program: string) => join(context.outputDir, `${program}.wasm`)
     context.runOfflineCommand(
@@ -84,9 +96,7 @@ function offlineRawRebuild(
         "--raw-only",
         "--out",
         programs ? context.outputDir : wasmFile(names[0]!),
-        "--sysroot",
-        sysroot,
-      ],
+      ].concat(sysroot),
       { cwd: context.hydratedRoot, stdio: "inherit" },
     )
     return names.map((program) => ({ routeId, wasmPath: wasmFile(program) }))
@@ -105,7 +115,8 @@ function singleProgramSpec(
     | typeof FAMILY.PATCH
     | typeof FAMILY.SED
     | typeof FAMILY.SQLITE3
-    | typeof FAMILY.TREE,
+    | typeof FAMILY.TREE
+    | typeof FAMILY.YQ,
   target: WasiTarget,
 ): FamilyProducerSpec {
   return oneRouteSpec(family, target)
@@ -1256,6 +1267,7 @@ export function buildFamilySpecs(): Readonly<Record<OnboardedFamily, FamilyProdu
       wasiTarget,
       RELEASE_PROGRAMS[FAMILY.UTIL_LINUX],
     ),
+    [FAMILY.YQ]: singleProgramSpec(FAMILY.YQ, wasiTarget),
   }
 }
 

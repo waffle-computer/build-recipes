@@ -1,5 +1,7 @@
 import assert from "node:assert/strict"
 import { wasiBuildConfiguration, type WasiBuildRecipe } from "@waffle-os/runtime/tooling"
+import { LINKED_LIBRARY, systemLibrary } from "../notices/library-notices.ts"
+import type { KnownFamily } from "../release-schema.ts"
 import { WasmReader } from "./wasm-reader.ts"
 
 /**
@@ -111,10 +113,13 @@ function goOn(): number {
  * It reads the program as the linker wrote it: a packed one leaves its data's start to the runtime.
  */
 export function verifyProgramStack(
+  family: KnownFamily,
   module: WebAssembly.Module,
   bytes: Uint8Array,
   name: string,
 ): void {
+  // Go's linker leaves the stack pointer at zero. Its runtime grows stacks on the heap.
+  if (systemLibrary(family) === LINKED_LIBRARY.GO_STD) return
   const size = stackStart(bytes)
   assert.ok(size !== undefined, `${name}: the first global is not a stack pointer`)
   const lowestData = initialMemory(module, bytes).findIndex((byte) => byte !== 0)

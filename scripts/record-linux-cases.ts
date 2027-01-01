@@ -2,6 +2,7 @@
  * Records what the upstream program answers on Linux.
  * Usage: bun scripts/record-linux-cases.ts CASES.ts RECORDING.json SOURCE_SHA256 NAME=NATIVE_PROGRAM...
  * CASES.ts exports `cases`. Build each native program from the pinned source, with the options of the WASI build.
+ * A case for a shell names the shell too, and the shell finds the named programs in its PATH.
  */
 import assert from "node:assert/strict"
 import { execFileSync, spawn } from "node:child_process"
@@ -122,15 +123,28 @@ function writeAll(fd: number, bytes: string | Uint8Array) {
   input.end(bytes)
 }
 
-async function runCommand(programs: ReadonlyMap<string, string>, command: LinuxCommand) {
+interface NamedPrograms {
+  readonly files: ReadonlyMap<string, string>
+  /** A folder with a link to each. */
+  readonly folder: string
+}
+
+function linkPrograms(files: ReadonlyMap<string, string>): NamedPrograms {
+  const folder = mkdtempSync(join(tmpdir(), "record-linux-cases-programs-"))
+  for (const [name, file] of files) symlinkSync(file, join(folder, name))
+  return { files, folder }
+}
+
+async function runCommand({ files, folder }: NamedPrograms, command: LinuxCommand) {
   const [name, ...args] = command.argv
-  const program = programs.get(name)
+  const program = files.get(name)
   assert.ok(program, `Name a native program for ${name}`)
+  const env = environmentOf(command)
   const [stdin, stdout, stderr] = [openPipe(), openPipe(), openPipe()]
   const child = spawn(program, args, {
     argv0: `/usr/bin/${name}`,
     cwd: CASE_FOLDER,
-    env: environmentOf(command),
+    env: { ...env, PATH: `${folder}:${env.PATH}` },
     stdio: [stdin.read, stdout.write, stderr.write],
     timeout: COMMAND_TIMEOUT_MS,
     killSignal: "SIGKILL",
@@ -166,10 +180,7 @@ async function takeFolder() {
   }
 }
 
-async function record(
-  programs: ReadonlyMap<string, string>,
-  item: LinuxCase,
-): Promise<RecordedCase> {
+async function record(programs: NamedPrograms, item: LinuxCase): Promise<RecordedCase> {
   const start = fixturesOf(item)
   await takeFolder()
   const started = Date.now()
@@ -188,15 +199,21 @@ const [casesFile, recordingFile, source, ...named] = process.argv.slice(2)
 assert.ok(casesFile && recordingFile && /^[0-9a-f]{64}$/.test(source ?? "") && named.length)
 assert.notEqual(process.getuid?.(), 0, "Root passes every check of rights")
 process.umask(0o022)
-const programs = new Map(
-  named.map((entry) => {
-    const split = entry.indexOf("=")
-    return [entry.slice(0, split), resolve(entry.slice(split + 1))] as const
-  }),
+const programs = linkPrograms(
+  new Map(
+    named.map((entry) => {
+      const split = entry.indexOf("=")
+      return [entry.slice(0, split), resolve(entry.slice(split + 1))] as const
+    }),
+  ),
 )
 const { cases } = (await import(resolve(casesFile))) as { readonly cases: readonly LinuxCase[] }
 const recorded: RecordedCase[] = []
-for (const item of cases) recorded.push(await record(programs, item))
+try {
+  for (const item of cases) recorded.push(await record(programs, item))
+} finally {
+  rmSync(programs.folder, { recursive: true })
+}
 const recording: LinuxRecording = { source: source!, cases: recorded }
 writeFileSync(recordingFile, `${JSON.stringify(recording, null, 2)}\n`)
 console.log(`${recorded.length} cases recorded`)

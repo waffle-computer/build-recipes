@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test"
+import { FAMILY } from "../release-schema.ts"
 import { PROGRAM_STACK_BYTES, verifyProgramStack } from "./program-stack.ts"
 
 /**
@@ -62,7 +63,7 @@ const LINKER_DEFAULT_BYTES = 65_536
 
 const linked = (base64: string) => new Uint8Array(Buffer.from(base64, "base64"))
 const verify = (bytes: Uint8Array<ArrayBuffer>) =>
-  verifyProgramStack(new WebAssembly.Module(bytes), bytes, "awk.wasm")
+  verifyProgramStack(FAMILY.AWK, new WebAssembly.Module(bytes), bytes, "awk.wasm")
 
 /** Writes a frame of so many bytes and answers whether that changed the program's own data. */
 function overwritesData(bytes: Uint8Array<ArrayBuffer>, frameBytes: number): boolean {
@@ -116,4 +117,11 @@ describe("a program that doesn't show its stack", () => {
     const bytes = new Uint8Array(WASM_HEADER.concat(MEMORY_SECTION))
     expect(() => verify(bytes)).toThrow("awk.wasm: the first global is not a stack pointer")
   })
+})
+
+test("only Go skips the wasm-ld stack check", () => {
+  const bytes = linked(LINKED_STACKS.plain.small)
+  const module = new WebAssembly.Module(bytes)
+  expect(() => verifyProgramStack(FAMILY.AWK, module, bytes, "awk.wasm")).toThrow(/65536 bytes/)
+  expect(() => verifyProgramStack(FAMILY.YQ, module, bytes, "yq.wasm")).not.toThrow()
 })

@@ -46,6 +46,7 @@ export const FAMILY = {
   TAR: "tar",
   TREE: "tree",
   UTIL_LINUX: "util-linux",
+  YQ: "yq",
 } as const
 
 export type KnownFamily = (typeof FAMILY)[keyof typeof FAMILY]
@@ -77,6 +78,7 @@ export const CANONICAL_FAMILIES = [
   FAMILY.TAR,
   FAMILY.TREE,
   FAMILY.UTIL_LINUX,
+  FAMILY.YQ,
 ] as const
 
 export type CanonicalFamily = (typeof CANONICAL_FAMILIES)[number]
@@ -174,9 +176,10 @@ export const CANONICAL_PROGRAMS: Readonly<Record<CanonicalFamily, readonly strin
   tar: ["tar"],
   [FAMILY.TREE]: [FAMILY.TREE],
   [FAMILY.UTIL_LINUX]: ["column", "rev"],
+  [FAMILY.YQ]: [FAMILY.YQ],
 } as const
 
-export const CANONICAL_PROGRAM_COUNT = 78
+export const CANONICAL_PROGRAM_COUNT = 79
 
 export const RELEASE_PROGRAMS: Readonly<Record<KnownFamily, readonly string[]>> = {
   ...CANONICAL_PROGRAMS,
@@ -239,6 +242,7 @@ export const FAMILY_GROUPS: Readonly<Record<CanonicalFamily, readonly FamilyGrou
   [FAMILY.TAR]: [SHELL],
   [FAMILY.TREE]: [],
   [FAMILY.UTIL_LINUX]: [SHELL],
+  [FAMILY.YQ]: [],
 }
 
 function familiesInGroup(group: FamilyGroup): readonly CanonicalFamily[] {
@@ -260,6 +264,7 @@ export const COPYLEFT_OPT_IN_FAMILIES = [
   FAMILY.SED,
   FAMILY.TREE,
   FAMILY.UTIL_LINUX,
+  FAMILY.YQ,
 ] as const
 
 export const WASI_TARGETS = {
@@ -382,6 +387,7 @@ export const FAMILY_PAYLOADS: Readonly<Record<KnownFamily, readonly ReleasePaylo
   tar: [],
   [FAMILY.TREE]: [],
   [FAMILY.UTIL_LINUX]: [],
+  [FAMILY.YQ]: [],
 }
 
 /** Payloads a family needs from other families before its programs can run. */
@@ -415,6 +421,7 @@ export const FAMILY_PAYLOAD_REQUIRES: Readonly<
   tar: [],
   [FAMILY.TREE]: [],
   [FAMILY.UTIL_LINUX]: [],
+  [FAMILY.YQ]: [],
 }
 
 /**
