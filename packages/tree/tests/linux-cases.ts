@@ -258,10 +258,18 @@ export const cases: readonly LinuxCase[] = [
       tree("-J"),
       tree("-lJ"),
       tree("-lX"),
-      tree("--prune", "-l"),
       tree("to-folder", "broken"),
       tree("to-folder/"),
     ],
+  },
+  {
+    name: "pruning follows a link out of the tree and stops at the link back",
+    files: {
+      "start/out": { link: "../other" },
+      "other/back": { link: "../start" },
+      "other/data": "data",
+    },
+    run: [tree("--prune", "-l", "start")],
   },
   {
     name: "odd names",

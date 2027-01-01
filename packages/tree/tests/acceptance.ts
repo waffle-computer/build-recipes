@@ -4,6 +4,7 @@ import {
   assert,
   commandRequest,
   expectExecution,
+  expectExit,
   type FamilyAcceptanceCase,
   type FamilyAcceptanceSession,
 } from "../../../tools/acceptance/session.ts"
@@ -196,9 +197,11 @@ const deepFolders: Check = async (session) => {
   const lines = Array.from({ length: DEPTH }, (_, level) => `${"    ".repeat(level)}\`-- d\n`)
   const expected = `deep\n${lines.join("")}\n${DEPTH + 1} directories, 0 files\n`
   expectExecution(await run(session, ["deep"]), 0, expected)
-  const { stdout } = await run(session, ["--du", "-J", "deep"])
+  const { exit, stdout } = await run(session, ["--du", "-J", "deep"])
+  expectExit(exit, 0)
+  const [, report] = JSON.parse(decoder.decode(stdout))
   assert(
-    decoder.decode(stdout).includes(`"directories":${DEPTH + 1},"files":0`),
+    report?.type === "report" && report.directories === DEPTH + 1 && report.files === 0,
     "The whole tree is read before it is printed",
   )
 }
