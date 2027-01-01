@@ -20,6 +20,7 @@ import {
 import { rustStdNotices, wasiLibcNotices } from "./notices/library-notices.ts"
 import { formatNoticeSections, type NoticeSection } from "./notices/source-notices.ts"
 import { withCargoHome } from "./offline/build-paths.ts"
+import { LICENSE_POLICY, evaluateSpdxExpression } from "./program-spdx.ts"
 
 /** Crates that leave out a license text their code needs, with the versions `tools/licenses` covers. */
 const PINNED_CRATE_LICENSES: ReadonlyMap<string, readonly string[]> = new Map([
@@ -114,7 +115,10 @@ function standardLicense(pkg: Record<string, unknown>, directory: string): strin
   const identity = `${text(pkg.name)} ${text(pkg.version)}`
   const license = STANDARD_CRATE_LICENSES.get(identity)
   if (license === undefined) return []
-  assert.ok(text(pkg.license).includes(license), `${identity} declares ${text(pkg.license)}`)
+  const declared = text(pkg.license)
+  const { COPYLEFT_OPT_IN } = LICENSE_POLICY
+  const { selectedBranches } = evaluateSpdxExpression(declared, COPYLEFT_OPT_IN, identity)
+  assert.deepEqual(selectedBranches, [license], `${identity} declares ${declared}`)
   const standard = new URL(`./licenses/standard/${license}.txt`, import.meta.url)
   return [resolve(directory, "README.md")].filter(existsSync).concat(fileURLToPath(standard))
 }
@@ -133,17 +137,25 @@ function licenseFilesUnder(directory: string, nested: boolean): string[] {
   })
 }
 
+/** The texts that a crate has for its own license: in its root, or those that it or we name. */
+function ownLicenseFiles(pkg: Record<string, unknown>, directory: string): string[] {
+  const named = typeof pkg.license_file === "string" ? [resolve(directory, pkg.license_file)] : []
+  const root = licenseFilesUnder(directory, false).toSorted()
+  return root.concat(named, pinnedLicense(pkg, directory) ?? [], standardLicense(pkg, directory))
+}
+
+/** A downloaded crate can bundle third-party code in a subdirectory, with a license that isn't the crate's own. */
+function bundledLicenseFiles(pkg: Record<string, unknown>, directory: string): string[] {
+  // A local package's directory also holds build output.
+  return pkg.source === null ? [] : licenseFilesUnder(directory, true)
+}
+
 export function cargoLicenseFiles(pkg: Record<string, unknown>): string[] {
   const directory = dirname(text(pkg.manifest_path))
-  // A downloaded crate can bundle third-party code with a license of its own in a subdirectory.
-  // A local package's directory also holds build output, so only its root counts.
-  const files = licenseFilesUnder(directory, pkg.source !== null).toSorted()
-  if (typeof pkg.license_file === "string") files.push(resolve(directory, pkg.license_file))
-  const pinned = pinnedLicense(pkg, directory)
-  if (pinned) files.push(pinned)
-  if (files.length > 0) return Array.from(new Set(files))
-  const standard = standardLicense(pkg, directory)
-  if (standard.length > 0) return standard
+  const own = ownLicenseFiles(pkg, directory)
+  if (own.length > 0) {
+    return Array.from(new Set(bundledLicenseFiles(pkg, directory).toSorted().concat(own)))
+  }
   assert.ok(
     pkg.source === null || (typeof pkg.source === "string" && pkg.source.startsWith("git+")),
     `Missing license text for ${text(pkg.name)} ${text(pkg.version)}`,

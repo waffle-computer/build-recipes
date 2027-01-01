@@ -104,7 +104,26 @@ test("a crate without a license text gets the standard one of the license it dec
     )
     assert.equal(sections[0]?.body, readme)
     assert.match(sections[1]?.body ?? "", /Permission is hereby granted/)
-    assert.throws(() => cargoNoticeSections({ ...npyz, license: "ISC" }), /declares ISC/)
+    assert.equal(cargoNoticeSections({ ...npyz, license: "MIT OR Apache-2.0" }).length, 2)
+    for (const license of ["ISC", "MIT AND Apache-2.0", "MIT-0"]) {
+      const declares = new RegExp(`declares ${license}`)
+      assert.throws(() => cargoNoticeSections({ ...npyz, license }), declares)
+    }
+    assert.throws(
+      () => cargoNoticeSections({ ...npyz, version: "0.9.2" }),
+      /Missing license text for npyz 0\.9\.2/,
+    )
+  })
+})
+
+test("the license of bundled code doesn't stand in for the crate's own", () => {
+  const files = { "Cargo.toml": "", "vendor/zlib/COPYING": "Copyright zlib" }
+  withCrate(files, (pkg) => {
+    const npyz = { ...pkg("npyz", REGISTRY), version: "0.9.1", license: "MIT" }
+    assert.deepEqual(
+      cargoNoticeSections(npyz).map(({ heading }) => heading),
+      ["npyz 0.9.1 / vendor/zlib/COPYING", "npyz 0.9.1 / MIT.txt"],
+    )
     assert.throws(
       () => cargoNoticeSections({ ...npyz, version: "0.9.2" }),
       /Missing license text for npyz 0\.9\.2/,
