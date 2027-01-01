@@ -919,6 +919,10 @@ function deriveBlenderUpstreams(repoRoot: string): readonly UpstreamLicenseDecla
     }))
 }
 
+function isRustRecipeFamily(family: OnboardedFamily) {
+  return family === FAMILY.COREUTILS || family === FAMILY.FINDUTILS || family === FAMILY.RIPGREP
+}
+
 function familyOwnUpstreams(
   repoRoot: string,
   family: OnboardedFamily,
@@ -946,7 +950,7 @@ function familyOwnUpstreams(
       },
     ]
   }
-  if (family === FAMILY.COREUTILS || family === FAMILY.FINDUTILS || family === FAMILY.RIPGREP) {
+  if (isRustRecipeFamily(family)) {
     return deriveRustRecipeUpstreams(repoRoot, family)
   }
   const raw = readPackageJsonFile(repoRoot, family, "sources.lock.json")
