@@ -158,14 +158,3 @@
      M mutex;
      utils::NativeParallelFor(N, GRAIN, [&] (int) {
          typename M::scoped_lock l(mutex, /*write=*/false);
---- a/test/tbb/test_collaborative_call_once.cpp
-+++ b/test/tbb/test_collaborative_call_once.cpp
-@@ -285,7 +285,7 @@
- //! \brief \ref error_guessing \ref stress
- TEST_CASE("handles exceptions - stress test") {
- #if TBB_TEST_LOW_WORKLOAD
--    constexpr std::size_t N = 32;
-+    constexpr std::size_t N = 16; // leaves room for oneTBB's workers under the 32-thread limit
- #elif __TBB_x86_32 || __arm__ || __ANDROID__
-     // Some C++ implementations allocate 8MB stacks for std::thread on 32 bit platforms
-     // that makes impossible to create more than ~500 threads.
