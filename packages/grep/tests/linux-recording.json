@@ -77,6 +77,73 @@
       ]
     },
     {
+      "name": "repeated words and both capital and small sharp s without regard to case",
+      "definition": "3aa1b6b79b6df37409f8c5a3dcb3fb8a84a9881f342cb7bc3e10703399c77aba",
+      "run": [
+        {
+          "argv": ["grep", "-niE", "(\\w+) \\1", "repeated"],
+          "status": 0,
+          "stdout": "1:groÃ groÃ\n4:StraÃe StraÃe\n",
+          "stderr": ""
+        },
+        {
+          "argv": ["grep", "-niE", "(weiß) ich \\1", "repeated"],
+          "status": 0,
+          "stdout": "2:weiÃ ich weiÃ\n",
+          "stderr": ""
+        },
+        {
+          "argv": ["grep", "-niG", "\\(ß\\)\\1", "repeated"],
+          "status": 0,
+          "stdout": "3:ÃÃ\n",
+          "stderr": ""
+        },
+        {
+          "argv": ["grep", "-niw", ".*ß", "repeated"],
+          "status": 0,
+          "stdout": "1:groÃ groÃ\n2:weiÃ ich weiÃ\n3:ÃÃ\n",
+          "stderr": ""
+        },
+        {
+          "argv": ["grep", "-nio", "ß", "both"],
+          "status": 0,
+          "stdout": "1:Ã\n2:Ã\n",
+          "stderr": ""
+        },
+        {
+          "argv": ["grep", "-nio", "ẞ", "both"],
+          "status": 0,
+          "stdout": "1:áº\n2:áº\n",
+          "stderr": ""
+        },
+        {
+          "argv": ["grep", "-nioF", "straße", "both"],
+          "status": 0,
+          "stdout": "2:straÃe\n",
+          "stderr": ""
+        },
+        {
+          "argv": ["grep", "-nioP", "ß", "both"],
+          "status": 0,
+          "stdout": "1:áº\n1:Ã\n2:áº\n2:Ã\n",
+          "stderr": ""
+        },
+        {
+          "argv": ["grep", "-ni", "[^ß]", "both"],
+          "status": 0,
+          "stdout": "1:xáº Ã\n2:STRAáºE straÃe\n",
+          "stderr": ""
+        }
+      ],
+      "files": [
+        ["both", "file 644 time 1767323045000000000 \"xáº Ã\\nSTRAáºE straÃe\\n\""],
+        [
+          "repeated",
+          "file 644 time 1767323045000000000 \"groÃ groÃ\\nweiÃ ich weiÃ\\nÃÃ\\nStraÃe StraÃe\\n\""
+        ]
+      ]
+    },
+    {
       "name": "basic, extended and fixed interpretations of one pattern",
       "definition": "ce9c0ea5f2b07ae19ac1f89107b29478a388734acdf86cd4243cc9da5a3638e9",
       "run": [

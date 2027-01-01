@@ -33,6 +33,24 @@ export const cases: readonly LinuxCase[] = [
     ],
   },
   {
+    name: "repeated words and both capital and small sharp s without regard to case",
+    files: {
+      repeated: "groß groß\nweiß ich weiß\nßß\nStraße Straße\n",
+      both: "xẞ ß\nSTRAẞE straße\n",
+    },
+    run: [
+      utf8("-niE", "(\\w+) \\1", "repeated"),
+      utf8("-niE", "(weiß) ich \\1", "repeated"),
+      utf8("-niG", "\\(ß\\)\\1", "repeated"),
+      utf8("-niw", ".*ß", "repeated"),
+      utf8("-nio", "ß", "both"),
+      utf8("-nio", "ẞ", "both"),
+      utf8("-nioF", "straße", "both"),
+      utf8("-nioP", "ß", "both"),
+      utf8("-ni", "[^ß]", "both"),
+    ],
+  },
+  {
     name: "basic, extended and fixed interpretations of one pattern",
     files: { lines: "a.+c\nabbc\nab+c\n", patterns: "b{2}\n.+\n" },
     run: [
