@@ -32,6 +32,7 @@ import {
   type OfflineSysrootArchives,
 } from "./offline/sysroot-archives.ts"
 import type { PackageSpdxClosure } from "./program-license-closure.ts"
+import { SOURCE_MANIFEST_FILENAME } from "./staged-cache/primitives.ts"
 import { requiredSourceInputsForFamily } from "./staged-cache/program-key.ts"
 import { LINKED_LIBRARY, verifyLibraryNotices } from "./notices/library-notices.ts"
 import { requiredTargetsForFamily, type KnownFamily } from "./release-schema.ts"
@@ -55,7 +56,6 @@ const EXCLUDED_PUBLIC_BASENAMES = new Set([
 const SOURCE_ARCHIVE_BASENAME = /^[a-z0-9-]+-source-[0-9a-f]{64}\.tar\.gz$/
 const HEX_40 = /^[0-9a-f]{40}$/
 const HEX_64 = /^[0-9a-f]{64}$/
-const MANIFEST_FILENAME = "CORRESPONDING-SOURCE-MANIFEST.json"
 
 export interface PublicArtifactSummary {
   readonly path: string
@@ -121,6 +121,8 @@ export interface BuildSourceArchiveOptions {
   readonly lock: WaffleSdkLock
   readonly runtimeTarballBytes: Uint8Array
   readonly wafflifyArchiveBytes: Uint8Array
+  /** The source of the C library every program links, as the runtime pins it. */
+  readonly libcSourceArchiveBytes: Uint8Array
   readonly spdx: PackageSpdxClosure
   readonly publicArtifacts: readonly PublicArtifactSummary[]
   readonly trackedPaths: readonly string[]
@@ -150,7 +152,6 @@ export interface PrepareOfflineBuildOptions extends OfflineSysrootArchives {
   readonly archiveBytes: Uint8Array
   readonly receipt: CorrespondingSourceReceipt
   readonly lock: WaffleSdkLock
-  readonly libcSourceArchiveBytes: Uint8Array
   readonly expectedPaths?: readonly string[]
 }
 
@@ -238,7 +239,7 @@ function parseGitLsTreeZ(output: string): GitTreeBlob[] {
   return records.toSorted((left, right) => left.path.localeCompare(right.path))
 }
 
-function readCommitBlobs(
+export function readCommitBlobs(
   repoRoot: string,
   commit: string,
   paths: readonly string[] = [],
@@ -385,6 +386,25 @@ function readVerifiedGitTreeBlobs(
   return { blobs, allTaggedPaths: new Set(allTaggedByPath.keys()) }
 }
 
+function libcPinOfRuntime(runtimeFiles: ReadonlyMap<string, Buffer>): WasiLibcPin {
+  const bytes = runtimeFiles.get("scripts/wasi-libc.json")
+  assert.ok(bytes, "Archived runtime tarball missing scripts/wasi-libc.json")
+  return parseWasiLibcPin(bytes)
+}
+
+function assertPinnedLibcSource(pin: WasiLibcPin, bytes: Uint8Array): void {
+  assert.equal(
+    sha256Hex(bytes),
+    pin.sourceSha256,
+    `wasi-libc source archive sha256 disagrees with archived SDK pin ${pin.sourceAsset}`,
+  )
+}
+
+/** Where a source archive keeps what it pins itself: the SDK and the source of the C library. */
+function dependencyPath(filename: string): string {
+  return `deps/${filename}`
+}
+
 export function buildCorrespondingSourceArchive(
   options: BuildSourceArchiveOptions,
 ): BuiltSourceArchive {
@@ -432,24 +452,25 @@ export function buildCorrespondingSourceArchive(
     entriesByPath.set(blob.path, { path: blob.path, bytes: content, mode: blob.mode })
   }
 
-  const runtimeDepPath = `deps/runtime-${options.lock.runtime.version}.tgz`
-  const wafflifyDepPath = `deps/${options.lock.wafflify.filename}`
-  assert.ok(!allTaggedPaths.has(runtimeDepPath), `Tracked file collides with ${runtimeDepPath}`)
-  assert.ok(!allTaggedPaths.has(wafflifyDepPath), `Tracked file collides with ${wafflifyDepPath}`)
-  entriesByPath.set(runtimeDepPath, {
-    path: runtimeDepPath,
-    bytes: Buffer.from(options.runtimeTarballBytes),
-    mode: 0o644,
-  })
-  entriesByPath.set(wafflifyDepPath, {
-    path: wafflifyDepPath,
-    bytes: Buffer.from(options.wafflifyArchiveBytes),
-    mode: 0o644,
-  })
+  const libcPin = libcPinOfRuntime(extractNpmTarGzFiles(Buffer.from(options.runtimeTarballBytes)))
+  assertPinnedLibcSource(libcPin, options.libcSourceArchiveBytes)
+  const dependencies = [
+    [`runtime-${options.lock.runtime.version}.tgz`, options.runtimeTarballBytes],
+    [options.lock.wafflify.filename, options.wafflifyArchiveBytes],
+    [libcPin.sourceAsset, options.libcSourceArchiveBytes],
+  ] as const
+  for (const [filename, bytes] of dependencies) {
+    const path = dependencyPath(filename)
+    assert.ok(!allTaggedPaths.has(path), `Tracked file collides with ${path}`)
+    entriesByPath.set(path, { path, bytes: Buffer.from(bytes), mode: 0o644 })
+  }
 
   for (const extra of options.extraEntries ?? []) {
     assertSafeRelativeArchivePath(extra.path)
-    assert.ok(extra.path !== MANIFEST_FILENAME, "Reserved manifest path cannot be in extraEntries")
+    assert.ok(
+      extra.path !== SOURCE_MANIFEST_FILENAME,
+      "Reserved manifest path cannot be in extraEntries",
+    )
     assert.ok(
       !allTaggedPaths.has(extra.path) && !entriesByPath.has(extra.path),
       `extraEntries path "${extra.path}" collides with a tracked or dependency entry`,
@@ -486,7 +507,7 @@ export function buildCorrespondingSourceArchive(
   const manifestSha256 = sha256Hex(manifestBytes)
 
   const allEntries = orderedContentEntries
-    .concat([{ path: MANIFEST_FILENAME, bytes: manifestBytes, mode: 0o644 }])
+    .concat([{ path: SOURCE_MANIFEST_FILENAME, bytes: manifestBytes, mode: 0o644 }])
     .toSorted((left, right) => left.path.localeCompare(right.path))
 
   const archiveBytes = createDeterministicTarGz(allEntries)
@@ -528,9 +549,11 @@ function verifyLockedArchiveDependencies(
   readonly runtimeTgz: Buffer
   readonly wafflifyTgz: Buffer
   readonly runtimeFiles: Map<string, Buffer>
+  readonly libcPin: WasiLibcPin
+  readonly libcSource: Buffer
 } {
-  const runtimeDepPath = `deps/runtime-${lock.runtime.version}.tgz`
-  const wafflifyDepPath = `deps/${lock.wafflify.filename}`
+  const runtimeDepPath = dependencyPath(`runtime-${lock.runtime.version}.tgz`)
+  const wafflifyDepPath = dependencyPath(lock.wafflify.filename)
   const runtimeTgz = files.get(runtimeDepPath)
   const wafflifyTgz = files.get(wafflifyDepPath)
   assert.ok(runtimeTgz, `Archive missing locked runtime tarball ${runtimeDepPath}`)
@@ -563,7 +586,11 @@ function verifyLockedArchiveDependencies(
     lock.runtime.waffleHostInterface,
     "Archived runtime waffleHostInterface mismatch",
   )
-  return { runtimeTgz, wafflifyTgz, runtimeFiles }
+  const libcPin = libcPinOfRuntime(runtimeFiles)
+  const libcSource = files.get(dependencyPath(libcPin.sourceAsset))
+  assert.ok(libcSource, `Archive missing the wasi-libc source ${libcPin.sourceAsset}`)
+  assertPinnedLibcSource(libcPin, libcSource)
+  return { runtimeTgz, wafflifyTgz, runtimeFiles, libcPin, libcSource }
 }
 
 export function verifyArchiveAgainstReceipt(
@@ -575,6 +602,8 @@ export function verifyArchiveAgainstReceipt(
   readonly manifest: CorrespondingSourceManifest
   readonly runtimeFiles: Map<string, Buffer>
   readonly wafflifyTgz: Buffer
+  readonly libcPin: WasiLibcPin
+  readonly libcSource: Buffer
 } {
   assert.equal(
     receipt.schema,
@@ -603,8 +632,8 @@ export function verifyArchiveAgainstReceipt(
 
   const parsed = readDeterministicTarGzEntries(archiveBytes, receipt.archiveFilename, false)
   assert.equal(parsed.symlinks.size, 0, "Corresponding source archive must not contain symlinks")
-  const manifestBytes = parsed.files.get(MANIFEST_FILENAME)
-  assert.ok(manifestBytes, `Corresponding source archive missing ${MANIFEST_FILENAME}`)
+  const manifestBytes = parsed.files.get(SOURCE_MANIFEST_FILENAME)
+  assert.ok(manifestBytes, `Corresponding source archive missing ${SOURCE_MANIFEST_FILENAME}`)
   assert.equal(
     sha256Hex(manifestBytes),
     receipt.manifestSha256,
@@ -656,17 +685,8 @@ export function verifyArchiveAgainstReceipt(
     assert.equal(content.byteLength, record.bytes, `File length mismatch for ${record.path}`)
     assert.equal(sha256Hex(content), record.sha256, `File sha256 mismatch for ${record.path}`)
   }
-  const { runtimeFiles, wafflifyTgz } = verifyLockedArchiveDependencies(parsed.files, lock)
-  return { files: parsed.files, manifest, runtimeFiles, wafflifyTgz }
-}
-
-function verifyLibcSource(pin: WasiLibcPin, libcSourceBytes: Uint8Array): void {
-  assert.equal(
-    sha256Hex(libcSourceBytes),
-    pin.sourceSha256,
-    `wasi-libc source archive sha256 disagrees with archived SDK pin ${pin.sourceAsset}`,
-  )
-  verifyNoticesInLibcSource(libcSourceBytes)
+  const dependencies = verifyLockedArchiveDependencies(parsed.files, lock)
+  return { files: parsed.files, manifest, ...dependencies }
 }
 
 function verifyNoticesInLibcSource(libcSourceBytes: Uint8Array): void {
@@ -731,7 +751,7 @@ function hydrateVerifiedSysroots(
 export function prepareExtractedOfflineBuild(
   options: PrepareOfflineBuildOptions,
 ): HydratedOfflineBuild {
-  const { files, manifest, runtimeFiles } = verifyArchiveAgainstReceipt(
+  const { files, manifest, runtimeFiles, libcPin, libcSource } = verifyArchiveAgainstReceipt(
     options.archiveBytes,
     options.receipt,
     options.lock,
@@ -747,12 +767,7 @@ export function prepareExtractedOfflineBuild(
     )
   }
 
-  const wafflifyDepPath = `deps/${options.lock.wafflify.filename}`
-  const libcPinBytes = runtimeFiles.get("scripts/wasi-libc.json")
-  assert.ok(libcPinBytes, "Archived runtime tarball missing scripts/wasi-libc.json")
-  const libcPin = parseWasiLibcPin(libcPinBytes)
-
-  verifyLibcSource(libcPin, options.libcSourceArchiveBytes)
+  verifyNoticesInLibcSource(libcSource)
 
   const root = mkdtempSync(join(tmpdir(), `waffle-offline-${manifest.family}-`))
   try {
@@ -774,7 +789,7 @@ export function prepareExtractedOfflineBuild(
     return {
       root,
       runtimeDir,
-      wafflifyArchivePath: join(root, wafflifyDepPath),
+      wafflifyArchivePath: join(root, dependencyPath(options.lock.wafflify.filename)),
       libcPin,
       sysroots: hydratedSysroots,
       manifest,

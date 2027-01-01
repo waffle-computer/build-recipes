@@ -74,7 +74,7 @@ async function installWindowSystem(): Promise<InstalledDependencies> {
   const epoxy = (await buildEpoxy()).targets[BLENDER_TARGET]
   assert.ok(epoxy, `epoxy was not built for ${BLENDER_TARGET}`)
   const wink = buildWink(BLENDER_TARGET)
-  const sdk = await buildWebGpuSdk()
+  const sdk = await buildWebGpuSdk([BLENDER_TARGET])
   const webgpu = sdk.targets[BLENDER_TARGET]
   const wayland = sdk.wayland.targets[BLENDER_TARGET]
   assert.ok(wayland, `The Wayland SDK was not built for ${BLENDER_TARGET}`)

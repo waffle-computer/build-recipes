@@ -53,8 +53,8 @@ export const STATIC_LIBRARY_FIXED_ENV = {
   TZ: "UTC",
   LC_ALL: "C",
 } as const
-/** Inputs that would change what is built without being measured; set, they fail the build. */
-const REJECTED_BUILD_ENV = ["WAFFLE_DEV_SYSROOT"] as const
+/** A C library of one's own, which takes the place of the pinned one and is part of every key. */
+const DEV_SYSROOT = "WAFFLE_DEV_SYSROOT"
 
 /** How one target's static libraries are built on this host: the tools and their environment. */
 export interface StaticLibraryHost {
@@ -76,9 +76,6 @@ export function staticLibraryHost(
   root: string,
   env: NodeJS.ProcessEnv,
 ): StaticLibraryHost {
-  for (const name of REJECTED_BUILD_ENV) {
-    assert.ok(!env[name], `Unset ${name}: static libraries build only from the pinned sysroots`)
-  }
   const resolveTool = (tool: StaticLibraryHostTool) => resolveHostTool(tool, root, env)
   const cmake = resolveTool(STATIC_LIBRARY_HOST_TOOL.CMAKE)
   const ninja = resolveTool(STATIC_LIBRARY_HOST_TOOL.NINJA)
@@ -104,7 +101,11 @@ export function staticLibraryHost(
     return { tools, env: buildEnv }
   }
   const sdk = wasiBuildConfiguration({ root, waffle: runtimeBuildInputs().root, env, target }).sdk
-  return { tools: { cmake, ninja }, env: Object.assign(buildEnv, { WASI_SDK_PATH: sdk }) }
+  const devSysroot = env[DEV_SYSROOT]
+  const wasiEnv = devSysroot
+    ? { WASI_SDK_PATH: sdk, [DEV_SYSROOT]: devSysroot }
+    : { WASI_SDK_PATH: sdk }
+  return { tools: { cmake, ninja }, env: Object.assign(buildEnv, wasiEnv) }
 }
 
 export interface StaticLibraryKeyOptions {
@@ -126,7 +127,13 @@ function staticLibraryToolchains(
     ]),
   )
   if (target === NATIVE_TARGET) return fingerprints
-  return Object.assign(fingerprints, { wasiSdk: measureWasiSdk(root, host.env, [target]) })
+  const wasiSdk = measureWasiSdk(root, host.env, [target])
+  const devSysroot = host.env[DEV_SYSROOT]
+  if (!devSysroot) return Object.assign(fingerprints, { wasiSdk })
+  return Object.assign(fingerprints, {
+    wasiSdk,
+    devSysroot: hashDirectoryTree(resolve(devSysroot, target)),
+  })
 }
 
 /**
