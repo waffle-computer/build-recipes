@@ -1,22 +1,43 @@
 # xan
 
-[xan](https://github.com/medialab/xan) 0.61.0 reads, searches, joins, summarizes and draws CSV files on the command line.
+[xan](https://github.com/medialab/xan) 0.61.0 reads, searches, joins, summarizes and draws CSV files on the command line. It installs at `/usr/bin/xan`, and its source is unchanged.
 
-**It can't be built for Waffle yet.** xan depends on `pager`, which needs Rust's Unix functions, and Rust's `wasm32-wasip1` target doesn't have them. xan has no option that leaves `pager` out. The package holds what doesn't depend on that target:
+```sh
+xan stats table.csv | xan view
+xan groupby city 'sum(price) as total' sales.csv.gz | xan sort -N -s total -R
+xan plot day price sales.csv
+```
 
-- [the source lock](sources.lock.json), which pins the release on crates.io. It has the tag's sources and lockfile without 60 MB of documentation.
-- [the comparison cases](tests/linux-cases.ts) and [what the same version answered on Linux](tests/linux-recording.json)
+## Differences from Linux
 
-Once it builds, xan should be one program with threads. In a trial build that form was as large as one without (2.36 MB against 2.39 MB with Brotli), and `-t`, `-p` and `parallel` only work with threads.
+- **Memory:** a program gets at most 256 MiB. Sort a large file with `sort -e -m 64`. `sort` and `dedup` without `-e`, and `view -A`, read the whole file into memory.
+- **`dedup -e` doesn't work.** It ends with `Function not implemented (os error 52)`, because its index is a mapped file that several processes may write to. `dedup` without `-e` works, and for a sorted file `dedup -S` needs little memory.
+- **Threads:** give their number with `-t`, up to 32 for the whole process. `-p`, and `parallel` without `-t`, use one thread, because the crate `num_cpus` doesn't know this target and answers 1.
+- **Error numbers** are Waffle's: `No such file or directory (os error 44)`, on Linux `(os error 2)`.
 
-Expect these differences from Linux:
+`view -p` shows the table in `less`, which has to be installed.
 
-- A program gets at most 256 MiB of memory. Sort a large file with `sort -e -m 64`. `sort` and `dedup` without `-e` read the whole file into memory, and so does `view -A`.
-- Messages show Waffle's error numbers: `No such file or directory (os error 44)`, on Linux `(os error 2)`.
+With `-t 4`, `count` takes about half the time on a file of 109 MB. `groupby` and `stats` don't get faster, so leave `-t` out there. As on Linux, threads can change the order of groups and the last digits of a sum.
 
-`bun run test:source` checks the source against its pin and its licenses.
+## License
 
-To record the answers again, build xan from the pinned source with `cargo build --release --locked` and run this at the repository root:
+xan's own code is under the MIT license or the Unlicense, at your choice. It links the crate [`namedlock`](https://crates.io/crates/namedlock), which is under the GPL, version 2 or later, and crates under the Apache License 2.0 alone, which fits only version 3. The program as a whole is therefore under the GPL, version 3 or later. Its source archive has the published archive of every crate in `crates/`.
+
+## Build
+
+```sh
+bun run prepare:package
+bun run test:source
+bun run test:wasi
+```
+
+The Rust SDK of `@waffle-os/runtime` compiles it for `wasm32-unknown-waffle-threads`. [Our `Cargo.lock`](Cargo.lock) is upstream's with the crate versions that the SDK supports.
+
+xan picks the command to run in one function, and compilers inline all commands into it. The browsers' optimizing compilers refuse a function of that size, so two settings keep the commands apart: LLVM's cost of a call in [`build-xan.ts`](scripts/build-xan.ts), and `oneCallerInlineMaxNodes` in [`linked-artifacts.ts`](../../tools/linked-artifacts.ts).
+
+## Comparison with Linux
+
+[The cases](tests/linux-cases.ts) run in the tests and have to give [what the same version answered on Linux](tests/linux-recording.json). To record the answers again, build the source that `bun run prepare:source` unpacks with `cargo build --release --locked`, and run this at the repository root:
 
 ```sh
 bun scripts/record-linux-cases.ts packages/xan/tests/linux-cases.ts packages/xan/tests/linux-recording.json \
