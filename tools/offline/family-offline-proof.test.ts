@@ -176,6 +176,7 @@ async function runUpstreamArchiveFailureCheck(): Promise<void> {
       FAMILY.AWK,
       scratch,
       admitted.files,
+      { repoRoot: repository.root, sourceCommit: repository.firstCommit },
     )
     await withGithubActionsEnv(() =>
       assertArchiveAndCiFailuresClosed({
@@ -237,6 +238,7 @@ async function runExactParityAndDriftChecks(): Promise<void> {
       FAMILY.AWK,
       scratch,
       admitted.files,
+      { repoRoot: repository.root, sourceCommit: repository.firstCommit },
     )
     const baseOptions = {
       repoRoot: repository.root,
@@ -282,7 +284,12 @@ async function runExactParityAndDriftChecks(): Promise<void> {
     const driftedGz = Buffer.from(originalGz)
     driftedGz[9] = driftedGz[9] === 0x03 ? 0x00 : 0x03 // gzip OS byte: same decompressed bytes!
     writeFileSync(gzPath, driftedGz)
-    const driftedPublic = buildPublicAndSpdxForAdmitted(FAMILY.AWK, scratch, admitted.files)
+    const driftedPublic = buildPublicAndSpdxForAdmitted(
+      FAMILY.AWK,
+      scratch,
+      admitted.files,
+      baseOptions,
+    )
     await assert.rejects(
       verifyFamilyOfflineProof({
         ...baseOptions,
@@ -623,6 +630,7 @@ async function runOfflineRawRebuildChecks(): Promise<void> {
       FAMILY.AWK,
       scratch,
       admitted.files,
+      { repoRoot: repository.root, sourceCommit: repository.firstCommit },
     )
     const baseOptions = {
       repoRoot: repository.root,
