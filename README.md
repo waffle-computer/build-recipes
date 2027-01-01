@@ -24,6 +24,8 @@ For programs from `programs-v0.0.41` and `programs-v0.0.42`, checking `waffleHos
 
 A release catalog lists two groups of families that belong together. A family can be in both.
 
+Releases up to `programs-v0.0.44` have only `baseFamilies`, and `sed` is in it there. It has since become GNU `sed`, which is under the GPL, so it is now in the shell group only.
+
 - `baseFamilies`: coreutils, findutils, grep and ripgrep. All their licenses are permissive, and the release gate checks that.
 - `shellFamilies`: a normal Unix shell, with what a person or an ordinary script expects to find. Some of these programs are under the GPL.
 
