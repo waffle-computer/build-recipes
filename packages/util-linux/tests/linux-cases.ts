@@ -196,6 +196,7 @@ const columnCases: readonly LinuxCase[] = [
       column(["-t", "-K", "-N", "A", "people"]),
       column(["-N", "A", "people"]),
       column(["--color=perhaps", "people"]),
+      column(["--nope"]),
     ],
   },
 ]
@@ -228,9 +229,9 @@ const revCases: readonly LinuxCase[] = [
     run: [rev(["large"]), rev(["long"], { env: UTF8 }), rev(["-0", "large"], { env: UTF8 })],
   },
   {
-    name: "rev names the file that is wrong and goes on",
+    name: "rev names the file or the option that is wrong",
     files: { people, "folder/file": "x\n", secret: { text: "x\n", mode: 0o000 } },
-    run: [rev(["missing", "people", "secret"]), rev(["people", "folder"])],
+    run: [rev(["missing", "people", "secret"]), rev(["people", "folder"]), rev(["--nope"])],
   },
 ]
 

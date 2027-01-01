@@ -83,23 +83,13 @@ interface LibraryDifference {
 }
 
 /**
- * Answers that differ on Linux because glibc isn't musl. glibc says `unrecognized option '--nope'`,
- * `Numerical result out of range` and `Invalid or incomplete multibyte or wide character`. With
+ * Answers that differ on Linux because glibc isn't musl. glibc says `Numerical result out of range`
+ * and `Invalid or incomplete multibyte or wide character`. With
  * `LC_ALL=C`, musl reads every byte as one printable character, while glibc's `rev` refuses bytes
  * above 127 and its `column` writes them as `\xff`. Without a locale musl takes UTF-8, glibc takes C.
  * glibc drops a character that the end of the input cuts off.
  */
 const LIBRARY_DIFFERENCES: readonly LibraryDifference[] = [
-  {
-    argv: ["column", "--nope"],
-    status: 1,
-    stderr: `/usr/bin/column: unrecognized option: nope\nTry 'column --help' for more information.\n`,
-  },
-  {
-    argv: ["rev", "--nope"],
-    status: 1,
-    stderr: `/usr/bin/rev: unrecognized option: nope\nTry 'rev --help' for more information.\n`,
-  },
   {
     argv: ["column", "-c", "-4"],
     status: 1,

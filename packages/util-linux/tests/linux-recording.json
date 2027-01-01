@@ -704,7 +704,7 @@
     },
     {
       "name": "column names the file or the option that is wrong",
-      "definition": "44a30273516cfd1fe28f06a1f81f80867c09c0cfaa2acacc3f3441efba6a1c6e",
+      "definition": "767c8448bda216b6c737c7b3d69a8a456a416331f070c650c16bf4587b9adb40",
       "run": [
         {
           "argv": ["column", "-t", "missing", "people"],
@@ -777,6 +777,12 @@
           "status": 1,
           "stdout": "",
           "stderr": "column: unsupported color mode: perhaps\n"
+        },
+        {
+          "argv": ["column", "--nope"],
+          "status": 1,
+          "stdout": "",
+          "stderr": "/usr/bin/column: unrecognized option '--nope'\nTry 'column --help' for more information.\n"
         }
       ],
       "files": [
@@ -910,8 +916,8 @@
       ]
     },
     {
-      "name": "rev names the file that is wrong and goes on",
-      "definition": "6382946334236a80084e9496750e81eaeee32621a11489710d6a56caa9cf0263",
+      "name": "rev names the file or the option that is wrong",
+      "definition": "9770962da185c8fd143a736ddaa7a5b171aec04f26431adf00b92f3827b123f0",
       "run": [
         {
           "argv": ["rev", "missing", "people", "secret"],
@@ -924,6 +930,12 @@
           "status": 1,
           "stdout": "ytic eman di\nnodnoL adA 1\nkroYweN ecarG 22\nmadrettoR regsdE 333\n",
           "stderr": "rev: fgetwc() failed: Is a directory\n"
+        },
+        {
+          "argv": ["rev", "--nope"],
+          "status": 1,
+          "stdout": "",
+          "stderr": "/usr/bin/rev: unrecognized option '--nope'\nTry 'rev --help' for more information.\n"
         }
       ],
       "files": [
