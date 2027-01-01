@@ -37,6 +37,7 @@ export const FAMILY = {
   INIT: "init",
   JQ: "jq",
   LESS: "less",
+  LIBARCHIVE: "libarchive",
   PATCH: "patch",
   PYTHON: "python",
   RIPGREP: "ripgrep",
@@ -67,6 +68,7 @@ export const CANONICAL_FAMILIES = [
   FAMILY.INIT,
   FAMILY.JQ,
   FAMILY.LESS,
+  FAMILY.LIBARCHIVE,
   FAMILY.PATCH,
   FAMILY.PYTHON,
   FAMILY.RIPGREP,
@@ -163,6 +165,7 @@ export const CANONICAL_PROGRAMS: Readonly<Record<CanonicalFamily, readonly strin
   [FAMILY.INIT]: [INIT_PROGRAM_ID],
   jq: ["jq"],
   [FAMILY.LESS]: [FAMILY.LESS, "lessecho"],
+  [FAMILY.LIBARCHIVE]: ["unzip"],
   [FAMILY.PATCH]: [FAMILY.PATCH],
   python: ["python"],
   ripgrep: ["rg", "rg-threads"],
@@ -173,7 +176,7 @@ export const CANONICAL_PROGRAMS: Readonly<Record<CanonicalFamily, readonly strin
   [FAMILY.UTIL_LINUX]: ["column", "rev"],
 } as const
 
-export const CANONICAL_PROGRAM_COUNT = 77
+export const CANONICAL_PROGRAM_COUNT = 78
 
 export const RELEASE_PROGRAMS: Readonly<Record<KnownFamily, readonly string[]>> = {
   ...CANONICAL_PROGRAMS,
@@ -328,6 +331,7 @@ export const FAMILY_PAYLOADS: Readonly<Record<KnownFamily, readonly ReleasePaylo
   [FAMILY.INIT]: [],
   jq: [],
   [FAMILY.LESS]: [],
+  [FAMILY.LIBARCHIVE]: [],
   [FAMILY.PATCH]: [],
   [FAMILY.PYTHON]: [{ name: PYTHON_STDLIB_PAYLOAD, mountPath: "/" }],
   ripgrep: [],
@@ -360,6 +364,7 @@ export const FAMILY_PAYLOAD_REQUIRES: Readonly<
   [FAMILY.INIT]: [],
   jq: [],
   [FAMILY.LESS]: [],
+  [FAMILY.LIBARCHIVE]: [],
   [FAMILY.PATCH]: [],
   [FAMILY.PYTHON]: [],
   ripgrep: [],

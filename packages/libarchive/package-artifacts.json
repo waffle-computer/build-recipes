@@ -1,0 +1,18 @@
+{
+  "files": [
+    "dist/unzip.wasm",
+    "dist/unzip-program.json",
+    "dist/unzip.wasm.gz",
+    "dist/unzip.wasm.br",
+    "dist/libarchive.sizes.json",
+    "dist/THIRD_PARTY_NOTICES.txt"
+  ],
+  "programs": [
+    {
+      "id": "unzip",
+      "target": "wasm32-wasip1",
+      "path": "/usr/bin/unzip",
+      "aliases": ["/bin/unzip"]
+    }
+  ]
+}

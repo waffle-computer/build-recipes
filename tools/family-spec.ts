@@ -35,6 +35,7 @@ export const ONBOARDED_FAMILIES_LIST = [
   FAMILY.INIT,
   FAMILY.JQ,
   FAMILY.LESS,
+  FAMILY.LIBARCHIVE,
   FAMILY.PATCH,
   FAMILY.PYTHON,
   FAMILY.RIPGREP,
@@ -358,6 +359,18 @@ export const FAMILY_LICENSE_METADATA: Readonly<Record<KnownFamily, FamilyLicense
     ],
     extraLicenseFiles: [],
   },
+  [FAMILY.LIBARCHIVE]: {
+    declaredSpdx: "MIT",
+    packageLicenseFiles: [
+      { sourceRelative: "LICENSE", publicFilename: "libarchive-license-LICENSE.txt" },
+    ],
+    extraLicenseFiles: [
+      {
+        sourceRelative: "licenses/LICENSE.libarchive",
+        publicFilename: "libarchive-license-LICENSE.libarchive.txt",
+      },
+    ].concat(staticLibraryLicenseCopies(FAMILY.LIBARCHIVE)),
+  },
   [FAMILY.PATCH]: {
     declaredSpdx:
       "MIT AND GPL-3.0-or-later AND LGPL-3.0-or-later AND LGPL-2.1-or-later AND LGPL-2.0-or-later",
@@ -491,6 +504,7 @@ export const FAMILY_BUILD_GATES: Readonly<Record<KnownFamily, readonly string[]>
   init: ["init:build", "init:notices"],
   jq: ["jq:prepare", "jq:build:native", "jq:build", "jq:notices"],
   [FAMILY.LESS]: ["less:prepare", "less:build", "less:notices"],
+  [FAMILY.LIBARCHIVE]: ["libarchive:prepare", "libarchive:build", "libarchive:notices"],
   [FAMILY.PATCH]: ["patch:prepare", "patch:build", "patch:notices"],
   python: ["python:prepare", "python:build", "python:notices"],
   ripgrep: [
@@ -581,6 +595,7 @@ export const FAMILY_VERIFY_GATES: Readonly<Record<KnownFamily, readonly string[]
     "jq:typecheck",
   ],
   [FAMILY.LESS]: ["less:test:source", "less:test:wasi", "less:typecheck"],
+  [FAMILY.LIBARCHIVE]: ["libarchive:test:source", "libarchive:test:wasi", "libarchive:typecheck"],
   [FAMILY.PATCH]: ["patch:test:source", "patch:test:wasi", "patch:typecheck"],
   python: [
     "python:test:unit",
@@ -622,6 +637,11 @@ export const FAMILY_RESTORE_GATES: Readonly<Record<OnboardedFamily, readonly str
   init: ["init:staged-cache:restore", "init:notices"],
   jq: ["jq:staged-cache:restore", "jq:prepare", "jq:build:native", "jq:notices"],
   [FAMILY.LESS]: ["less:staged-cache:restore", "less:prepare", "less:notices"],
+  [FAMILY.LIBARCHIVE]: [
+    "libarchive:staged-cache:restore",
+    "libarchive:prepare",
+    "libarchive:notices",
+  ],
   [FAMILY.PATCH]: ["patch:staged-cache:restore", "patch:prepare", "patch:notices"],
   python: ["python:staged-cache:restore", "python:prepare", "python:notices"],
   ripgrep: ["ripgrep:staged-cache:restore", "ripgrep:prepare", "ripgrep:fetch", "ripgrep:notices"],
@@ -655,6 +675,7 @@ export const FAMILY_EXTRA_EVIDENCE_FILES: Readonly<Record<KnownFamily, readonly 
   init: [],
   jq: ["dist/jq.sizes.json"],
   [FAMILY.LESS]: ["dist/less.sizes.json"],
+  [FAMILY.LIBARCHIVE]: ["dist/libarchive.sizes.json"],
   [FAMILY.PATCH]: ["dist/patch.sizes.json"],
   python: [],
   ripgrep: [],
@@ -1224,13 +1245,13 @@ function familyOwnUpstreams(
   }
   const lock = raw as MultiUpstreamLock
   const libarchive = lock.upstream.libarchive
-  assert.ok(libarchive, "tar sources.lock.json must declare the libarchive upstream")
+  assert.ok(libarchive, `${family} sources.lock.json must declare the libarchive upstream`)
   return [
     {
       name: libarchive.name,
       version: libarchive.version,
       declaredSpdx: libarchive.spdx,
-      licenseTextPaths: ["tar-license-LICENSE.libarchive.txt", "tar-NOTICES.txt"],
+      licenseTextPaths: [`${family}-license-LICENSE.libarchive.txt`, `${family}-NOTICES.txt`],
     },
   ]
 }
