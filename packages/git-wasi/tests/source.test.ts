@@ -89,6 +89,13 @@ test("WASI Git build wires fork profile, command-cwd, exnref SjLj flags, and zer
   let capturedConfigMak = ""
   const verified: Array<{ wasmPath: string; sdk: string }> = []
 
+  // Exercise the override even on hosts that already build in the C locale.
+  const locale = process.env.LC_ALL
+  context.after(() => {
+    if (locale === undefined) delete process.env.LC_ALL
+    else process.env.LC_ALL = locale
+  })
+  process.env.LC_ALL = "en_US.UTF-8"
   const built = await buildWasiGit({
     recipe: fixture.recipe,
     releaseDir,
