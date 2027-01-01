@@ -91,7 +91,7 @@ function offlineRawRebuild(
 }
 
 function singleProgramSpec(
-  family: typeof FAMILY.BINUTILS | typeof FAMILY.BTOP | typeof FAMILY.FASTFETCH | typeof FAMILY.SQLITE3,
+  family: typeof FAMILY.BINUTILS | typeof FAMILY.BTOP | typeof FAMILY.FASTFETCH | typeof FAMILY.FILE | typeof FAMILY.SQLITE3,
   target: WasiTarget,
   program: string = family,
 ): FamilyProducerSpec {
@@ -243,6 +243,7 @@ export function buildFamilySpecs(): Readonly<Record<OnboardedFamily, FamilyProdu
     [FAMILY.BINUTILS]: singleProgramSpec(FAMILY.BINUTILS, wasiTarget, STRINGS_PROGRAM_ID),
     [FAMILY.BTOP]: singleProgramSpec(FAMILY.BTOP, WASI_THREADS_TARGET),
     [FAMILY.FASTFETCH]: singleProgramSpec(FAMILY.FASTFETCH, wasiTarget),
+    [FAMILY.FILE]: singleProgramSpec(FAMILY.FILE, wasiTarget),
     coreutils: {
       family: "coreutils",
       prepareSteps: [

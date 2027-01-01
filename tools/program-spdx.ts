@@ -84,6 +84,9 @@ const PERMISSIVE_ORDER = [
   "LicenseRef-Intel-Matrix-Library",
   "LicenseRef-Giesen-Half",
   "Minpack",
+  // "You may do whatever you want with this file": Andrew Tridgell and Martin Pool on the entries
+  // for rzip and librsync in the database of file. These words have no SPDX identifier.
+  "LicenseRef-Do-Whatever-You-Want",
 ] as const
 
 const COPYLEFT_ORDER = [
