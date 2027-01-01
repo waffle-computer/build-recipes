@@ -42,7 +42,7 @@ lib2.previous = ../lib1.shown
 lib3.previous = ../lib2.shown
 previous = $($(library).previous)
 all: object
-\t@echo '$(library) is complete'
+\t@echo '$(library) is complete';
 object: ../generated.h
 \t@read line < $<; echo "$(library) compiles with $$line"; \\
   for turn in 1 2 3; do $(call waitFor,$($(library))); \\

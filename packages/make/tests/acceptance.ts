@@ -66,24 +66,38 @@ a b c:
   }
 }
 
-// The command joins its descendants. A shell left blocked on read prevents completion.
+/**
+ * The command joins its descendants, so a shell left blocked on `read` prevents its end.
+ * SIGINT goes to the whole group, but the shell ignores it and ends only after make's handler has deleted the target. If a
+ * child ends just as the signal comes, make can report "wait: No child process" and exit with status 2, on Linux too.
+ */
 async function interrupt(session: FamilyAcceptanceSession, signal: number) {
   const folder = `/tmp/make-signal-${signal}`
   const { filesystem } = session
   await filesystem.mkdirp(folder)
   // For SIGTERM only make gets the signal. It has to forward it to the waiting shell.
-  const terminate = signal === Signal.SIGTERM ? "read start; kill -TERM $$PPID; " : ""
+  const interrupted = signal === Signal.SIGINT
+  const ignore = interrupted ? "trap '' INT; " : ""
+  const next = interrupted ? "echo waiting" : "kill -TERM $$PPID"
   await filesystem.writeFile(
     `${folder}/Makefile`,
-    `out:\n\t@echo partial > $@; echo ready; ${terminate}read line\n`,
+    `out:\n\t@${ignore}echo partial > $@; echo ready; read start; ${next}; read line\n`,
   )
   const input = openInput()
-  const running = session.spawn({ ...commandRequest([family], folder), stdin: input.stdin })
+  const running = session.spawn({
+    ...commandRequest([FAMILY.DASH, "-c", "exec make 2>&1"], folder),
+    stdin: input.stdin,
+  })
   try {
     await running.waitForOutput("ready\n")
     assert((await filesystem.readText(`${folder}/out`)) === "partial\n", "Recipe did not start")
-    if (signal === Signal.SIGTERM) await input.write("go\n")
-    else await running.signal(signal)
+    await input.write("go\n")
+    if (interrupted) {
+      await running.waitForOutput("waiting\n")
+      await running.signal(signal)
+      await running.waitForOutput("Deleting file 'out'\n")
+      await input.write("end\n")
+    }
     const exit = await running.exit
     assert(exit.kind === "signaled" && exit.code === signal, JSON.stringify(exit))
     assert(!(await filesystem.stat(`${folder}/out`)), "Interrupted target survived")
@@ -98,7 +112,7 @@ export const makeAcceptanceCases: readonly FamilyAcceptanceCase[] = [
   { ...linuxAcceptance(family, outputSyncCases, outputSyncRecording, source), needs },
   ...jobservers.map(recursiveBuild),
   {
-    name: "make and its shell stop on SIGINT and SIGTERM and delete unfinished targets",
+    name: "make deletes unfinished targets on SIGINT and SIGTERM and ends its shell or waits for it",
     family,
     needs,
     async run(session) {

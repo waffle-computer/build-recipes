@@ -16,6 +16,7 @@
     "notices": "node scripts/notices.ts",
     "prepare:package": "bun run build && bun run notices",
     "test:source": "node --test tests/source.test.ts",
+    "test:upstream": "bun scripts/test-upstream.ts",
     "test:wasi": "bun test tests/make-wasi.test.ts",
     "typecheck": "tsc -p ."
   },

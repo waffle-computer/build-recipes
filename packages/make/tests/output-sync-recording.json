@@ -132,7 +132,7 @@
     },
     {
       "name": "-Otarget shares its lock with four submakes after a generated header",
-      "definition": "ba46ce199203a8c2c575020cb4145f202ad9bcbf117ae7f51c23524b0354e15f",
+      "definition": "cb62c9b1c55f997119b4b9341c0561b83ff9eb2e600e923b38b8b0b5ddf9f556",
       "run": [
         {
           "argv": ["make", "-j4", "-Otarget"],
@@ -174,13 +174,13 @@
         ["lib3/source.c", "file 644 time 1767323045000000000 \"\""],
         [
           "library.mk",
-          "file 644 time 1767323045000000000 \"waitFor = while ! [ -e $(1) ]; do :; done\\nlib0 = ../lib3.$$((turn - 1))\\nlib1 = ../lib0.$$turn\\nlib2 = ../lib1.$$turn\\nlib3 = ../lib2.$$turn\\nlib1.previous = ../lib0.shown\\nlib2.previous = ../lib1.shown\\nlib3.previous = ../lib2.shown\\nprevious = $($(library).previous)\\nall: object\\n\\t@echo '$(library) is complete'\\nobject: ../generated.h\\n\\t@read line < $<; echo \\\"$(library) compiles with $$line\\\"; \\\\\\n  for turn in 1 2 3; do $(call waitFor,$($(library))); \\\\\\n  echo \\\"$(library) $$turn\\\"; echo > ../$(library).$$turn; done; \\\\\\n  $(if $(previous),$(call waitFor,$(previous)))\\n\""
+          "file 644 time 1767323045000000000 \"waitFor = while ! [ -e $(1) ]; do :; done\\nlib0 = ../lib3.$$((turn - 1))\\nlib1 = ../lib0.$$turn\\nlib2 = ../lib1.$$turn\\nlib3 = ../lib2.$$turn\\nlib1.previous = ../lib0.shown\\nlib2.previous = ../lib1.shown\\nlib3.previous = ../lib2.shown\\nprevious = $($(library).previous)\\nall: object\\n\\t@echo '$(library) is complete';\\nobject: ../generated.h\\n\\t@read line < $<; echo \\\"$(library) compiles with $$line\\\"; \\\\\\n  for turn in 1 2 3; do $(call waitFor,$($(library))); \\\\\\n  echo \\\"$(library) $$turn\\\"; echo > ../$(library).$$turn; done; \\\\\\n  $(if $(previous),$(call waitFor,$(previous)))\\n\""
         ]
       ]
     },
     {
       "name": "-Orecurse keeps the output of each submake together",
-      "definition": "e7b6234e8fe38c311f742a3a535ee57b0afb99f3d767595d3701a9e268d09686",
+      "definition": "312df389326d0ea1d7674ddbea6e6c0110e56c20097769af114423aae7c880c1",
       "run": [
         {
           "argv": ["make", "-j4", "-Orecurse"],
@@ -222,7 +222,7 @@
         ["lib3/source.c", "file 644 time 1767323045000000000 \"\""],
         [
           "library.mk",
-          "file 644 time 1767323045000000000 \"waitFor = while ! [ -e $(1) ]; do :; done\\nlib0 = ../lib3.$$((turn - 1))\\nlib1 = ../lib0.$$turn\\nlib2 = ../lib1.$$turn\\nlib3 = ../lib2.$$turn\\nlib1.previous = ../lib0.shown\\nlib2.previous = ../lib1.shown\\nlib3.previous = ../lib2.shown\\nprevious = $($(library).previous)\\nall: object\\n\\t@echo '$(library) is complete'\\nobject: ../generated.h\\n\\t@read line < $<; echo \\\"$(library) compiles with $$line\\\"; \\\\\\n  for turn in 1 2 3; do $(call waitFor,$($(library))); \\\\\\n  echo \\\"$(library) $$turn\\\"; echo > ../$(library).$$turn; done; \\\\\\n  $(if $(previous),$(call waitFor,$(previous)))\\n\""
+          "file 644 time 1767323045000000000 \"waitFor = while ! [ -e $(1) ]; do :; done\\nlib0 = ../lib3.$$((turn - 1))\\nlib1 = ../lib0.$$turn\\nlib2 = ../lib1.$$turn\\nlib3 = ../lib2.$$turn\\nlib1.previous = ../lib0.shown\\nlib2.previous = ../lib1.shown\\nlib3.previous = ../lib2.shown\\nprevious = $($(library).previous)\\nall: object\\n\\t@echo '$(library) is complete';\\nobject: ../generated.h\\n\\t@read line < $<; echo \\\"$(library) compiles with $$line\\\"; \\\\\\n  for turn in 1 2 3; do $(call waitFor,$($(library))); \\\\\\n  echo \\\"$(library) $$turn\\\"; echo > ../$(library).$$turn; done; \\\\\\n  $(if $(previous),$(call waitFor,$(previous)))\\n\""
         ]
       ]
     }
