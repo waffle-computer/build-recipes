@@ -1,19 +1,9 @@
 import assert from "node:assert/strict"
 import { readFileSync, readdirSync } from "node:fs"
 import { join } from "node:path"
-import {
-  evaluateSpdxExpression,
-  LICENSE_POLICY,
-  type SpdxEvaluation,
-} from "../../../tools/program-spdx.ts"
 import { sha256Hex } from "../../../tools/runtime-bootstrap.ts"
 import { formatNoticeSections } from "../../../tools/notices/source-notices.ts"
 import { libraryNoticesPath } from "../../../tools/notices/installed-notices.ts"
-import {
-  blenderComponentDeclarations,
-  blenderComponents,
-  type BlenderComponentDeclaration,
-} from "../../../tools/notices/blender.ts"
 import {
   noticesForLibraries,
   BLENDER_STATIC_LIBRARIES,
@@ -22,15 +12,12 @@ import {
 } from "../../../tools/static-libraries.ts"
 import { readBlenderLock, repoRoot } from "./lock.ts"
 
-export { blenderComponentDeclarations, blenderComponents, type BlenderComponentDeclaration }
-
-/** The combined license of the program and its resources under the family's copyleft opt-in. */
-export function blenderLicenseClosure(root: string = repoRoot): SpdxEvaluation {
-  const expression = blenderComponents(root)
-    .map((component) => `(${component.spdx})`)
-    .join(" AND ")
-  return evaluateSpdxExpression(expression, LICENSE_POLICY.COPYLEFT_OPT_IN, "blender")
-}
+export {
+  blenderComponentDeclarations,
+  blenderComponents,
+  blenderLicenseClosure,
+  type BlenderComponentDeclaration,
+} from "../../../tools/notices/blender.ts"
 
 /** The graphics libraries install their notices next to the archives. */
 export function installedNotices(prefixes: readonly string[]): string[] {
