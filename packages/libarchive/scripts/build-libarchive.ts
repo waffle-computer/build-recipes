@@ -16,7 +16,6 @@ import {
   PROGRAM_MAX_MEMORY_BYTES,
   runtimeBuildInputs,
   stageProgram,
-  wasiBuildConfiguration,
   wasiSysrootCommand,
   wasiTarget,
 } from "@waffle-os/runtime/tooling"
@@ -26,6 +25,7 @@ import {
   verifyLinkedInventoryArtifacts,
 } from "../../../tools/linked-artifacts.ts"
 import { cPathMap } from "../../../tools/offline/build-paths.ts"
+import { programBuildConfiguration } from "../../../tools/threads/program-stack.ts"
 import { FAMILY_STATIC_LIBRARIES, STATIC_LIBRARY } from "../../../tools/static-libraries.ts"
 import { withPinnedProgramPreparation } from "../../../tools/wafflify-cli.ts"
 import { ensureStaticLibraries } from "../../static-libs/scripts/static-libs.ts"
@@ -62,7 +62,7 @@ async function codecOptions(build: string, hydratedSysroot?: string) {
 
 async function compile(
   source: string,
-  config: ReturnType<typeof wasiBuildConfiguration>,
+  config: ReturnType<typeof programBuildConfiguration>,
   out: string,
   hydratedSysroot?: string,
 ) {
@@ -146,7 +146,10 @@ async function main() {
     const [cmd, args] = wasiSysrootCommand(recipe)
     execFileSync(cmd, args, { cwd: recipe.root, stdio: "inherit" })
   }
-  const config = wasiBuildConfiguration({ ...recipe, sysroot: values.sysroot }, { profile: true })
+  const config = programBuildConfiguration(
+    { ...recipe, sysroot: values.sysroot },
+    { profile: true },
+  )
   const out = values.out ?? join(root, ".build", `${program}.wasm`)
   await compile(source, config, out, values.sysroot)
   const route = findLinkedRoute(family, program)

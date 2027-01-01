@@ -9,6 +9,11 @@ const select = (script: string, stdin: string): LinuxCommand => ({
   argv: [sed, "-n", script],
   stdin,
 })
+const extended = (pattern: string, stdin: string, env?: LinuxCommand["env"]): LinuxCommand => ({
+  argv: [sed, "-E", `s/${pattern}/<&>/`],
+  stdin,
+  env,
+})
 
 export const cases: readonly LinuxCase[] = [
   {
@@ -110,6 +115,17 @@ export const cases: readonly LinuxCase[] = [
     name: "extended patterns, captures and substitutions",
     run: [
       { argv: [sed, "-En", "s/^([a-z]+)=([0-9]+)$/\\2:\\1/p"], stdin: "x=123\nignore\nabc=4\n" },
+    ],
+  },
+  {
+    name: "patterns that nest or repeat groups hundreds of times",
+    run: [
+      extended("(((a?)?)?){226}", "aab\n"),
+      extended("(([^,]*),?){339}", "one,two,three\n"),
+      extended("([a-z]* ?){509}", "one two three\n"),
+      extended("(a?){678}", "aab\n"),
+      extended("^(.{0,2031})", "a line\n"),
+      extended(`${"(".repeat(509)}a${")".repeat(509)}`, "aab\n", utf8),
     ],
   },
   {

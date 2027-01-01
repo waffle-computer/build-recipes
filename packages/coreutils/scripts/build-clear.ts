@@ -21,7 +21,6 @@ import { dirname, resolve } from "node:path"
 import { fileURLToPath, pathToFileURL } from "node:url"
 import {
   verifyWasiGuest,
-  wasiBuildConfiguration,
   wasiSysrootCommand,
   wasiTarget,
   type WasiBuildRecipe,
@@ -36,6 +35,7 @@ import {
   familyUpstream,
   verifyCompiledNotices,
 } from "../../../tools/notices/compiled-sources.ts"
+import { programBuildConfiguration } from "../../../tools/threads/program-stack.ts"
 import { FAMILY } from "../../../tools/release-schema.ts"
 import { familyRecipe, packageRoot, releaseDirectory, workspaceRoot } from "./build-config.ts"
 import { stageFamilyPrograms } from "./build-family.ts"
@@ -417,7 +417,7 @@ interface ClearBuildPaths {
 /** The compiler and configure environment the ncurses WASI build runs under. */
 function clearWasiEnvironment(
   config: Pick<
-    ReturnType<typeof wasiBuildConfiguration>,
+    ReturnType<typeof programBuildConfiguration>,
     "sysroot" | "sdk" | "linker" | "cFlags" | "cLinkFlags"
   >,
   paths: ClearBuildPaths,
@@ -496,7 +496,7 @@ export async function buildClear(options: ClearBuildOptions = {}): Promise<strin
   const recipe = options.recipe ?? familyRecipe
   const execute = options.execute ?? runCommand
   const verifier = options.verifier ?? verifyWasiGuest
-  const config = wasiBuildConfiguration(recipe, { profile: true })
+  const config = programBuildConfiguration(recipe, { profile: true })
   const [command, args] = wasiSysrootCommand(recipe)
   execute(command, args, { cwd: recipe.root, inherit: true })
 
@@ -519,7 +519,7 @@ type TerminfoBuild = { build: string; env: NodeJS.ProcessEnv }
 
 /** Link a consumer while libtinfo, its generated headers and the fallback entries are available. */
 export async function withTerminfo<T>(
-  config: ReturnType<typeof wasiBuildConfiguration>,
+  config: ReturnType<typeof programBuildConfiguration>,
   link: (library: TerminfoBuild) => T,
   options?: ClearBuildOptions,
 ): Promise<T> {

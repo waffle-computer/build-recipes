@@ -8,7 +8,6 @@ import {
   PROGRAM_MAX_MEMORY_BYTES,
   runtimeBuildInputs,
   stageProgram,
-  wasiBuildConfiguration,
   wasiSysrootCommand,
   wasiTarget,
 } from "@waffle-os/runtime/tooling"
@@ -19,6 +18,7 @@ import {
 } from "../../../tools/linked-artifacts.ts"
 import { cPathMap } from "../../../tools/offline/build-paths.ts"
 import { parseRawOnlyArgs } from "../../../tools/offline/raw-only-args.ts"
+import { programBuildConfiguration } from "../../../tools/threads/program-stack.ts"
 import { FAMILY, FILE_MAGIC, payloadFilename } from "../../../tools/release-schema.ts"
 import { STATIC_LIBRARY } from "../../../tools/static-libraries.ts"
 import { withPinnedProgramPreparation } from "../../../tools/wafflify-cli.ts"
@@ -29,12 +29,11 @@ import { prepareSource, root, upstream } from "./source.ts"
 
 const family = FAMILY.FILE
 const PREPARE_ONLY = "--prepare-only"
-const STACK_BYTES = 1024 * 1024
 const recipe = { root: resolve(root, "../.."), waffle: runtimeBuildInputs().root }
 const route = findLinkedRoute(family, family, wasiTarget)
 assert.ok(route, "Missing linked route for file")
 
-type Configuration = ReturnType<typeof wasiBuildConfiguration>
+type Configuration = ReturnType<typeof programBuildConfiguration>
 
 interface Build {
   readonly source: string
@@ -62,7 +61,7 @@ async function buildEnvironment({ source, config, offlineSysroot }: Build, build
       ["-Oz", "-flto", cPathMap(source, "file"), cPathMap(build, "build")].concat(config.cFlags),
     ),
     LDFLAGS: flags(
-      [`-Wl,--max-memory=${PROGRAM_MAX_MEMORY_BYTES}`, `-Wl,-z,stack-size=${STACK_BYTES}`].concat(
+      [`-Wl,--max-memory=${PROGRAM_MAX_MEMORY_BYTES}`].concat(
         config.cLinkFlags,
         installed.map(({ libDir }) => `-L${libDir}`),
       ),
@@ -87,7 +86,7 @@ async function compile(request: Build, out: string) {
 }
 
 async function buildRaw(source: string, out: string, offlineSysroot?: string) {
-  const config = wasiBuildConfiguration(
+  const config = programBuildConfiguration(
     { ...recipe, sysroot: offlineSysroot },
     { profile: true, forkProfile: route!.forkProfile },
   )

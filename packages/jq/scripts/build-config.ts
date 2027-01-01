@@ -49,7 +49,6 @@ export const familyRecipe = {
 } satisfies WasiBuildRecipe
 
 export const jqWasiDepthLimit = 512
-export const jqWasiStackSizeBytes = 1_048_576
 export const jqWasiMaxMemoryBytes = 268_435_456
 export const jqDepthMacros = [
   "MAX_PARSING_DEPTH",

@@ -8,7 +8,6 @@ import {
   PROGRAM_MAX_MEMORY_BYTES,
   runtimeBuildInputs,
   stageProgram,
-  wasiBuildConfiguration,
   wasiSysrootCommand,
 } from "@waffle-os/runtime/tooling"
 import {
@@ -17,6 +16,7 @@ import {
   verifyLinkedInventoryArtifacts,
 } from "../../../tools/linked-artifacts.ts"
 import { cPathMap } from "../../../tools/offline/build-paths.ts"
+import { programBuildConfiguration } from "../../../tools/threads/program-stack.ts"
 import { FAMILY } from "../../../tools/release-schema.ts"
 import { withPinnedProgramPreparation } from "../../../tools/wafflify-cli.ts"
 import { sharedDefinitions, wasiDefinitions } from "./options.ts"
@@ -26,8 +26,6 @@ const family = FAMILY.SQLITE3
 const recipe = { root: recipeRoot, waffle: runtimeBuildInputs().root }
 const wasm = "sqlite3.wasm"
 const mode = { raw: "raw-only", prepare: "prepare-only", native: "native" } as const
-/** SQLite nests its own calls as deep as an expression, and the linker's default is 64 KiB. */
-const STACK_BYTES = 1024 * 1024
 
 /** `.timer` calls `getrusage`, which the C library offers only with this option. It counts the time that passes. */
 const CLOCKS = {
@@ -77,7 +75,7 @@ async function compileNative(source: string) {
 
 function compileWasi(
   source: string,
-  config: ReturnType<typeof wasiBuildConfiguration>,
+  config: ReturnType<typeof programBuildConfiguration>,
   out: string,
 ) {
   const flags = {
@@ -86,11 +84,9 @@ function compileWasi(
       wasiDefinitions,
       config.cFlags,
     ),
-    link: [
-      `-Wl,--max-memory=${PROGRAM_MAX_MEMORY_BYTES}`,
-      `-Wl,-z,stack-size=${STACK_BYTES}`,
-      CLOCKS.library,
-    ].concat(config.cLinkFlags),
+    link: [`-Wl,--max-memory=${PROGRAM_MAX_MEMORY_BYTES}`, CLOCKS.library].concat(
+      config.cLinkFlags,
+    ),
   }
   return compile(config.linker, flags, source, out)
 }
@@ -132,7 +128,7 @@ async function build() {
     const [cmd, args] = wasiSysrootCommand(recipe)
     execFileSync(cmd, args, { cwd: recipe.root, stdio: "inherit" })
   }
-  const config = wasiBuildConfiguration({ ...recipe, sysroot }, { profile: true, locks: true })
+  const config = programBuildConfiguration({ ...recipe, sysroot }, { profile: true, locks: true })
   await compileWasi(source, config, out)
   const route = findLinkedRoute(family, family)
   assert(route)

@@ -7,7 +7,6 @@ import {
   PROGRAM_MAX_MEMORY_BYTES,
   runtimeBuildInputs,
   stageProgram,
-  wasiBuildConfiguration,
   wasiSysrootCommand,
 } from "@waffle-os/runtime/tooling"
 import {
@@ -16,6 +15,7 @@ import {
   verifyLinkedInventoryArtifacts,
 } from "../../../tools/linked-artifacts.ts"
 import { cPathMap } from "../../../tools/offline/build-paths.ts"
+import { programBuildConfiguration } from "../../../tools/threads/program-stack.ts"
 import { FAMILY } from "../../../tools/release-schema.ts"
 import { withPinnedProgramPreparation } from "../../../tools/wafflify-cli.ts"
 import { prepareSource, root, upstream } from "./source.ts"
@@ -26,8 +26,6 @@ const wasm = "tree.wasm"
 const mode = { native: "native", raw: "raw-only", prepare: "prepare-only" } as const
 /** The Makefile's own language and define. */
 const sourceFlags = ["-std=c11", "-D_FILE_OFFSET_BITS=64"]
-/** tree walks folders by recursion, one level for each folder in a path of up to 4096 bytes. */
-const STACK_BYTES = 1024 * 1024
 
 /** The Makefile compiles every C file of the archive into one program. */
 function cFiles(source: string) {
@@ -51,7 +49,7 @@ function compileNative(source: string) {
 
 function compileWasi(
   source: string,
-  config: ReturnType<typeof wasiBuildConfiguration>,
+  config: ReturnType<typeof programBuildConfiguration>,
   out: string,
 ) {
   const flags = [
@@ -63,7 +61,6 @@ function compileWasi(
     "-D__USE_FILE_OFFSET64",
     cPathMap(source, family),
     `-Wl,--max-memory=${PROGRAM_MAX_MEMORY_BYTES}`,
-    `-Wl,-z,stack-size=${STACK_BYTES}`,
   ].concat(config.cFlags, config.cLinkFlags)
   compile(source, config.linker, flags, out)
 }
@@ -127,7 +124,10 @@ async function build() {
     const [command, args] = wasiSysrootCommand(recipe)
     execFileSync(command, args, { cwd: recipe.root, stdio: "inherit" })
   }
-  const config = wasiBuildConfiguration({ ...recipe, sysroot: values.sysroot }, { profile: true })
+  const config = programBuildConfiguration(
+    { ...recipe, sysroot: values.sysroot },
+    { profile: true },
+  )
   const out = resolve(values.out ?? join(root, ".build", wasm))
   compileWasi(source, config, out)
   const route = findRoute()

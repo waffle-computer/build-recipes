@@ -128,6 +128,11 @@ const files: LinuxCase[] = [
     ],
   },
   {
+    name: "-r goes through 50 folders in each other",
+    files: { [`tree/${"d/".repeat(50)}file`]: TEXT },
+    run: [{ argv: ["gzip", "-r", "tree"] }, { argv: ["gunzip", "-r", "tree"] }],
+  },
+  {
     name: "odd names",
     files: {
       "with space": TEXT,

@@ -8,6 +8,7 @@ import {
   expectedCompileFlags,
   expectedCLinkFlags,
 } from "../../../tools/wasi-sjlj-flags-fixture.ts"
+import { PROGRAM_STACK_LINK_FLAG } from "../../../tools/threads/program-stack.ts"
 import { buildDiffutils, packageRoot } from "./build-diffutils.ts"
 import { sourceLock } from "./build-config.ts"
 
@@ -72,6 +73,7 @@ test("build recipe compiles all four optimized guests", async (context) => {
   assert.ok((configure.env.LDFLAGS ?? "").includes(fixture.config.processObject))
   assert.ok((configure.env.CFLAGS ?? "").includes(expectedCompileFlags.join(" ")))
   assert.ok((configure.env.LDFLAGS ?? "").includes(expectedCLinkFlags.join(" ")))
+  assert.ok((configure.env.LDFLAGS ?? "").includes(PROGRAM_STACK_LINK_FLAG))
   assert.equal(configure.env.CC, fixture.config.linker)
   assert.equal(configure.env.WASI_SDK_PATH, fixture.sdk)
   assert.equal(configure.env.INHERITED, "yes")
@@ -84,7 +86,7 @@ test("build recipe compiles all four optimized guests", async (context) => {
   const forkTargets = invocations[6]
   assert.ok(forkTargets)
   assert.deepEqual(forkTargets.args.slice(-2), ["diff3", "sdiff"])
-  assert.ok(forkTargets.args.includes("--eval=sdiff: private LDFLAGS += -Wl,-z,stack-size=131072"))
+  assert.ok((forkConfigure?.env.LDFLAGS ?? "").includes(PROGRAM_STACK_LINK_FLAG))
   const common = { sdk: fixture.sdk, profile: "shared", target: "wasm32-wasip1" }
   const forked = { ...common, forkProfile: "continuation" }
   assert.deepEqual(

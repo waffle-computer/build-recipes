@@ -19,7 +19,6 @@ import {
   releaseDownload,
   runtimeBuildInputs,
   stageProgram,
-  wasiBuildConfiguration,
   wasiSysrootCommand,
   WASI_THREADS_TARGET,
   type WasiBuildRecipe,
@@ -31,6 +30,7 @@ import {
   verifyLinkedInventoryArtifacts,
 } from "../../../tools/linked-artifacts.ts"
 import { familyUpstream, verifyCompiledNotices } from "../../../tools/notices/compiled-sources.ts"
+import { programBuildConfiguration } from "../../../tools/threads/program-stack.ts"
 import { FAMILY, GIT_PROGRAM_ID } from "../../../tools/release-schema.ts"
 import { readPinnedUpstreamArchive } from "../../../tools/runtime-bootstrap.ts"
 import {
@@ -56,7 +56,6 @@ const gitRoute = findLinkedRoute("git-wasi", "git", WASI_THREADS_TARGET)!
 export const gitStartupRouteId = gitRoute.id
 
 const MAX_MEMORY_BYTES = 268_435_456
-const STACK_SIZE_BYTES = 1_048_576
 const BUILD_PARALLELISM = "8"
 const DEFAULT_TIMEOUT_SECONDS = 600
 const DOWNLOAD_TIMEOUT_MS = 180_000
@@ -293,7 +292,6 @@ export function formatWasiConfigMak(options: {
     .concat(options.cFlags)
     .join(" ")
   const ldflags = [
-    `-Wl,-z,stack-size=${STACK_SIZE_BYTES}`,
     `-L${options.zlibLibDir}`,
     `-Wl,--import-memory,--shared-memory,--export-memory,--max-memory=${MAX_MEMORY_BYTES}`,
     "-lwasi-emulated-process-clocks",
@@ -383,7 +381,7 @@ export async function buildWasiGit(options: GitWasiBuildOptions = {}): Promise<{
   const execute = options.execute ?? executeBounded
   const verify = options.verify ?? defaultVerifyWasiGit
   const gitSource = options.gitSourceDir ?? gitUpstreamDir
-  const config = wasiBuildConfiguration(recipe, {
+  const config = programBuildConfiguration(recipe, {
     profile: true,
     forkProfile: gitRoute.forkProfile,
   })

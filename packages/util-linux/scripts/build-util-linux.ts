@@ -8,7 +8,6 @@ import {
   PROGRAM_MAX_MEMORY_BYTES,
   runtimeBuildInputs,
   stageProgram,
-  wasiBuildConfiguration,
   wasiSysrootCommand,
 } from "@waffle-os/runtime/tooling"
 import {
@@ -18,6 +17,7 @@ import {
 } from "../../../tools/linked-artifacts.ts"
 import { cPathMap } from "../../../tools/offline/build-paths.ts"
 import { parseRawOnlyArgs } from "../../../tools/offline/raw-only-args.ts"
+import { programBuildConfiguration } from "../../../tools/threads/program-stack.ts"
 import { FAMILY, RELEASE_PROGRAMS } from "../../../tools/release-schema.ts"
 import { withPinnedProgramPreparation } from "../../../tools/wafflify-cli.ts"
 import { prepareSource, root, upstream } from "./source.ts"
@@ -29,7 +29,7 @@ const buildDirectory = join(root, ".build")
 const linkedRoute = findLinkedRoute(family, programs[0]!)
 assert.ok(linkedRoute)
 const route = linkedRoute
-type WasiConfiguration = ReturnType<typeof wasiBuildConfiguration>
+type WasiConfiguration = ReturnType<typeof programBuildConfiguration>
 
 /**
  * Upstream has no switches for `column` and `rev`, so Make gets their names. Everything that
@@ -192,7 +192,7 @@ async function build() {
   const raw = parseRawOnlyArgs(process.argv.slice(2))
   const source = await prepareSource()
   if (raw) {
-    const config = wasiBuildConfiguration({ ...recipe, sysroot: raw.sysroot }, { profile: true })
+    const config = programBuildConfiguration({ ...recipe, sysroot: raw.sysroot }, { profile: true })
     buildRaw(source, config, raw.outputPath)
     return
   }
@@ -206,7 +206,7 @@ async function build() {
   }
   const [command, args] = wasiSysrootCommand(recipe)
   execFileSync(command, args, { cwd: recipe.root, stdio: "inherit" })
-  const config = wasiBuildConfiguration(recipe, { profile: true })
+  const config = programBuildConfiguration(recipe, { profile: true })
   buildRaw(source, config, buildDirectory)
   await stage(config.sdk)
 }
