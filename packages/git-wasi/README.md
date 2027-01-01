@@ -18,6 +18,6 @@ A shell continues immediately after `git credential-cache store`. A caller await
 
 This build lacks `iconv`. `rebase`, `cherry-pick` and `commit --amend` garble commit messages in encodings other than UTF-8 and ISO-8859-1. They print a warning but succeed. If `i18n.commitEncoding` names another encoding, they label UTF-8 messages with it without converting them and without a warning. `log` shows unconverted bytes and `format-patch` can label the subject with the wrong encoding, both without a warning, so `git am` can commit garbled text. Files with `working-tree-encoding` can't be added, and checking them out prints an error and leaves UTF-8.
 
-The affected encodings include Shift-JIS, KOI8-R, EUC-JP, ISO-8859-2 and windows-1252. A separate fix will enable `iconv` once the C library reports characters the target encoding cannot represent instead of silently replacing them with `*`.
+The affected encodings include Shift-JIS, KOI8-R, EUC-JP, ISO-8859-2 and windows-1252.
 
 See the [build recipe](build-recipe.json) and [pinned sources and licenses](sources.lock.json).
