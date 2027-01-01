@@ -2,6 +2,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/time.h>
 #include <unistd.h>
 
 int main(int argc, char **argv) {
@@ -19,6 +20,15 @@ int main(int argc, char **argv) {
   }
 
   int clean = strstr(argv[0], "clean") != NULL;
+  if (!clean && getenv("SLOW_SMUDGE")) {
+    struct itimerval timer;
+    if (getitimer(ITIMER_REAL, &timer) || timer.it_value.tv_sec ||
+        timer.it_value.tv_usec || timer.it_interval.tv_sec ||
+        timer.it_interval.tv_usec)
+      return 1;
+    /* Let Git's one-second alarm fire while the filter pipes are blocked. */
+    if (sleep(2)) return 1;
+  }
   int ch;
   while ((ch = getchar()) != EOF) {
     if (clean && ch == 'a') ch = 'A';

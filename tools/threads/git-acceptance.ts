@@ -7,6 +7,8 @@ import {
   FETCH_ARGS,
   FILTER_CONFIG,
   FILTER_FILES,
+  REMOVE_FILTERED,
+  SLOW_CHECKOUT,
   type EntryMaskValue,
 } from "../../packages/git-wasi/tests/threaded-inputs.ts"
 
@@ -141,6 +143,7 @@ async function filters(session: FamilyAcceptanceSession, mask: EntryMaskValue) {
   await filter(["add", "."])
   await git(session, cwd, ["diff", "--cached", "--exit-code"])
   if (mask !== EntryMask.EMPTY) return
+  await slowCheckout(session, cwd)
   await git(session, cwd, ["rm", "-q", "--cached", "small.txt", "big.txt"])
   await filter(["add", "small.txt"], { env: { REJECT_INPUT: "1" }, exit: 128 })
   await filter(["add", "big.txt"], { env: { CLOSE_INPUT: "1" } })
@@ -148,6 +151,29 @@ async function filters(session: FamilyAcceptanceSession, mask: EntryMaskValue) {
     decoder.decode(await git(session, cwd, ["show", ":big.txt"])) === "closed\n",
     "early close failed",
   )
+}
+
+async function slowCheckout(session: FamilyAcceptanceSession, cwd: string) {
+  for (const args of REMOVE_FILTERED) await git(session, cwd, args)
+  const terminal = session.runtime.openTerminal({ cols: 80, rows: 24 })
+  const output = new Response(terminal.output).text()
+  try {
+    const { exit } = await session.runtime.spawn("/bin/git", SLOW_CHECKOUT.args, {
+      cwd,
+      env: { ...identity, ...SLOW_CHECKOUT.env },
+      terminal,
+      deadlineMs: 60_000,
+    }).result
+    check(exit?.kind === "exited" && exit.code === 0, JSON.stringify(exit))
+  } finally {
+    terminal.close()
+  }
+  const text = await output
+  check(text.startsWith(SLOW_CHECKOUT.progress), `Missing checkout progress: ${text}`)
+  for (const [path, data] of Object.entries(FILTER_FILES)) {
+    const bytes = await session.filesystem.readFile(`${cwd}/${path}`)
+    check(decoder.decode(bytes) === data, `Incomplete checkout of ${path}`)
+  }
 }
 
 async function transport(session: FamilyAcceptanceSession) {
