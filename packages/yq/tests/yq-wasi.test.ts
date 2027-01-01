@@ -20,7 +20,8 @@ test("the staged program answers as on Linux", async () => {
   })
   const runtime = createRuntime()
   try {
-    await runFamilyAcceptance({ runtime, packages: [yq], cases: yqAcceptanceCases })
+    const cases = yqAcceptanceCases.filter(({ needs }) => needs === undefined)
+    await runFamilyAcceptance({ runtime, packages: [yq], cases })
   } finally {
     await runtime.dispose()
   }

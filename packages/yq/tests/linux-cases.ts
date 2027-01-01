@@ -14,6 +14,9 @@ const yqIn = (env: Readonly<Record<string, string>>, ...args: readonly string[])
   env,
 })
 
+/** Only a shell can start yq with a closed descriptor. */
+const bash = (script: string): LinuxCommand => ({ argv: ["bash", "-c", script] })
+
 /** Without it yq warns when it follows a merge, and its warnings have the time in them. */
 const MERGE = "--yaml-fix-merge-anchor-to-spec"
 
@@ -293,6 +296,16 @@ const running: readonly LinuxCase[] = [
     ],
   },
   {
+    name: "local time and other time zones",
+    run: [
+      yqIn({ TZ: "America/New_York" }, "-n", "(1767323045, 1783047845) | from_unix"),
+      yqIn({ TZ: "America/New_York" }, "-n", '"2026-07-03T03:04:05Z" | tz("Local")'),
+      yqIn({ TZ: "Nowhere/Land" }, "-n", "1767323045 | from_unix"),
+      yq("-n", '"2026-01-02T03:04:05Z" | tz("Asia/Tokyo")'),
+      yq("-n", '"2026-01-02T03:04:05Z" | tz("Nowhere/Land")'),
+    ],
+  },
+  {
     name: "the environment and the current folder",
     files: { "in.yaml": "a: 1\n", "sub/in.yaml": "a: 2\n" },
     run: [
@@ -353,4 +366,22 @@ const running: readonly LinuxCase[] = [
   },
 ]
 
-export const cases: readonly LinuxCase[] = reading.concat(formats, writing, running)
+/** yq warns about the merge here. Nothing of that belongs into a file or an answer. */
+const merged = "d: &d\n  host: a\n  x: 1\ndev:\n  <<: *d\n  host: b\n"
+
+/** They need bash as well. */
+export const shellCases: readonly LinuxCase[] = [
+  {
+    name: "a closed input, output or error",
+    files: { "split.yaml": merged, "warned.yaml": merged, "all.yaml": merged },
+    run: [
+      bash(`yq -s '"part" + $index' 'explode(.)' split.yaml 2>&-`),
+      bash("yq -i 'explode(.)' warned.yaml 2>&-"),
+      bash("yq -i '.d.x = 2' all.yaml <&- >&- 2>&-"),
+      bash("yq .d.x warned.yaml >&-"),
+    ],
+  },
+]
+/** The cases for yq alone, which every run has. */
+export const programCases: readonly LinuxCase[] = reading.concat(formats, writing, running)
+export const cases: readonly LinuxCase[] = programCases.concat(shellCases)

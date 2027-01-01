@@ -1,4 +1,4 @@
-import { linuxAcceptance } from "../../../tools/acceptance/linux-cases.ts"
+import { linuxAcceptance, type LinuxCase } from "../../../tools/acceptance/linux-cases.ts"
 import {
   assert,
   commandRequest,
@@ -9,12 +9,12 @@ import {
 } from "../../../tools/acceptance/session.ts"
 import { FAMILY } from "../../../tools/release-schema.ts"
 import lock from "../sources.lock.json" with { type: "json" }
-import { cases } from "./linux-cases.ts"
+import { programCases, shellCases } from "./linux-cases.ts"
 import recording from "./linux-recording.json" with { type: "json" }
 
 /**
  * What a recording can't hold: messages with a time or a random name, a folder's rights, a
- * terminal, and what Go's own library does differently for WASI.
+ * terminal, the computer's own time zone, and what Go's own library does differently for WASI.
  */
 
 const FOLDER = "/tmp/yq-guest"
@@ -22,6 +22,7 @@ const READ_ONLY_FOLDER = 0o555
 const FOLDER_RIGHTS = 0o755
 /** So many need more than the 256 MiB of memory that a program gets otherwise. */
 const ENTRIES = 40_000
+const LOCAL_TIME = "/etc/localtime"
 const decoder = new TextDecoder()
 
 type Check = (session: FamilyAcceptanceSession) => Promise<void>
@@ -134,12 +135,19 @@ const terminalStaysPlain: Check = async ({ runtime }) => {
   assert(text === "a: 1\r\n", `On a terminal: ${JSON.stringify(text)}`)
 }
 
-/** Go's library finds no time zones by itself in a program for WASI. `ZONEINFO` names the folder. */
-const timeZones: Check = async (session) => {
-  const args = ["-n", '"2026-01-02T03:04:05Z" | tz("Asia/Tokyo")']
-  const zones = { ZONEINFO: "/usr/share/zoneinfo" }
-  expectExecution(await run(session, args, zones), 0, "2026-01-02T12:04:05+09:00\n")
-  expectFailure(await run(session, args), /^Error: could not load tz \[Asia\/Tokyo\]: /)
+/** Without `TZ` the zone is that of the computer, which is the page's in Waffle. Here it is another one. */
+const localTime: Check = async (session) => {
+  const files = await session.filesystem.root("/")
+  const kept = `${LOCAL_TIME}.kept`
+  await files.rename(LOCAL_TIME, kept)
+  try {
+    await files.symlink("/usr/share/zoneinfo/Asia/Kolkata", LOCAL_TIME)
+    const local = await run(session, ["-n", "1767323045 | from_unix"])
+    expectExecution(local, 0, "2026-01-02T08:34:05+05:30\n")
+  } finally {
+    await files.rename(kept, LOCAL_TIME)
+    await files.close()
+  }
 }
 
 /** A file that yq reads and writes in many calls. */
@@ -155,12 +163,28 @@ const largeFile: Check = async (session) => {
   assert(written === list(2), `yq wrote ${written?.length} characters`)
 }
 
+/** The recording has the cases for yq alone first. */
+function recordedCases(cases: readonly LinuxCase[], start: number) {
+  const recorded = recording.cases.slice(start, start + cases.length)
+  return linuxAcceptance(
+    FAMILY.YQ,
+    cases,
+    { ...recording, cases: recorded },
+    lock.upstream.archive.sha256,
+  )
+}
+
 export const yqAcceptanceCases: readonly FamilyAcceptanceCase[] = [
-  linuxAcceptance(FAMILY.YQ, cases, recording, lock.upstream.archive.sha256),
+  recordedCases(programCases, 0),
+  {
+    ...recordedCases(shellCases, programCases.length),
+    name: "yq with closed descriptors, as on Linux",
+    needs: [FAMILY.BASH],
+  },
   guestCase("yq leaves a folder alone that it may not write", readOnlyFolder),
   guestCase("yq reports files that it can't read", missingFiles),
   guestCase("yq -s stays in the current folder unless allowed", splitStaysInside),
   guestCase("yq prints without colors on a terminal", terminalStaysPlain),
-  guestCase("yq converts to a time zone from ZONEINFO", timeZones),
+  guestCase("yq takes the local time zone from the system", localTime),
   guestCase(`yq changes a file with ${ENTRIES} entries`, largeFile),
 ]

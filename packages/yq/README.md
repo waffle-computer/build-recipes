@@ -14,14 +14,16 @@ Two options have other meanings than in the `yq` of some shell emulators. `-s` n
 
 ## What is in the program
 
-yq and its 25 Go modules are compiled from their unmodified releases with the official Go 1.27.5. Go's standard library isn't quite the official one. Waffle's Go SDK replaces four of its files while Go compiles, so that a program sees and keeps file rights and asks the kernel for the current folder:
+yq and its 25 Go modules are compiled from their unmodified releases with the official Go 1.27.5. Go's standard library isn't quite the official one. Waffle's Go SDK replaces six of its files while Go compiles, so that a program sees and keeps file rights, asks the kernel for the current folder, knows the time zones, and starts right when a shell has closed its input, output or error:
 
 - `internal/syscall/unix/at_wasip1.go`
 - `os/stat_wasip1.go`
+- `runtime/fds_nonunix.go`
 - `syscall/fs_wasip1.go`
 - `syscall/syscall_wasip1.go`
+- `time/zoneinfo_wasip1.go`
 
-The SDK comes with `@waffle-os/runtime`, and `installGo` in its tooling prepares the four files. The recipe needs a runtime that has the SDK and packs Go programs.
+The SDK comes with `@waffle-os/runtime`, and `installGo` in its tooling prepares the six files. The recipe needs a runtime that has the SDK and packs Go programs.
 
 The program is large: 26.3 MB, and 4.8 MB to download with Brotli. The first start compiles it and took 0.5 to 0.7 s on a desktop, later starts 12 to 19 ms (medians in Chromium, Firefox and WebKit).
 
@@ -33,7 +35,6 @@ One module, `github.com/hashicorp/hcl/v2`, is under the Mozilla Public License 2
 
 - Go has other texts for the kernel's errors in a WASI program. They begin with a capital letter, as in `open a.yaml: No such file or directory`, and some have other words, such as `Too many symbolic links` for `too many levels of symbolic links`. `yq -i ''` says `Invalid argument`, where Linux reports a missing file.
 - yq never colors its output by itself, because the module that looks for a terminal always answers no. `-C` turns colors on.
-- `tz("Asia/Tokyo")` needs `ZONEINFO=/usr/share/zoneinfo` in the environment. Go's library looks for no time zones in a WASI program. `tz("UTC")` works without.
 - The `system` operator can't start programs, even with `--security-enable-system-operator`. Go has no processes for WASI.
 
 ## Build and test
@@ -48,7 +49,7 @@ The [source lock](sources.lock.json) pins yq, Go and the modules by SHA-256. The
 
 ```sh
 bun run --cwd packages/yq build:native
-bun scripts/record-linux-cases.ts packages/yq/tests/linux-cases.ts packages/yq/tests/linux-recording.json ARCHIVE_SHA256 yq=packages/yq/.build/native/yq
+bun scripts/record-linux-cases.ts packages/yq/tests/linux-cases.ts packages/yq/tests/linux-recording.json ARCHIVE_SHA256 bash=/usr/bin/bash yq=packages/yq/.build/native/yq
 ```
 
 After a new version, also run `node packages/yq/scripts/build-yq.ts --record`. It lists the files that Go compiles and collects their notices. `notices` in `sources.lock.json` has the licenses of data and code that modules name without a text; its paths contain the version of each module. For a new Go, put its version into `tools/licenses/go-std/VERSION` and run `bun scripts/record-library-notices.ts go-std GOROOT`.

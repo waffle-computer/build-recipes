@@ -979,6 +979,43 @@
       ]
     },
     {
+      "name": "local time and other time zones",
+      "definition": "639973a085632318a1814a87582d98683d4a3bd72ab2bad116eaaf1a01ebfd61",
+      "run": [
+        {
+          "argv": ["yq", "-n", "(1767323045, 1783047845) | from_unix"],
+          "status": 0,
+          "stdout": "2026-01-01T22:04:05-05:00\n2026-07-02T23:04:05-04:00\n",
+          "stderr": ""
+        },
+        {
+          "argv": ["yq", "-n", "\"2026-07-03T03:04:05Z\" | tz(\"Local\")"],
+          "status": 0,
+          "stdout": "2026-07-02T23:04:05-04:00\n",
+          "stderr": ""
+        },
+        {
+          "argv": ["yq", "-n", "1767323045 | from_unix"],
+          "status": 0,
+          "stdout": "2026-01-02T03:04:05Z\n",
+          "stderr": ""
+        },
+        {
+          "argv": ["yq", "-n", "\"2026-01-02T03:04:05Z\" | tz(\"Asia/Tokyo\")"],
+          "status": 0,
+          "stdout": "2026-01-02T12:04:05+09:00\n",
+          "stderr": ""
+        },
+        {
+          "argv": ["yq", "-n", "\"2026-01-02T03:04:05Z\" | tz(\"Nowhere/Land\")"],
+          "status": 1,
+          "stdout": "",
+          "stderr": "Error: could not load tz [Nowhere/Land]: unknown time zone Nowhere/Land\n"
+        }
+      ],
+      "files": []
+    },
+    {
       "name": "the environment and the current folder",
       "definition": "280b89e5eac8d82a88d865aacbecc05565909638046d7a0fda36e19c4e44e586",
       "run": [
@@ -1223,6 +1260,45 @@
         }
       ],
       "files": []
+    },
+    {
+      "name": "a closed input, output or error",
+      "definition": "62646140e9715e151895de995545f617c8221822e2404eec44f80525e1c0d82c",
+      "run": [
+        {
+          "argv": ["bash", "-c", "yq -s '\"part\" + $index' 'explode(.)' split.yaml 2>&-"],
+          "status": 0,
+          "stdout": "",
+          "stderr": ""
+        },
+        {
+          "argv": ["bash", "-c", "yq -i 'explode(.)' warned.yaml 2>&-"],
+          "status": 0,
+          "stdout": "",
+          "stderr": ""
+        },
+        {
+          "argv": ["bash", "-c", "yq -i '.d.x = 2' all.yaml <&- >&- 2>&-"],
+          "status": 0,
+          "stdout": "",
+          "stderr": ""
+        },
+        {
+          "argv": ["bash", "-c", "yq .d.x warned.yaml >&-"],
+          "status": 0,
+          "stdout": "",
+          "stderr": ""
+        }
+      ],
+      "files": [
+        ["all.yaml", "file 644 \"d: &d\\n  host: a\\n  x: 2\\ndev:\\n  <<: *d\\n  host: b\\n\""],
+        ["part0.yml", "file 644 \"d:\\n  host: a\\n  x: 1\\ndev:\\n  x: 1\\n  host: b\\n\""],
+        [
+          "split.yaml",
+          "file 644 time 1767323045000000000 \"d: &d\\n  host: a\\n  x: 1\\ndev:\\n  <<: *d\\n  host: b\\n\""
+        ],
+        ["warned.yaml", "file 644 \"d:\\n  host: a\\n  x: 1\\ndev:\\n  x: 1\\n  host: b\\n\""]
+      ]
     }
   ]
 }
