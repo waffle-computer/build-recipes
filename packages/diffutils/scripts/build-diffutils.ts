@@ -24,15 +24,19 @@ import {
 } from "@waffle-os/runtime/tooling"
 import { CHECKOUT_PATH_MAP } from "../../../tools/offline/build-paths.ts"
 import { familyUpstream, verifyCompiledNotices } from "../../../tools/notices/compiled-sources.ts"
-import { FAMILY } from "../../../tools/release-schema.ts"
+import {
+  findLinkedRoute,
+  guestVerification,
+  LINKED_ARTIFACTS,
+} from "../../../tools/linked-artifacts.ts"
+import { DIFFUTILS_PROGRAM_IDS, FAMILY } from "../../../tools/release-schema.ts"
 import { readOrDownloadPinnedArchive } from "../../../tools/offline/archive-download.ts"
 import { withPinnedProgramPreparation } from "../../../tools/wafflify-cli.ts"
 import {
-  buildDirectory,
+  buildRoot,
   configureOptions,
   familyRecipe,
   packageRoot,
-  releaseDirectory,
   source,
   sourceLock,
   upstreamArchive,
@@ -41,6 +45,10 @@ import {
 import { generateDiffutilsNotices } from "./notices.ts"
 
 export { packageRoot, source, workspaceRoot } from "./build-config.ts"
+// sdiff keeps its 64 KiB editor buffer in the main stack frame. Leave the
+// usual 64 KiB for its other locals and the functions it calls.
+const SDIFF_STACK_BYTES = 128 * 1024
+const RAW_FOLDER = "raw"
 const receipt = resolve(source, ".waffle-source")
 const sourceIdentity = sourceLock.upstream.archiveSha256
 
@@ -100,16 +108,25 @@ function openBuildDirectory(directory: string, recipe: Readonly<Record<string, s
   writeFileSync(stamp, identity)
 }
 
-export async function buildDiffutils(options: DiffutilsBuildOptions = {}) {
-  const recipe = options.recipe ?? familyRecipe
-  const activeBuildDir = options.buildDir ?? buildDirectory
-  const activeReleaseDir = options.buildDir ? resolve(options.buildDir, "src") : releaseDirectory
-  const prepare = options.prepare ?? prepareDiffutilsSource
-  const execute = options.execute ?? execFileSync
-  const verifier = options.verifier ?? verifyWasiGuest
-  await prepare()
-  const config = wasiBuildConfiguration(recipe, { profile: true })
-  const inherited = wasiBuildEnvironment(recipe, ".build/diffutils", { profile: true })
+/** Where `make` builds a route, and how its programs are linked. */
+function routeBuilds(recipe: WasiBuildRecipe, root: string) {
+  return LINKED_ARTIFACTS.filter(({ packageName }) => packageName === FAMILY.DIFFUTILS).map(
+    (route) => {
+      const profile = { profile: true, forkProfile: route.forkProfile }
+      return {
+        route,
+        directory: resolve(root, route.id),
+        config: wasiBuildConfiguration(recipe, profile),
+        inherited: wasiBuildEnvironment(recipe, ".build/diffutils", profile),
+      }
+    },
+  )
+}
+
+type RouteBuild = ReturnType<typeof routeBuilds>[number]
+
+/** Configure finds `fork` only where the route links it, so each route has a build of its own. */
+function buildRoute({ route, directory, config, inherited }: RouteBuild, execute: Execute) {
   const targetFlags = `--target=${wasiTarget} --sysroot=${config.sysroot}`
   const ldFlags = [targetFlags, "-Wl,--max-memory=268435456"]
     .concat(config.cLinkFlags, [
@@ -135,29 +152,45 @@ export async function buildDiffutils(options: DiffutilsBuildOptions = {}) {
   const env = { ...inherited, ...flags }
   // GNU configure tries to execute this test even when cross-compiling.
   const args = ["--host=wasm32-wasip1", "gl_cv_func_strcasecmp_works=yes"].concat(configureOptions)
-  openBuildDirectory(activeBuildDir, {
+  openBuildDirectory(directory, {
     ...flags,
     source: sourceIdentity,
     configure: args.join(" "),
   })
-  execute(resolve(source, "configure"), args, { cwd: activeBuildDir, env, stdio: "inherit" })
-  execute("make", ["-C", resolve(activeBuildDir, "lib"), "-j2"], {
-    cwd: workspaceRoot,
-    env,
-    stdio: "inherit",
-  })
-  if (options.execute === undefined) {
-    // Automake does not relink existing executables when only LDFLAGS changes.
-    rmSync(resolve(activeReleaseDir, "diff"), { force: true })
-    rmSync(resolve(activeReleaseDir, "cmp"), { force: true })
+  execute(resolve(source, "configure"), args, { cwd: directory, env, stdio: "inherit" })
+  const makeOptions = { cwd: workspaceRoot, env, stdio: "inherit" } as const
+  execute("make", ["-C", resolve(directory, "lib"), "-j2"], makeOptions)
+  // Automake does not relink existing executables when only LDFLAGS changes.
+  for (const name of route.commands) rmSync(resolve(directory, "src", name), { force: true })
+  const targets = [
+    "-C",
+    resolve(directory, "src"),
+    "-j2",
+    `--eval=sdiff: private LDFLAGS += -Wl,-z,stack-size=${SDIFF_STACK_BYTES}`,
+    "paths.h",
+    "version.h",
+  ].concat(route.commands)
+  execute("make", targets, makeOptions)
+}
+
+/** Builds every program into `raw` in the folder. */
+export async function buildDiffutils(options: DiffutilsBuildOptions = {}) {
+  const root = options.buildDir ?? buildRoot
+  const raw = resolve(root, RAW_FOLDER)
+  const prepare = options.prepare ?? prepareDiffutilsSource
+  const execute = options.execute ?? execFileSync
+  const verifier = options.verifier ?? verifyWasiGuest
+  await prepare()
+  mkdirSync(raw, { recursive: true })
+  for (const build of routeBuilds(options.recipe ?? familyRecipe, root)) {
+    const { route, directory, config } = build
+    buildRoute(build, execute)
+    const programs = route.commands.map((name) => resolve(directory, "src", name))
+    execute("cp", programs.concat(raw), { cwd: root, env: process.env, stdio: "inherit" })
+    for (const name of route.commands) {
+      verifier(resolve(raw, name), { sdk: config.sdk, ...guestVerification(route) })
+    }
   }
-  execute("make", ["-C", activeReleaseDir, "-j2", "paths.h", "version.h", "diff", "cmp"], {
-    cwd: workspaceRoot,
-    env,
-    stdio: "inherit",
-  })
-  verifier(resolve(activeReleaseDir, "diff"), { sdk: config.sdk, profile: "shared" })
-  verifier(resolve(activeReleaseDir, "cmp"), { sdk: config.sdk, profile: "shared" })
 }
 
 interface ProgramSize {
@@ -168,13 +201,16 @@ interface ProgramSize {
 }
 
 function stageGuest(
-  program: "diff" | "cmp",
+  program: (typeof DIFFUTILS_PROGRAM_IDS)[number],
   sdk: string,
   prepare: ProgramPreparation,
 ): ProgramSize {
-  const guest = resolve(releaseDirectory, program)
+  const route = findLinkedRoute(FAMILY.DIFFUTILS, program)
+  assert.ok(route, `No route links ${program}`)
+  const guest = resolve(buildRoot, RAW_FOLDER, program)
   const destination = resolve(packageRoot, `dist/${program}.wasm`)
-  const derivation = stageProgram(guest, destination, { sdk, profile: "shared" }, undefined, {
+  const verification = { sdk, ...guestVerification(route) }
+  const derivation = stageProgram(guest, destination, verification, undefined, {
     prepare,
     emitReferences: false,
   })
@@ -189,10 +225,11 @@ function stageGuest(
 export async function stageDiffutils() {
   mkdirSync(resolve(packageRoot, "dist"), { recursive: true })
   const config = wasiBuildConfiguration(familyRecipe, { profile: true })
-  const programs = await withPinnedProgramPreparation((prepare) => ({
-    diff: stageGuest("diff", config.sdk, prepare("diff")),
-    cmp: stageGuest("cmp", config.sdk, prepare("cmp")),
-  }))
+  const programs = await withPinnedProgramPreparation((prepare) =>
+    Object.fromEntries(
+      DIFFUTILS_PROGRAM_IDS.map((name) => [name, stageGuest(name, config.sdk, prepare(name))]),
+    ),
+  )
   const sizes = {
     schemaVersion: 1,
     upstreamVersion: sourceLock.upstream.version,

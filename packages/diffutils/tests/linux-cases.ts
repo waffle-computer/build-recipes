@@ -1,3 +1,4 @@
+import { merges, oddNames, sideBySide } from "./merge-cases.ts"
 import type { LinuxCase, LinuxCommand } from "../../../tools/acceptance/linux-cases.ts"
 
 const pair = { a: "old\n", b: "new\n" }
@@ -95,4 +96,6 @@ exit ${status}
   ],
 }))
 
-export const cases = comparisonCases.concat(pagerCases)
+export const direct = comparisonCases.concat(sideBySide, merges)
+export const shell = pagerCases.concat(oddNames)
+export const cases = direct.concat(shell)

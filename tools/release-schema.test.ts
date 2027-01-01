@@ -16,6 +16,7 @@ import {
   FAMILY_PAYLOAD_REQUIRES,
   LICENSE_POLICY,
   MEDIA_TYPES,
+  ORDINARY_CONTINUATION_PROGRAM_IDS,
   PYTHON_CONTRACT,
   PYTHON_STDLIB_PAYLOAD,
   payloadFilename,
@@ -117,7 +118,7 @@ function makeCopiesArtifacts(filename: string, index: number) {
 function fixturePreparedReceipt(id: string): Record<string, unknown> {
   if (id === "btop") return { profile: "supervised-thread", fork: null }
   if (id === "git") return { profile: "supervised-thread", fork: "continuation" }
-  if (id === "dash" || id === "bash" || id === "file" || id === "init") {
+  if (ORDINARY_CONTINUATION_PROGRAM_IDS.has(id)) {
     return { profile: "ordinary", fork: "continuation" }
   }
   return { revision: 5, interruptRevision: 46 }
@@ -300,6 +301,13 @@ describe("waffle-program-release/6 schema", () => {
     const totalPrograms = catalog.families.reduce((sum, family) => sum + family.programs.length, 0)
     expect(catalog.families.length).toBe(CANONICAL_FAMILIES.length)
     expect(totalPrograms).toBe(CANONICAL_PROGRAM_COUNT)
+    const diffutils = catalog.families.find((family) => family.name === FAMILY.DIFFUTILS)
+    expect(diffutils?.programs.map((program) => program.id)).toEqual([
+      "cmp",
+      "diff",
+      "diff3",
+      "sdiff",
+    ])
     expect(catalog.sourceCommit).not.toBe(catalog.runtime.commit)
     const ripgrep = catalog.families.find((family) => family.name === "ripgrep")
     expect(ripgrep?.programs.map((program) => program.id)).toEqual(["rg", "rg-threads"])
@@ -389,14 +397,15 @@ describe("waffle-program-release/6 schema", () => {
       Object.assign(git.prepared, { profile, fork: null })
       expect(() => validateReleaseCatalog(gitCatalog)).toThrow(/continuation fork/)
     }
-    for (const continuationFamily of ["dash", "bash", "file", "init"] as const) {
-      const shellCatalog = makeFullCatalogFixture()
-      const shell = shellCatalog.families.find((family) => family.name === continuationFamily)!
-        .programs[0]!
-      Object.assign(shell.prepared, { profile: "shared", fork: "continuation" })
-      expect(() => validateReleaseCatalog(shellCatalog)).toThrow(/ordinary receipt/)
-      Object.assign(shell.prepared, { profile: "ordinary", fork: null })
-      expect(() => validateReleaseCatalog(shellCatalog)).toThrow(/continuation fork/)
+    for (const id of ["dash", "bash", "file", "init", "diff3", "sdiff"]) {
+      const forkCatalog = makeFullCatalogFixture()
+      const program = forkCatalog.families
+        .flatMap((family) => family.programs)
+        .find((candidate) => candidate.id === id)!
+      Object.assign(program.prepared, { profile: "shared", fork: "continuation" })
+      expect(() => validateReleaseCatalog(forkCatalog)).toThrow(/ordinary receipt/)
+      Object.assign(program.prepared, { profile: "ordinary", fork: null })
+      expect(() => validateReleaseCatalog(forkCatalog)).toThrow(/continuation fork/)
     }
     const missingRgThreads = makeFullCatalogFixture()
     const ripgrep1 = missingRgThreads.families.find((family) => family.name === "ripgrep")!
