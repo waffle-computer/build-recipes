@@ -278,6 +278,15 @@ export const familySnapshotSpecs: Readonly<Record<StagedProgramFamily, FamilySna
     excludedDistFiles: ["dist/THIRD_PARTY_NOTICES.txt"],
     recreatePublic: false,
   },
+  [FAMILY.MAKE]: {
+    family: FAMILY.MAKE,
+    packageDir: "packages/make",
+    rawDir: "packages/make/.build",
+    rawPrograms: [{ name: FAMILY.MAKE, rawFile: "make.wasm" }],
+    usesLocales: false,
+    excludedDistFiles: ["dist/THIRD_PARTY_NOTICES.txt"],
+    recreatePublic: false,
+  },
   [FAMILY.PATCH]: {
     family: FAMILY.PATCH,
     packageDir: "packages/patch",

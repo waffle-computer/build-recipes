@@ -38,6 +38,7 @@ export const FAMILY = {
   JQ: "jq",
   LESS: "less",
   LIBARCHIVE: "libarchive",
+  MAKE: "make",
   PATCH: "patch",
   PYTHON: "python",
   RIPGREP: "ripgrep",
@@ -71,6 +72,7 @@ export const CANONICAL_FAMILIES = [
   FAMILY.JQ,
   FAMILY.LESS,
   FAMILY.LIBARCHIVE,
+  FAMILY.MAKE,
   FAMILY.PATCH,
   FAMILY.PYTHON,
   FAMILY.RIPGREP,
@@ -171,6 +173,7 @@ export const CANONICAL_PROGRAMS: Readonly<Record<CanonicalFamily, readonly strin
   jq: ["jq"],
   [FAMILY.LESS]: [FAMILY.LESS, "lessecho"],
   [FAMILY.LIBARCHIVE]: ["unzip"],
+  [FAMILY.MAKE]: [FAMILY.MAKE],
   [FAMILY.PATCH]: [FAMILY.PATCH],
   python: ["python"],
   ripgrep: ["rg", "rg-threads"],
@@ -183,7 +186,7 @@ export const CANONICAL_PROGRAMS: Readonly<Record<CanonicalFamily, readonly strin
   [FAMILY.YQ]: [FAMILY.YQ],
 } as const
 
-export const CANONICAL_PROGRAM_COUNT = 80
+export const CANONICAL_PROGRAM_COUNT = 81
 
 export const RELEASE_PROGRAMS: Readonly<Record<KnownFamily, readonly string[]>> = {
   ...CANONICAL_PROGRAMS,
@@ -238,6 +241,7 @@ export const FAMILY_GROUPS: Readonly<Record<CanonicalFamily, readonly FamilyGrou
   [FAMILY.JQ]: [],
   [FAMILY.LESS]: [SHELL],
   [FAMILY.LIBARCHIVE]: [SHELL],
+  [FAMILY.MAKE]: [],
   [FAMILY.PATCH]: [SHELL],
   [FAMILY.PYTHON]: [],
   [FAMILY.RIPGREP]: [BASE],
@@ -267,6 +271,7 @@ export const COPYLEFT_OPT_IN_FAMILIES = [
   FAMILY.GREP,
   FAMILY.GZIP,
   FAMILY.LESS,
+  FAMILY.MAKE,
   FAMILY.PATCH,
   FAMILY.SED,
   FAMILY.TREE,
@@ -409,6 +414,7 @@ export const FAMILY_PAYLOADS: Readonly<Record<KnownFamily, readonly ReleasePaylo
   jq: [],
   [FAMILY.LESS]: [],
   [FAMILY.LIBARCHIVE]: [],
+  [FAMILY.MAKE]: [],
   [FAMILY.PATCH]: [],
   [FAMILY.PYTHON]: [{ name: PYTHON_STDLIB_PAYLOAD, mountPath: "/" }],
   ripgrep: [],
@@ -444,6 +450,7 @@ export const FAMILY_PAYLOAD_REQUIRES: Readonly<
   jq: [],
   [FAMILY.LESS]: [],
   [FAMILY.LIBARCHIVE]: [],
+  [FAMILY.MAKE]: [],
   [FAMILY.PATCH]: [],
   [FAMILY.PYTHON]: [],
   ripgrep: [],

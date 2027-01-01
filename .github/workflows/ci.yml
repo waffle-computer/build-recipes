@@ -590,6 +590,15 @@ jobs:
             --families "$FAMILIES_CSV" \
             --output "$RUNNER_TEMP/browser-$ENGINE.json"
 
+      # One engine's job is enough: these run in Bun, and need the bundles of all three families.
+      - name: Run GNU make's own tests
+        if: >-
+          matrix.engine == 'chromium'
+          && contains(format(',{0},', needs.plan.outputs.families_csv), ',make,')
+          && contains(format(',{0},', needs.plan.outputs.families_csv), ',dash,')
+          && contains(format(',{0},', needs.plan.outputs.families_csv), ',coreutils,')
+        run: bun run --cwd packages/make test:upstream "$RUNNER_TEMP/family-bundles"
+
       - name: Upload browser qualification receipt
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:

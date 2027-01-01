@@ -501,6 +501,22 @@ export const familyKeySpecs: Readonly<Record<StagedProgramFamily, FamilyKeySpec>
       "tools/libtool-flags.ts",
     ]),
   },
+  [FAMILY.MAKE]: {
+    family: FAMILY.MAKE,
+    targets: [wasiTarget],
+    needsCargo: false,
+    needsNativeCc: false,
+    needsBison: false,
+    needsCmakeNinja: false,
+    needsLocales: false,
+    needsPythonDriver: false,
+    requiredAnchors: ["setup-tools", "program-sdk", "program-optimizer", "wasi-libc-cache"],
+    trackedInputPaths: sharedBaseInputs.concat([
+      ".github/actions/ubuntu-main-archive",
+      "tools/pinned-source.ts",
+      "packages/make",
+    ]),
+  },
   [FAMILY.PATCH]: {
     family: FAMILY.PATCH,
     targets: [wasiTarget],

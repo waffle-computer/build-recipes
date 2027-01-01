@@ -69,6 +69,7 @@ Each family has a source archive, `<family>-source-<SHA-256>.tar.gz`, in the sam
 - [gzip](packages/gzip/README.md) is GNU gzip as one program that is also `gunzip` and `zcat`.
 - [less](packages/less/README.md) pages files and Git output using the same terminal definitions as `clear`.
 - [Libarchive](packages/libarchive/README.md) provides `unzip` for listing, testing and extracting ZIP and ZIP64 archives.
+- [GNU make](packages/make/README.md) runs Makefiles. Install dash for recipes that need `/bin/sh`. It requires copyleft opt-in.
 - [GNU patch](packages/patch/README.md) applies unified and Git diffs, including the output of `diff -ruN`.
 - [GNU sed](packages/sed/README.md) supports in-place editing with `-i`. It requires copyleft opt-in.
 - The optional [btop recipe](packages/btop/README.md) installs `/usr/bin/btop`. Its `home-defaults` archive carries one stock configuration file under `/etc/skel`. The OS decides when to seed a new home.

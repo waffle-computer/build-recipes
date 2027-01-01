@@ -659,6 +659,7 @@ describe("release catalog schema", () => {
         { family: FAMILY.GREP, category: LICENSE_POLICY.copyleft, expression: "GPL-3.0-or-later" },
         { family: "gzip", category: LICENSE_POLICY.copyleft, expression: "GPL-3.0-or-later" },
         { family: "less", category: LICENSE_POLICY.copyleft, expression: "GPL-3.0-or-later" },
+        { family: "make", category: LICENSE_POLICY.copyleft, expression: "GPL-3.0-or-later" },
         { family: "patch", category: LICENSE_POLICY.copyleft, expression: "GPL-3.0-or-later" },
         { family: "sed", category: LICENSE_POLICY.copyleft, expression: "GPL-3.0-or-later" },
         { family: "tree", category: LICENSE_POLICY.copyleft, expression: "GPL-2.0-or-later" },

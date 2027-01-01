@@ -1,0 +1,178 @@
+{
+  "source": "dd16fb1d67bfab79a72f5e8390735c49e3e8e70b4945a15ab1f81ddb78658fb3",
+  "cases": [
+    {
+      "name": "run the shell function, fold newlines and keep its exit status",
+      "definition": "ffa40326334fd992add92e4e2923a16a6af54012874d935bab4f450cf53ac434",
+      "run": [
+        {
+          "argv": ["make"],
+          "status": 0,
+          "stdout": "",
+          "stderr": ""
+        }
+      ],
+      "files": [
+        [
+          "Makefile",
+          "file 644 time 1767323045000000000 \"names := $(shell printf 'one\\\\ntwo\\\\n'; exit 7)\\nstatus := $(.SHELLSTATUS)\\nall:\\n\\t@printf '%s:%s\\\\n' '$(names)' '$(status)' > report\\n\""
+        ],
+        ["report", "file 644 \"one two:7\\n\""]
+      ]
+    },
+    {
+      "name": "remake an include and restart with the new variable",
+      "definition": "56549bc6b3daa5c393608a048031db43a1c832a30c7ae59463b89f8aa85661b6",
+      "run": [
+        {
+          "argv": ["make"],
+          "status": 0,
+          "stdout": "1:-O2\n",
+          "stderr": ""
+        },
+        {
+          "argv": ["make"],
+          "status": 0,
+          "stdout": ":-O2\n",
+          "stderr": ""
+        }
+      ],
+      "files": [
+        [
+          "Makefile",
+          "file 644 time 1767323045000000000 \"include flags.mk\\nall:\\n\\t@printf '%s:%s\\\\n' '$(MAKE_RESTARTS)' '$(FLAGS)';\\nflags.mk:\\n\\t@printf 'FLAGS = -O2\\\\n' > $@\\n\""
+        ],
+        ["flags.mk", "file 644 \"FLAGS = -O2\\n\""]
+      ]
+    },
+    {
+      "name": "rebuild stale outputs with a pattern rule and skip the second build",
+      "definition": "2f93f31c25d1599d948b9faddb5d32c012e9af7e5d75cad5a50285aa077c2562",
+      "run": [
+        {
+          "argv": ["make", "-C", "dir with spaces"],
+          "status": 0,
+          "stdout": "make: Entering directory '/tmp/linux-cases/dir with spaces'\nred.out\nmake: Leaving directory '/tmp/linux-cases/dir with spaces'\n",
+          "stderr": ""
+        },
+        {
+          "argv": ["make", "-C", "dir with spaces"],
+          "status": 0,
+          "stdout": "make: Entering directory '/tmp/linux-cases/dir with spaces'\nmake: Nothing to be done for 'all'.\nmake: Leaving directory '/tmp/linux-cases/dir with spaces'\n",
+          "stderr": ""
+        }
+      ],
+      "files": [
+        ["dir with spaces", "directory 755"],
+        [
+          "dir with spaces/Makefile",
+          "file 644 time 1767323045000000000 \"all: red.out blue.out\\n%.out: %.in\\n\\t@read value < '$<'; printf '%s:%s\\\\n' '$*' \\\"$$value\\\" > '$@'\\n\\t@echo '$@';\\n\""
+        ],
+        ["dir with spaces/blue.in", "file 644 time 1767323045000000000 \"def\\n\""],
+        ["dir with spaces/blue.out", "file 644 time 1767323045000000000 \"fresh\\n\""],
+        ["dir with spaces/red.in", "file 644 time 1767323045000000000 \"abc\\n\""],
+        ["dir with spaces/red.out", "file 644 \"red:abc\\n\""]
+      ]
+    },
+    {
+      "name": "build independent targets with a bounded jobserver",
+      "definition": "9432fab4efdcaf846592dedeadce293ca4c536f69e2a05a9be16a704b9588e44",
+      "run": [
+        {
+          "argv": ["make", "-j2"],
+          "status": 0,
+          "stdout": "",
+          "stderr": ""
+        }
+      ],
+      "files": [
+        [
+          "Makefile",
+          "file 644 time 1767323045000000000 \"all: a b c d\\na b c d:\\n\\t@printf '%s\\\\n' '$@' > $@\\n\""
+        ],
+        ["a", "file 644 \"a\\n\""],
+        ["b", "file 644 \"b\\n\""],
+        ["c", "file 644 \"c\\n\""],
+        ["d", "file 644 \"d\\n\""]
+      ]
+    },
+    {
+      "name": "build independent targets without a job limit",
+      "definition": "1a6aba497b5dac1e33d40e8b87627646f83e220fea0fecc135245dca8ab12879",
+      "run": [
+        {
+          "argv": ["make", "-j"],
+          "status": 0,
+          "stdout": "",
+          "stderr": ""
+        }
+      ],
+      "files": [
+        [
+          "Makefile",
+          "file 644 time 1767323045000000000 \"all: a b c d\\na b c d:\\n\\t@printf '%s\\\\n' '$@' > $@\\n\""
+        ],
+        ["a", "file 644 \"a\\n\""],
+        ["b", "file 644 \"b\\n\""],
+        ["c", "file 644 \"c\\n\""],
+        ["d", "file 644 \"d\\n\""]
+      ]
+    },
+    {
+      "name": "continue independent work after a failed recipe",
+      "definition": "f6017449547b56543a13023f4d7add6efaea6e65a04b038dc1f7f12f584dc1f4",
+      "run": [
+        {
+          "argv": ["make", "-k"],
+          "status": 2,
+          "stdout": "",
+          "stderr": "make: *** [Makefile:3: bad] Error 3\nmake: Target 'all' not remade because of errors.\n"
+        }
+      ],
+      "files": [
+        [
+          "Makefile",
+          "file 644 time 1767323045000000000 \"all: bad good\\nbad:\\n\\t@exit 3\\ngood:\\n\\t@echo kept > $@\\n\""
+        ],
+        ["good", "file 644 \"kept\\n\""]
+      ]
+    },
+    {
+      "name": "remove the partial target on error and stop",
+      "definition": "23426e7ff1aff102c7df827dd0a6942c3c495486bd27322c357ee5eb2298eb4f",
+      "run": [
+        {
+          "argv": ["make"],
+          "status": 2,
+          "stdout": "",
+          "stderr": "make: *** [Makefile:4: bad] Error 9\nmake: *** Deleting file 'bad'\n"
+        }
+      ],
+      "files": [
+        [
+          "Makefile",
+          "file 644 time 1767323045000000000 \".DELETE_ON_ERROR:\\nall: bad next\\nbad:\\n\\t@echo partial > $@; exit 9\\nnext:\\n\\t@echo unexpected\\n\""
+        ]
+      ]
+    },
+    {
+      "name": "write binary output to a name with spaces",
+      "definition": "f6b56adc315d4e25de43ecaf8f8f96a93b1525d047a0273f95a7ac6c2a621bda",
+      "run": [
+        {
+          "argv": ["make", "out file"],
+          "status": 0,
+          "stdout": "",
+          "stderr": ""
+        }
+      ],
+      "files": [
+        [
+          "Makefile",
+          "file 644 time 1767323045000000000 \"out\\\\ file:\\n\\t@printf '\\\\000\\\\377end' > '$@'\\n\""
+        ],
+        ["out file", "file 644 \"\\u0000ÿend\""]
+      ]
+    }
+  ]
+}
