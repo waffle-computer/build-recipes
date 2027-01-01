@@ -19,47 +19,39 @@ type ProgramCases = Readonly<Partial<Record<OneTbbTest, readonly string[]>>>
 const EVERY_CASE = "*"
 
 /**
- * Cases that start more threads than the runtime gives a process (32) and pass with the reduced
- * counts of the program's low-workload build, where they run instead. In that build the threads of
- * a loop wait for each other before they start, so they do contend.
+ * Cases that start more threads than the runtime gives a process (128), or that take minutes with
+ * upstream's count. They pass with the reduced counts of the program's low-workload build, where
+ * they run instead. In that build the threads of a loop wait for each other before they start, so
+ * they do contend.
  */
 const LOW_WORKLOAD_CASES = {
-  // TestReaderWriterLock upgrades and downgrades under contention: 4 threads instead of 100.
-  conformance_mutex: ["ISO interface test", "Shared mutexes (reader/writer) test"],
-  // 16 threads instead of 256. With 32, they and oneTBB's own workers pass the limit.
+  // TestReaderWriterLock upgrades and downgrades under contention: 4 threads instead of 100. With
+  // 100, one of three runs took over 150 s.
+  conformance_mutex: ["Shared mutexes (reader/writer) test"],
+  // 32 threads instead of 256.
   test_collaborative_call_once: ["handles exceptions - stress test"],
-  // 32 threads instead of 128.
-  test_concurrent_vector: ["testing find primes"],
 } as const satisfies Readonly<Record<OneTbbLowWorkloadTest, readonly string[]>>
 
 /**
- * Cases that need more than the runtime's 32 threads per process and have no low-workload build
+ * Cases that need more than the runtime's 128 threads per process and have no low-workload build
  * that passes everywhere. A thread counts until it exits, joined or not. Past the limit thread
  * creation fails with EAGAIN, and the case throws, aborts, hangs or fails a check.
  *
- * oneTBB starts a worker per CPU, so a host with many CPUs brings the remaining cases of
- * test_resumable_tasks and test_task_arena past the limit too. The README gives the CPU count.
+ * oneTBB starts a worker per CPU, so a host with many CPUs can bring more cases past the limit. The
+ * README gives the CPU count.
  */
 const THREAD_LIMIT_CASES = {
-  // 256 threads. With 32 in the low-workload build it still passed only 1 of 7 runs.
+  // 256 threads.
   test_collaborative_call_once: ["only calls once - stress test"],
   // 300 threads each. With 30, "Limited parallelism" takes 90 s on 4 CPUs and over 150 s on 28;
   // "Parallel read-write tests" takes 70 s on 4 CPUs and aborts on 28.
   test_overwrite_node: ["Limited parallelism"],
   test_write_once_node: ["Parallel read-write tests"],
   // Resumable tasks use the thread-based fallback on WASI: every suspended task parks a thread.
+  // Both still run after 150 s on 4 CPUs.
   test_resumable_tasks: ["Nested arena", "Nested test for suspend and resume"],
-  // How many tasks are suspended at once depends on the CPU count. The first passed 99 of 100 runs
-  // on 4 CPUs and none of 10 on 28; the second passed all 400 on 4, 8 and 28 CPUs and none of 150
-  // on one.
-  test_task: ["Isolation + resumable tasks"],
-  conformance_resumable_tasks: ["Parallel test"],
-  test_task_arena: [
-    // An arena that waits for 255 workers; the low-workload build's 23 pass on 4 CPUs, not on 28.
-    "Default workers limit",
-    // Bunches of detached threads beside the arena's workers, in both builds.
-    "Multiple waits",
-  ],
+  // An arena that waits for 255 workers; the low-workload build's 23 pass on 4 CPUs, not on 28.
+  test_task_arena: ["Default workers limit"],
 } as const satisfies ProgramCases
 
 /**
@@ -94,6 +86,15 @@ const WORKER_CHURN_CASES = {
 } as const satisfies ProgramCases
 
 /**
+ * A case that is right and fails now and then, in 4 of 13 runs of CI. The monotonic clocks of two
+ * threads can be a few microseconds apart, so the later of two readings can be the smaller one.
+ * waffle-computer/kernel#2710 repairs that. Remove this list with the first runtime that has it.
+ */
+const CLOCK_ORDER_CASES = {
+  test_tick_count: ["Test for subtracting calls to tick_count from different threads"],
+} as const satisfies ProgramCases
+
+/**
  * Programs with no doctest case to run here, checked by exit status alone. test_tbb_version is a
  * compile-time check. The only cases of the other two need setrlimit (test_eh_thread) and CPU
  * affinity (test_hw_concurrency), which WASI lacks.
@@ -110,6 +111,7 @@ const EXCLUSIONS: readonly ProgramCases[] = [
   THREAD_LIMIT_CASES,
   SLOW_THREAD_CREATION_CASES,
   WORKER_CHURN_CASES,
+  CLOCK_ORDER_CASES,
 ]
 
 /** doctest splits filters on commas; a literal comma in a test-case name is escaped. */

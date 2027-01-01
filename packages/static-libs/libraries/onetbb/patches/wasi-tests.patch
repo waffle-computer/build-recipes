@@ -32,7 +32,7 @@
          # TODO: Fix for MIPS
          tbb_add_test(SUBDIR tbb NAME test_tbb_fork DEPENDENCIES TBB::tbb)
      endif()
-@@ -629,8 +632,19 @@
+@@ -629,8 +632,17 @@
      # TODO: add conformance tests for graph_node, continue_msg, tagged_msg, copy_body, input_port, output_port, make_edge, remove_edge
      tbb_add_test(SUBDIR conformance NAME conformance_graph DEPENDENCIES TBB::tbb)
  
@@ -43,8 +43,6 @@
 +        target_compile_definitions(conformance_mutex_low_workload PRIVATE TBB_TEST_LOW_WORKLOAD)
 +        tbb_add_test(SUBDIR tbb NAME test_collaborative_call_once SUFFIX low_workload DEPENDENCIES TBB::tbb)
 +        target_compile_definitions(test_collaborative_call_once_low_workload PRIVATE TBB_TEST_LOW_WORKLOAD)
-+        tbb_add_test(SUBDIR tbb NAME test_concurrent_vector SUFFIX low_workload DEPENDENCIES TBB::tbb)
-+        target_compile_definitions(test_concurrent_vector_low_workload PRIVATE TBB_TEST_LOW_WORKLOAD)
 +    endif()
 +
      # HWLOC related conformance
@@ -158,14 +156,3 @@
      M mutex;
      utils::NativeParallelFor(N, GRAIN, [&] (int) {
          typename M::scoped_lock l(mutex, /*write=*/false);
---- a/test/tbb/test_collaborative_call_once.cpp
-+++ b/test/tbb/test_collaborative_call_once.cpp
-@@ -285,7 +285,7 @@
- //! \brief \ref error_guessing \ref stress
- TEST_CASE("handles exceptions - stress test") {
- #if TBB_TEST_LOW_WORKLOAD
--    constexpr std::size_t N = 32;
-+    constexpr std::size_t N = 16; // leaves room for oneTBB's workers under the 32-thread limit
- #elif __TBB_x86_32 || __arm__ || __ANDROID__
-     // Some C++ implementations allocate 8MB stacks for std::thread on 32 bit platforms
-     // that makes impossible to create more than ~500 threads.
