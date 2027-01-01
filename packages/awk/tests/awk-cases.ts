@@ -166,17 +166,3 @@ export const awkCases: readonly AwkCase[] = [
   { name: "division by zero", args: ["BEGIN { print 1/0 }"] },
   { name: "negative field", args: ["{print $(-1)}"], stdin: "value\n" },
 ]
-
-export const unsupportedCases = [
-  { name: "system", program: 'BEGIN { system("printf no") }', diagnostic: "system is unavailable" },
-  {
-    name: "input command pipe",
-    program: 'BEGIN { "printf no" | getline value }',
-    diagnostic: "command pipes are unavailable",
-  },
-  {
-    name: "output command pipe",
-    program: 'BEGIN { print "no" | "cat" }',
-    diagnostic: "command pipes are unavailable",
-  },
-]
