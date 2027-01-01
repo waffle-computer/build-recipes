@@ -20,7 +20,12 @@ function unexpected(changes: Readonly<Record<string, string>>) {
 
 test("the report accepts the known differences", () => {
   assert.deepEqual(unexpected({}), [])
-  assert.deepEqual(unexpected({ "features/grouped_targets": "FAILED (18/19 passed)" }), [])
+})
+
+test("the report rejects even one failed grouped target check", () => {
+  assert.deepEqual(unexpected({ "features/grouped_targets": "FAILED (18/19 passed)" }), [
+    "features/grouped_targets",
+  ])
 })
 
 test("the report doesn't accept a test file that dies after checks that passed", () => {

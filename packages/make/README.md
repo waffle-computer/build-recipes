@@ -14,7 +14,7 @@ When Ctrl-C or another signal comes from outside to its whole process group, mak
 
 ## Run upstream's tests
 
-`bun run --cwd packages/make test:upstream BUNDLES_DIR` runs the tests of GNU make that its Perl driver has for features, functions, options, targets, variables and the rest. The driver runs on Linux and each `make` runs on Waffle, with the bundles of make, dash and coreutils from `BUNDLES_DIR`. 1,397 of 1,422 checks pass. [The report](tests/upstream/report.ts) names the files of the other 25 with their causes, and the command fails when a file has any other number of failures. One more check, in `features/grouped_targets`, fails now and then because of `touch` from coreutils. `features/load`, `features/loadapi` and `functions/guile` are skipped, because this build leaves those parts out.
+`bun run --cwd packages/make test:upstream BUNDLES_DIR` runs the tests of GNU make that its Perl driver has for features, functions, options, targets, variables and the rest. The driver runs on Linux and each `make` runs on Waffle, with the bundles of make, dash and coreutils from `BUNDLES_DIR`. 1,397 of 1,422 checks pass. [The report](tests/upstream/report.ts) names the files of the other 25 with their causes, and the command fails when a file has any other number of failures. `features/load`, `features/loadapi` and `functions/guile` are skipped, because this build leaves those parts out.
 
 ## Record Linux results
 

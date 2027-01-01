@@ -7,13 +7,6 @@ interface Difference {
 
 const DIFFERENCES: readonly Difference[] = [
   { test: "features/archives", failing: [15], cause: "They need `ar`" },
-  // This ends when `touch` dates files by asking for "now", as on Linux, instead of reading the clock
-  // itself. Remove the entry then, so that no check may fail here.
-  {
-    test: "features/grouped_targets",
-    failing: [0, 1],
-    cause: "`touch` from coreutils can date a file up to 0.6 ms ahead, which makes a newer file look older",
-  },
   { test: "features/jobserver", failing: [1], cause: "A mounted host folder can't hold a FIFO" },
   {
     test: "features/temp_stdin",
