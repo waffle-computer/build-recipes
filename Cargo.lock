@@ -2077,6 +2077,7 @@ dependencies = [
  "libc",
  "parse_datetime",
  "rustix",
+ "tempfile",
  "thiserror",
  "uucore 0.13.0",
  "windows-sys",

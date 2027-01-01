@@ -14,7 +14,7 @@
   },
   "upstreamManifestSha256": "a14cee1ad8d26865b976567fc9b70602a0bdd0c9a9f8802cb789ce5c4cf5d82c",
   "files": {
-    "Cargo.toml": "010ad51b567ab96974d1d1171517382ca6aa2eb228ed5b32ab849f19ab5eed16",
+    "Cargo.toml": "254b294d3bf89bff0c7453c7784286575a365699a4349c1b2f7333351baf3d30",
     "LICENSE": "29953405eaa3dcc41c37d1621d55b6a47eee93e05613e439e73295029740b10c",
     "locales/en-US.ftl": "575034f9c3c201571a60928d66c358cbb6679049adbfbfc80d09e14d34fd17b0",
     "locales/fr-FR.ftl": "bca5774ddce6fe8c59b6ffc166a53f13b4b41319feeee28c156c6e2e6b1a78f5",
