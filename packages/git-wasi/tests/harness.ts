@@ -21,8 +21,8 @@ import {
   type Runtime,
   type SpawnCommandOptions,
 } from "@waffle-os/runtime"
-import { defineProgramPackage } from "@waffle-os/runtime/programs"
-import { serveCopies } from "../../../tools/acceptance/copies-server.ts"
+import { defineProgramPackage, type ProgramPackage } from "@waffle-os/runtime/programs"
+import { serveCopies, type CopiesServer } from "../../../tools/acceptance/copies-server.ts"
 import { runCountingTasks, type CountedRun } from "../../../tools/acceptance/task-count.ts"
 import { loadStagedProgramPackage } from "../../../tools/family-runtime-helpers.ts"
 import { gitWasiPackageRoot, nativeGitBinary } from "../scripts/build-git-wasi.ts"
@@ -743,11 +743,9 @@ async function executeWaffleScenarioSteps(
   return outcomes
 }
 
-async function runWaffleScenario(
-  scenario: GitScenario,
-  fixtures: BuiltFixtures,
-  mode: MaintenanceModeValue,
-): Promise<{ readonly outcomes: StepOutcome[]; readonly copies: string[] }> {
+export async function withStagedGit<T>(
+  run: (runtime: Runtime, git: ProgramPackage, server: CopiesServer) => Promise<T>,
+): Promise<T> {
   const server = await serveCopies(GIT_DIST)
   const runtime = createRuntime()
   try {
@@ -757,6 +755,19 @@ async function runWaffleScenario(
       programs: [{ id: "git", path: "/usr/bin/git", aliases: ["/bin/git"] }],
       copiesAddress: server.address,
     })
+    return await run(runtime, git, server)
+  } finally {
+    await runtime.dispose()
+    await server.stop()
+  }
+}
+
+async function runWaffleScenario(
+  scenario: GitScenario,
+  fixtures: BuiltFixtures,
+  mode: MaintenanceModeValue,
+): Promise<{ readonly outcomes: StepOutcome[]; readonly copies: string[] }> {
+  return withStagedGit(async (runtime, git, server) => {
     await runtime.programs.onDemand(git, makeFixturePackage(fixtures))
     await runtime.filesystem.mkdirp("/repo")
     await runtime.filesystem.mkdirp("/home")
@@ -767,10 +778,7 @@ async function runWaffleScenario(
     await runtime.filesystem.chmod(`/usr/bin/${FixtureName.NOEXEC}`, FILE_MODE)
     const outcomes = await executeWaffleScenarioSteps(runtime, scenario.steps, fixtures, mode)
     return { outcomes, copies: server.requested() }
-  } finally {
-    await runtime.dispose()
-    await server.stop()
-  }
+  })
 }
 
 const NATIVE_PTY_PYTHON = `
@@ -1056,6 +1064,8 @@ function runNativeGitStep(
     ...step.env,
     PATH: `${fixtures.nativeBinDir}:${dirname(nativeGitBinary)}:/usr/bin:/bin`,
     GIT_EXEC_PATH: dirname(nativeGitBinary),
+    // A scratch directory inside a checkout must not inherit its config or object database.
+    GIT_CEILING_DIRECTORIES: root,
     ...(captureTrace2 ? { GIT_TRACE2_EVENT: tracePath } : {}),
     ...(markerPath ? { PAGER_MARKER_PATH: markerPath } : {}),
   }

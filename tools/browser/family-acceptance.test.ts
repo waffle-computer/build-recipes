@@ -208,7 +208,7 @@ describe("family browser scope isolation for git-wasi synthetic /bin/sh helper",
     expect(gitOnly.isolated.map((entry) => entry.family)).toEqual([FAMILY.GIT_WASI])
   })
 
-  test("isolates all four git-wasi cases from a shared-VFS /bin/sh program while preserving case order and helper fetches", async () => {
+  test("isolates all five git-wasi cases from a shared-VFS /bin/sh program while preserving case order and helper fetches", async () => {
     const { assets, sharedShellFamily, gitFamily, grepFamily } = buildTestFixtures()
 
     // Baseline proof: installing both /bin/sh owners into one shared runtime collides.
@@ -237,7 +237,7 @@ describe("family browser scope isolation for git-wasi synthetic /bin/sh helper",
     const realGitCaseNames = acceptanceCasesForFamilies([FAMILY.GIT_WASI]).map(
       (entry) => entry.name,
     )
-    expect(realGitCaseNames).toHaveLength(4)
+    expect(realGitCaseNames).toHaveLength(5)
 
     const observedAssetPaths: string[] = []
     const runtimeIdsByCase = new Map<string, object>()
@@ -274,6 +274,14 @@ describe("family browser scope isolation for git-wasi synthetic /bin/sh helper",
         run: async (session) => {
           runtimeIdsByCase.set(realGitCaseNames[3]!, session.runtime)
           await expectCommandExitCode(session, "/hooks/pre-commit", GIT_HOOK_EXIT_CODE)
+        },
+      },
+      {
+        name: realGitCaseNames[4]!,
+        family: FAMILY.GIT_WASI,
+        run: async (session) => {
+          runtimeIdsByCase.set(realGitCaseNames[4]!, session.runtime)
+          await expectCommandExitCode(session, "/usr/bin/git", GIT_MAIN_EXIT_CODE)
         },
       },
     ]
@@ -325,7 +333,7 @@ describe("family browser scope isolation for git-wasi synthetic /bin/sh helper",
     expect(result.runtimeCount).toBe(2)
     expect(result.disposed).toBe(true)
 
-    // Shared cases share one runtime; all 4 git-wasi cases share one distinct isolated runtime.
+    // Shared cases share one runtime; all 5 git-wasi cases share one distinct isolated runtime.
     const sharedRuntime = runtimeIdsByCase.get(sharedBeforeCase.name)
     const gitRuntime = runtimeIdsByCase.get(realGitCaseNames[0]!)
     expect(sharedRuntime).toBeDefined()
@@ -341,7 +349,7 @@ describe("family browser scope isolation for git-wasi synthetic /bin/sh helper",
     expect(result.fetchedPrograms).toEqual(["git", "shared-sh", "grep", "git"])
   }, 30_000)
 
-  test("single-family git-wasi runs in one isolated runtime with all four cases and helpers", async () => {
+  test("single-family git-wasi runs in one isolated runtime with all five cases and helpers", async () => {
     const { assets, gitFamily } = buildTestFixtures()
     const realGitCaseNames = acceptanceCasesForFamilies([FAMILY.GIT_WASI]).map(
       (entry) => entry.name,
@@ -370,6 +378,11 @@ describe("family browser scope isolation for git-wasi synthetic /bin/sh helper",
         name: realGitCaseNames[3]!,
         family: FAMILY.GIT_WASI,
         run: (session) => expectCommandExitCode(session, "/hooks/pre-commit", GIT_HOOK_EXIT_CODE),
+      },
+      {
+        name: realGitCaseNames[4]!,
+        family: FAMILY.GIT_WASI,
+        run: (session) => expectCommandExitCode(session, "/usr/bin/git", GIT_MAIN_EXIT_CODE),
       },
     ]
 
