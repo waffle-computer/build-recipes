@@ -1,4 +1,3 @@
-import { gzipSync } from "node:zlib"
 import type { LinuxCase } from "../../../tools/acceptance/linux-cases.ts"
 
 const people = [
@@ -10,6 +9,11 @@ const people = [
   "Zoë,Paris,,2021-01-15",
   "",
 ].join("\n")
+
+/** `people` after gzip. The browser tests read this file too, and they have no gzip that always gives the same bytes. */
+const zipped = Uint8Array.fromBase64(
+  "H4sIAAAAAAAAAzWMQQrCMBBF9zlFmfUMJKnVumw3ClZx40J3YxskVieQVMQzeQwvJhFcfXjv8YXvDns/vZAvDq/BixtUMzBCF2QIgsVhA1jO0Wo7I23JLtUqcu8Qdu5ZHEMcAesq65KMpdIo6Lw8UgF5AQDX7pa8jB6rX/Z/aTmeOTJCG9IURG0bQFvnwpJekDbqFD5v3HP0CTM2pA2ZSn0BKJtXNLMAAAA=",
+)
 
 const ages = "name,team\nAda,red\nGrace,blue\nKen,red\nAda,green\n"
 
@@ -231,9 +235,9 @@ export const cases: readonly LinuxCase[] = [
   {
     name: "gzip input by name and by option",
     files: {
-      "people.csv.gz": gzipSync(people),
-      people: gzipSync(people),
-      "broken.csv.gz": gzipSync(people).subarray(0, 60),
+      "people.csv.gz": zipped,
+      people: zipped,
+      "broken.csv.gz": zipped.subarray(0, 60),
     },
     run: [
       { argv: ["xan", "count", "people.csv.gz"] },
