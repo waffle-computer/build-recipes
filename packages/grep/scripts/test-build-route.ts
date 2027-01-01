@@ -5,6 +5,7 @@ import { tmpdir } from "node:os"
 import { resolve } from "node:path"
 import { test } from "node:test"
 import { runtimeBuildInputs, type WasiGuestVerification } from "@waffle-os/runtime/tooling"
+import { PROGRAM_STACK_LINK_FLAG } from "../../../tools/program-stack.ts"
 import {
   createReceiptedWasiRecipe,
   expectedCompileFlags,
@@ -72,7 +73,12 @@ test("grep builds pinned FreeBSD grep against the shared patched WASI sysroot", 
       "-Wl,--max-memory=268435456",
       "-o",
       resolve(releaseDir, "grep.wasm"),
-    ].concat(expectedCompileFlags, sourceFiles, [fixture.config.processObject], expectedCLinkFlags),
+    ].concat(
+      expectedCompileFlags,
+      sourceFiles,
+      [PROGRAM_STACK_LINK_FLAG, fixture.config.processObject],
+      expectedCLinkFlags,
+    ),
     cwd: scratch,
   })
   assert.deepEqual(checks, [
