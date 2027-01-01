@@ -1064,6 +1064,8 @@ function runNativeGitStep(
     ...step.env,
     PATH: `${fixtures.nativeBinDir}:${dirname(nativeGitBinary)}:/usr/bin:/bin`,
     GIT_EXEC_PATH: dirname(nativeGitBinary),
+    // A scratch directory inside a checkout must not inherit its config or object database.
+    GIT_CEILING_DIRECTORIES: root,
     ...(captureTrace2 ? { GIT_TRACE2_EVENT: tracePath } : {}),
     ...(markerPath ? { PAGER_MARKER_PATH: markerPath } : {}),
   }
