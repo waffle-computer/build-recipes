@@ -239,7 +239,7 @@ function parseGitLsTreeZ(output: string): GitTreeBlob[] {
   return records.toSorted((left, right) => left.path.localeCompare(right.path))
 }
 
-function readCommitBlobs(
+export function readCommitBlobs(
   repoRoot: string,
   commit: string,
   paths: readonly string[] = [],

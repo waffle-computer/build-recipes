@@ -39,7 +39,7 @@ import {
   assertPositiveSafeInt,
   parseStrictJson,
 } from "../tools/json-strict.ts"
-import { sourceDirections } from "../tools/notices/public-notices.ts"
+import { assertNoticesNameSource } from "../tools/notices/public-notices.ts"
 import {
   pinnedUpstreamArchivesForReleaseFamily,
   upstreamArchiveEntryPath,
@@ -663,16 +663,6 @@ function verifyFamilySourceArchiveAsData(
   return { archivePath, receipt }
 }
 
-/** Whoever has a program's notices must be able to find its source. */
-function assertNoticesNameSource(bundle: VerifiedFamilyBundle): void {
-  const { family, releaseTag } = bundle.manifest
-  const notices = readFileSync(join(bundle.publicDir, `${family}-NOTICES.txt`), "utf8")
-  assert.ok(
-    notices.startsWith(sourceDirections(family, releaseTag)),
-    `${family}-NOTICES.txt does not say where the source of release ${String(releaseTag)} is`,
-  )
-}
-
 function buildCanonicalReleasePrograms(bundle: VerifiedFamilyBundle): readonly ReleaseProgram[] {
   const byId = new Map(bundle.manifest.programs.map((program) => [program.id, program]))
   return RELEASE_PROGRAMS[bundle.manifest.family].map((programId) => {
@@ -1062,7 +1052,11 @@ export function assembleProgramRelease(options: AssembleReleaseOptions): Assembl
       expectedSourceTree,
       `Bundle ${family} sourceTree disagrees with tagged Git tree`,
     )
-    assertNoticesNameSource(bundle)
+    assertNoticesNameSource(
+      family,
+      readFileSync(join(bundle.publicDir, `${family}-NOTICES.txt`), "utf8"),
+      { repoRoot, sourceCommit, releaseTag: bundle.manifest.releaseTag },
+    )
     const spdxObj = spdxByFamily.get(family)!
     const verifiedSource = verifyFamilySourceArchiveAsData(
       bundle,

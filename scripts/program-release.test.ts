@@ -810,7 +810,11 @@ async function runAssemblyDeterminismAndTamperChecks(): Promise<void> {
     const awkSourceTree = runGit(REPO_ROOT, ["rev-parse", `${sourceCommit}:packages/awk`])
     writeFileSync(
       join(publicDir, "awk-NOTICES.txt"),
-      sourceDirections(FAMILY.AWK, "programs-v0.0.99") + wasiLibcNotices(),
+      sourceDirections(FAMILY.AWK, {
+        repoRoot: REPO_ROOT,
+        sourceCommit,
+        releaseTag: "programs-v0.0.99",
+      }) + wasiLibcNotices(),
     )
 
     const licenseMeta = FAMILY_LICENSE_METADATA.awk

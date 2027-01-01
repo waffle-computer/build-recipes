@@ -398,7 +398,7 @@ function assertPublicArtifactBinding(
   const base = basename(relPath)
   if (EVIDENCE_JSON_PATTERN.test(base)) return
   const publicName = publicFilename(options.family, relPath)
-  const bytes = publicBytes(options.family, relPath, admittedBytes, options.releaseTag)
+  const bytes = publicBytes(options.family, relPath, admittedBytes, options)
   const declared = publicByFilename.get(publicName)
   assert.ok(declared, `Admitted file "${relPath}" (${publicName}) missing from publicArtifacts`)
   assert.equal(
