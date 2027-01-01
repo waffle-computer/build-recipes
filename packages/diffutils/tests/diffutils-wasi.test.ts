@@ -1,3 +1,4 @@
+import artifacts from "../package-artifacts.json" with { type: "json" }
 import { ownCases } from "./acceptance.ts"
 import assert from "node:assert/strict"
 import { test } from "bun:test"
@@ -13,10 +14,7 @@ import { loadStagedProgramPackage } from "../../../tools/family-runtime-helpers.
 const diffutils = loadStagedProgramPackage({
   name: "diffutils",
   distDir: new URL("../dist", import.meta.url).pathname,
-  programs: [
-    { id: "diff", path: "/usr/bin/diff", aliases: ["/bin/diff"] },
-    { id: "cmp", path: "/usr/bin/cmp", aliases: ["/bin/cmp"] },
-  ],
+  programs: artifacts.programs,
 })
 import { diffutilsCases, fixtureFiles, type DiffutilsCase } from "./cases.ts"
 import { readOracle } from "./oracle.ts"
@@ -166,8 +164,8 @@ test("optional GNU diffutils catalog loads lazily and runs through Waffle", asyn
   })
   try {
     await runtime.programs.ready
-    assert.equal(runtime.programs.get("diff")?.state.kind, "registered")
-    assert.equal(runtime.programs.get("cmp")?.state.kind, "registered")
+    for (const { id } of artifacts.programs)
+      assert.equal(runtime.programs.get(id)?.state.kind, "registered")
     await runFamilyAcceptance({
       runtime,
       packages: [],
