@@ -19,9 +19,10 @@ names in UTF-8.
 
 ## Limits
 
-CP932 lacks the characters that NEC and IBM added, such as `①`, `㈱` and `髙`. At
-the first name with one of them unzip stops with `Pathname cannot be converted
-from CP932 to current locale`, exits with 1 and leaves out the members after it.
+The C library's CP932 lacks the characters that NEC and IBM added, such as `①`,
+`㈱` and `髙`. At the first name with one of them unzip stops with `Pathname
+cannot be converted from CP932 to current locale`, exits with 1 and leaves out
+the members after it.
 
 Traditional ZIP encryption works, with `-P` or a password typed at the prompt.
 AES needs a crypto library that this build doesn't have: unzip stops with

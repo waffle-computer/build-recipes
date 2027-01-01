@@ -15,7 +15,7 @@ Several processes can use one database. They exclude each other with `fcntl` loc
 ## Differences from Linux
 
 - **Write-ahead log.** Processes can't share memory for its index, so `PRAGMA journal_mode=wal` answers `delete` and the database keeps its rollback journal. [Opening a database in WAL mode](#opening-a-database-in-wal-mode) tells how to convert one that comes from elsewhere.
-- **Long patterns.** `LIKE` and `GLOB` take patterns of up to 2,048 bytes, against 50,000 on Linux, and answer `LIKE or GLOB pattern too complex` to longer ones, even with few wildcards. SQLite recurses once per wildcard, and thousands of them exhaust a browser's stack.
+- **Long patterns.** `LIKE` and `GLOB` take patterns of up to 2,048 bytes, against 50,000 on Linux, and answer `LIKE or GLOB pattern too complex` to longer ones, even with few wildcards. SQLite can recurse once per wildcard, and thousands of them exhaust a browser's stack.
 - **Journal permissions.** SQLite doesn't copy the database's mode and owner to its journal on WASI. With a umask of `022`, a database with mode `0666` gets a journal with mode `0644`, where Linux gives it `0666`.
 - **Pipes to commands.** SQLite leaves them out of every WASI build: `.output |command` and `.import "|command"` say so. `.shell` works when a shell is installed.
 - **`.timer`** shows elapsed time as user time.
