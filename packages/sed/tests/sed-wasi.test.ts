@@ -8,11 +8,14 @@ import { createRuntime } from "@waffle-os/runtime"
 import { wasiCommandPath } from "@waffle-os/runtime/tooling"
 import { launcherPackage } from "../../../tools/acceptance/launcher.ts"
 import {
-  withProgramAcceptance,
+  runFamilyAcceptance,
   type FamilyAcceptanceSession,
 } from "../../../tools/acceptance/session.ts"
 import { loadStagedProgramPackage } from "../../../tools/family-runtime-helpers.ts"
 import { admitProgramArtifacts } from "../../../tools/program-admission.ts"
+import { FAMILY } from "../../../tools/release-schema.ts"
+import artifacts from "../package-artifacts.json" with { type: "json" }
+import { sedAcceptanceCases } from "./acceptance.ts"
 import { DELIMITER_CASES } from "./replacement-delimiter-cases.ts"
 
 const root = resolve(import.meta.dirname, "../../..")
@@ -69,7 +72,7 @@ function execSed(
   })
 }
 
-test("sed native WASI harness resolves relative files and scripts via runtime_fs.getcwd regardless of PWD", () => {
+test("sed native WASI harness resolves relative files and scripts regardless of PWD", () => {
   const guest = resolve(packageRoot, "dist/sed.wasm")
   const scratch = mkdtempSync(resolve(scratchBase(), "waffle-sed-harness-"))
   try {
@@ -104,16 +107,6 @@ test("sed native WASI harness resolves relative files and scripts via runtime_fs
       assert.equal(ioResult.stdout, "WRITTEN\nextra\nbeta\n")
       assert.equal(readFileSync(resolve(workdir, outName), "utf8"), "WRITTEN\n")
     }
-
-    const rejected = runNativeHarness(
-      guest,
-      scratch,
-      "/workspace/café",
-      ["-i", "s/alpha/NO/", "input.txt"],
-      [],
-    )
-    assert.equal(rejected.status, 1)
-    assert.match(rejected.stderr, /in-place editing is not supported/)
   } finally {
     rmSync(scratch, { recursive: true, force: true })
   }
@@ -181,9 +174,9 @@ async function verifyAdmittedSedCases(session: FamilyAcceptanceSession) {
   }
 }
 
-test("admitted sed performs relative worker reads, scripts and writes with absent and forged PWD", async () => {
+test("admitted sed matches Linux and resolves relative paths with absent and forged PWD", async () => {
   const admitted = admitProgramArtifacts(packageRoot, {
-    family: "sed",
+    family: FAMILY.SED,
     requireCompanions: true,
     requireWasiLibcNotice: true,
   })
@@ -192,16 +185,24 @@ test("admitted sed performs relative worker reads, scripts and writes with absen
     ["sed"],
   )
   const sedPackage = loadStagedProgramPackage({
-    name: "sed",
+    name: FAMILY.SED,
     distDir: resolve(packageRoot, "dist"),
-    programs: [{ id: "sed", path: "/usr/bin/sed", aliases: ["/bin/sed"] }],
+    programs: artifacts.programs,
   })
   const runtime = createRuntime()
   try {
-    await withProgramAcceptance(
-      { runtime, packages: [sedPackage], launcher: launcherPackage() },
-      verifyAdmittedSedCases,
-    )
+    await runFamilyAcceptance({
+      runtime,
+      packages: [sedPackage],
+      launcher: launcherPackage(),
+      cases: sedAcceptanceCases
+        .filter(({ needs }) => !needs)
+        .concat({
+          family: FAMILY.SED,
+          name: "relative reads and writes with absent and forged PWD",
+          run: verifyAdmittedSedCases,
+        }),
+    })
   } finally {
     await runtime.dispose()
   }

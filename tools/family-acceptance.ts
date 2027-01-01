@@ -6,6 +6,7 @@ import { awkProcessCases } from "../packages/awk/tests/acceptance.ts"
 import { gzipAcceptanceCases } from "../packages/gzip/tests/acceptance.ts"
 import { lessAcceptanceCases } from "../packages/less/tests/acceptance.ts"
 import { patchAcceptanceCases } from "../packages/patch/tests/acceptance.ts"
+import { sedAcceptanceCases } from "../packages/sed/tests/acceptance.ts"
 import { asyncioCase } from "../packages/python/test/asyncio-case.ts"
 import { sqlite3AcceptanceCases } from "../packages/sqlite3/tests/acceptance.ts"
 import { treeAcceptanceCases } from "../packages/tree/tests/acceptance.ts"
@@ -266,7 +267,10 @@ async function runRipgrepAcceptance(session: FamilyAcceptanceSession): Promise<v
 }
 
 async function runSedAcceptance(session: FamilyAcceptanceSession): Promise<void> {
-  const replace = stdinCommandRequest(["sed", "s/world/waffle/g"], "hello world\n")
+  const replace = {
+    ...stdinCommandRequest(["sed", "s/world/waffle/g"], "hello world\n"),
+    executable: "/bin/sed",
+  }
   expectExecution(await session.exec(replace), 0, "hello waffle\n")
 }
 
@@ -562,6 +566,7 @@ export const CANONICAL_FAMILY_ACCEPTANCE_CASES: readonly FamilyAcceptanceCase[] 
     gzipAcceptanceCases,
     lessAcceptanceCases,
     patchAcceptanceCases,
+    sedAcceptanceCases,
     TAIL_FAMILY_ACCEPTANCE_CASES,
     sqlite3AcceptanceCases,
     treeAcceptanceCases,

@@ -566,11 +566,11 @@ export const QUALIFICATION_POLICY_BY_FAMILY: Readonly<
   }),
   [FAMILY.SED]: hostedRunPolicy({
     family: FAMILY.SED,
-    programId: "sed",
+    programId: FAMILY.SED,
     path: "/usr/bin/sed",
     argv: ["--version"],
     expectedStatus: 0,
-    expectedStdoutContains: "sed",
+    expectedStdoutContains: "sed (GNU sed) 4.9",
   }),
   [FAMILY.SQLITE3]: hostedRunPolicy({
     family: FAMILY.SQLITE3,

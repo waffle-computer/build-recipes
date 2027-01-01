@@ -395,15 +395,21 @@ export const FAMILY_LICENSE_METADATA: Readonly<Record<KnownFamily, FamilyLicense
     ],
     extraLicenseFiles: [],
   },
-  sed: {
-    declaredSpdx: "MIT",
-    packageLicenseFiles: [{ sourceRelative: "LICENSE", publicFilename: "sed-license-LICENSE.txt" }],
-    extraLicenseFiles: [
+  [FAMILY.SED]: {
+    declaredSpdx:
+      "MIT AND GPL-3.0-or-later AND GPL-2.0-or-later AND LGPL-3.0-or-later AND LGPL-2.1-or-later AND LGPL-2.0-or-later",
+    packageLicenseFiles: [
+      { sourceRelative: "LICENSE", publicFilename: "sed-license-LICENSE.txt" },
       {
-        sourceRelative: "third-party/uutils-sed/LICENSE",
-        publicFilename: "sed-license-uutils-sed-LICENSE.txt",
+        sourceRelative: "licenses/LICENSE.GPL-3.0.txt",
+        publicFilename: "sed-license-LICENSE.GPL-3.0.txt",
       },
     ],
+    // Gnulib files keep the license their own header names.
+    extraLicenseFiles: ["GPL-2.0", "LGPL-3.0", "LGPL-2.1", "LGPL-2.0"].map((name) => ({
+      sourceRelative: `licenses/LICENSE.${name}.txt`,
+      publicFilename: `sed-license-LICENSE.${name}.txt`,
+    })),
   },
   [FAMILY.SQLITE3]: {
     declaredSpdx: "BSD-3-Clause AND blessing",
@@ -493,7 +499,7 @@ export const FAMILY_BUILD_GATES: Readonly<Record<KnownFamily, readonly string[]>
     "ripgrep:build:threads",
     "ripgrep:notices",
   ],
-  sed: ["sed:build", "sed:notices"],
+  [FAMILY.SED]: ["sed:prepare", "sed:build", "sed:notices"],
   [FAMILY.SQLITE3]: ["sqlite3:prepare", "sqlite3:build", "sqlite3:notices"],
   tar: ["tar:prepare", "tar:native", "tar:build", "tar:notices"],
   [FAMILY.TREE]: ["tree:prepare", "tree:build", "tree:notices"],
@@ -618,7 +624,7 @@ export const FAMILY_RESTORE_GATES: Readonly<Record<OnboardedFamily, readonly str
   [FAMILY.PATCH]: ["patch:staged-cache:restore", "patch:prepare", "patch:notices"],
   python: ["python:staged-cache:restore", "python:prepare", "python:notices"],
   ripgrep: ["ripgrep:staged-cache:restore", "ripgrep:prepare", "ripgrep:fetch", "ripgrep:notices"],
-  sed: ["sed:staged-cache:restore", "sed:notices"],
+  [FAMILY.SED]: ["sed:staged-cache:restore", "sed:prepare", "sed:notices"],
   [FAMILY.SQLITE3]: ["sqlite3:staged-cache:restore", "sqlite3:prepare", "sqlite3:notices"],
   tar: ["tar:staged-cache:restore", "tar:prepare", "tar:notices"],
   [FAMILY.TREE]: ["tree:staged-cache:restore", "tree:prepare", "tree:notices"],
@@ -651,7 +657,7 @@ export const FAMILY_EXTRA_EVIDENCE_FILES: Readonly<Record<KnownFamily, readonly 
   [FAMILY.PATCH]: ["dist/patch.sizes.json"],
   python: [],
   ripgrep: [],
-  sed: [],
+  [FAMILY.SED]: ["dist/sed.sizes.json"],
   [FAMILY.SQLITE3]: ["dist/sqlite3.sizes.json"],
   tar: ["dist/tar.sizes.json", "dist/tar.source.json"],
   [FAMILY.TREE]: ["dist/tree.sizes.json"],
@@ -822,7 +828,7 @@ function readPackageJsonFile(repoRoot: string, family: KnownFamily, relPath: str
 
 function deriveRustRecipeUpstreams(
   repoRoot: string,
-  family: "coreutils" | "findutils" | "ripgrep" | "sed",
+  family: "coreutils" | "findutils" | "ripgrep",
 ): readonly UpstreamLicenseDeclaration[] {
   if (family === FAMILY.COREUTILS) {
     const uutils = readPackageJsonFile(
@@ -861,22 +867,12 @@ function deriveRustRecipeUpstreams(
       },
     ]
   }
-  if (family === FAMILY.RIPGREP) {
-    return [
-      {
-        name: recipe.upstream,
-        version: recipe.revision,
-        declaredSpdx: "MIT OR Unlicense",
-        licenseTextPaths: ["ripgrep-NOTICES.txt"],
-      },
-    ]
-  }
   return [
     {
       name: recipe.upstream,
       version: recipe.revision,
-      declaredSpdx: "MIT",
-      licenseTextPaths: ["sed-license-uutils-sed-LICENSE.txt"],
+      declaredSpdx: "MIT OR Unlicense",
+      licenseTextPaths: ["ripgrep-NOTICES.txt"],
     },
   ]
 }
@@ -928,12 +924,7 @@ function familyOwnUpstreams(
       },
     ]
   }
-  if (
-    family === FAMILY.COREUTILS ||
-    family === FAMILY.FINDUTILS ||
-    family === FAMILY.RIPGREP ||
-    family === FAMILY.SED
-  ) {
+  if (family === FAMILY.COREUTILS || family === FAMILY.FINDUTILS || family === FAMILY.RIPGREP) {
     return deriveRustRecipeUpstreams(repoRoot, family)
   }
   const raw = readPackageJsonFile(repoRoot, family, "sources.lock.json")
@@ -1145,6 +1136,19 @@ function familyOwnUpstreams(
         declaredSpdx: upstream.license,
         licenseTextPaths: ["GPL-3.0", "LGPL-3.0", "LGPL-2.1", "LGPL-2.0"].map(
           (name) => `gzip-license-LICENSE.${name}.txt`,
+        ),
+      },
+    ]
+  }
+  if (family === FAMILY.SED) {
+    const { upstream } = raw as SingleUpstreamLock
+    return [
+      {
+        name: upstream.name,
+        version: upstream.version,
+        declaredSpdx: upstream.license,
+        licenseTextPaths: ["GPL-3.0", "GPL-2.0", "LGPL-3.0", "LGPL-2.1", "LGPL-2.0"].map(
+          (name) => `sed-license-LICENSE.${name}.txt`,
         ),
       },
     ]

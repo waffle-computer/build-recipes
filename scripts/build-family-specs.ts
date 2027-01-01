@@ -94,7 +94,7 @@ function offlineRawRebuild(
 
 /** A family with one program. */
 function singleProgramSpec(
-  family: typeof FAMILY.BINUTILS | typeof FAMILY.BTOP | typeof FAMILY.FASTFETCH | typeof FAMILY.FILE | typeof FAMILY.GZIP | typeof FAMILY.PATCH | typeof FAMILY.SQLITE3 | typeof FAMILY.TREE,
+  family: typeof FAMILY.BINUTILS | typeof FAMILY.BTOP | typeof FAMILY.FASTFETCH | typeof FAMILY.FILE | typeof FAMILY.GZIP | typeof FAMILY.PATCH | typeof FAMILY.SED | typeof FAMILY.SQLITE3 | typeof FAMILY.TREE,
   target: WasiTarget,
 ): FamilyProducerSpec {
   return oneRouteSpec(family, target)
@@ -1177,33 +1177,7 @@ export function buildFamilySpecs(): Readonly<Record<OnboardedFamily, FamilyProdu
         },
       ],
     },
-    sed: {
-      family: "sed",
-      prepareSteps: [],
-      buildSteps: [
-        { name: "sed:build", command: "bun", args: ["run", "build"], cwd: pkgDir("sed") },
-        { name: "sed:notices", command: "bun", args: ["run", "notices"], cwd: pkgDir("sed") },
-      ],
-      postRestoreBuildSteps: [
-        { name: "sed:notices", command: "bun", args: ["run", "notices"], cwd: pkgDir("sed") },
-      ],
-      verifySteps: [
-        {
-          name: "sed:test:source",
-          command: "bun",
-          args: ["run", "test:source"],
-          cwd: pkgDir("sed"),
-        },
-        { name: "sed:test:wasi", command: "bun", args: ["run", "test:wasi"], cwd: pkgDir("sed") },
-        { name: "sed:typecheck", command: "bun", args: ["run", "typecheck"], cwd: pkgDir("sed") },
-      ],
-      rawRoutes: [
-        {
-          routeId: "sed-uutils-rust",
-          wasmPath: resolve(REPO_ROOT, ".build/sed/wasm32-wasip1/release/sed.wasm"),
-        },
-      ],
-    },
+    [FAMILY.SED]: singleProgramSpec(FAMILY.SED, wasiTarget),
     [FAMILY.SQLITE3]: singleProgramSpec(FAMILY.SQLITE3, wasiTarget),
     tar: {
       family: "tar",
