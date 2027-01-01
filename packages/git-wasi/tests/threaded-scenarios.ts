@@ -171,6 +171,11 @@ export const THREADED_SCENARIOS: readonly GitScenario[] = Object.values(EntryMas
         ],
       ),
     },
+    {
+      name: "generated configuration names match native Git",
+      area: "help",
+      steps: [git("help", "--config")],
+    },
     transportScenario(1),
     preloadBoundary(),
     {
