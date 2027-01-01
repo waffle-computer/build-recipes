@@ -591,6 +591,8 @@ describe("waffle-program-release/6 schema", () => {
     expect(() => assertSafeRelativePath("/etc/passwd", "path")).toThrow()
     expect(() => assertSafeRelativePath("a/../b", "path")).toThrow()
     expect(() => assertInstallPath("usr/bin/git", "install")).toThrow()
+    expect(() => assertInstallPath("/libexec/lessecho", "install")).toThrow()
+    expect(assertInstallPath("/usr/libexec/lessecho", "install")).toBe("/usr/libexec/lessecho")
     expect(() => assertProgramId("Bad_ID", "id")).toThrow()
 
     const dupLogicalPath = makeFullCatalogFixture()
@@ -642,6 +644,7 @@ describe("waffle-program-release/6 schema", () => {
         { family: "diffutils", category: LICENSE_POLICY.copyleft, expression: "GPL-3.0-or-later" },
         { family: "git-wasi", category: LICENSE_POLICY.copyleft, expression: "GPL-2.0-only" },
         { family: "gzip", category: LICENSE_POLICY.copyleft, expression: "GPL-3.0-or-later" },
+        { family: "less", category: LICENSE_POLICY.copyleft, expression: "GPL-3.0-or-later" },
         { family: "patch", category: LICENSE_POLICY.copyleft, expression: "GPL-3.0-or-later" },
         { family: "tree", category: LICENSE_POLICY.copyleft, expression: "GPL-2.0-or-later" },
       ]),

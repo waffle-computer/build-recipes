@@ -36,6 +36,7 @@ export const FAMILY = {
   HOSTCTL: "hostctl",
   INIT: "init",
   JQ: "jq",
+  LESS: "less",
   PATCH: "patch",
   PYTHON: "python",
   RIPGREP: "ripgrep",
@@ -65,6 +66,7 @@ export const CANONICAL_FAMILIES = [
   FAMILY.HOSTCTL,
   FAMILY.INIT,
   FAMILY.JQ,
+  FAMILY.LESS,
   FAMILY.PATCH,
   FAMILY.PYTHON,
   FAMILY.RIPGREP,
@@ -157,6 +159,7 @@ export const CANONICAL_PROGRAMS: Readonly<Record<CanonicalFamily, readonly strin
   [FAMILY.HOSTCTL]: [HOSTCTL_PROGRAM_ID],
   [FAMILY.INIT]: [INIT_PROGRAM_ID],
   jq: ["jq"],
+  [FAMILY.LESS]: [FAMILY.LESS, "lessecho"],
   [FAMILY.PATCH]: [FAMILY.PATCH],
   python: ["python"],
   ripgrep: ["rg", "rg-threads"],
@@ -167,7 +170,7 @@ export const CANONICAL_PROGRAMS: Readonly<Record<CanonicalFamily, readonly strin
   [FAMILY.UTIL_LINUX]: ["column", "rev"],
 } as const
 
-export const CANONICAL_PROGRAM_COUNT = 73
+export const CANONICAL_PROGRAM_COUNT = 75
 
 export const RELEASE_PROGRAMS: Readonly<Record<KnownFamily, readonly string[]>> = {
   ...CANONICAL_PROGRAMS,
@@ -204,6 +207,7 @@ export const COPYLEFT_OPT_IN_FAMILIES = [
   FAMILY.DASH,
   FAMILY.DIFFUTILS,
   FAMILY.GIT_WASI,
+  FAMILY.LESS,
   FAMILY.GZIP,
   FAMILY.TREE,
   FAMILY.UTIL_LINUX,
@@ -319,6 +323,7 @@ export const FAMILY_PAYLOADS: Readonly<Record<KnownFamily, readonly ReleasePaylo
   [FAMILY.HOSTCTL]: [],
   [FAMILY.INIT]: [],
   jq: [],
+  [FAMILY.LESS]: [],
   [FAMILY.PATCH]: [],
   [FAMILY.PYTHON]: [{ name: PYTHON_STDLIB_PAYLOAD, mountPath: "/" }],
   ripgrep: [],
@@ -350,6 +355,7 @@ export const FAMILY_PAYLOAD_REQUIRES: Readonly<
   [FAMILY.HOSTCTL]: [],
   [FAMILY.INIT]: [],
   jq: [],
+  [FAMILY.LESS]: [],
   [FAMILY.PATCH]: [],
   [FAMILY.PYTHON]: [],
   ripgrep: [],
@@ -425,7 +431,7 @@ const PROGRAM_ID_PATTERN = /^[a-z0-9][a-z0-9._+-]*$/
 const SAFE_FILENAME_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._+-]*$/
 const RELEASE_TAG_PATTERN = /^programs-v(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/
 const EXACT_VERSION_PATTERN = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/
-const INSTALL_PATH_PATTERN = /^\/(?:usr\/)?s?bin\/[A-Za-z0-9._+-]+$/
+const INSTALL_PATH_PATTERN = /^\/(?:(?:usr\/)?s?bin|usr\/libexec)\/[A-Za-z0-9._+-]+$/
 const SOURCE_ARCHIVE_PATTERN = /^([a-z0-9-]+)-source-([0-9a-f]{64})\.tar\.gz$/
 const FAMILY_NOTICES_PATTERN = /^([a-z0-9-]+)-NOTICES\.txt$/
 const FAMILY_LICENSE_TEXT_PATTERN = /^([a-z0-9-]+?)-license-[A-Za-z0-9._+-]+\.txt$/
@@ -665,7 +671,7 @@ export function assertInstallPath(value: unknown, label: string): string {
   const installPath = assertNonEmptyString(value, label)
   if (!INSTALL_PATH_PATTERN.test(installPath) || installPath.includes("..")) {
     throw new Error(
-      `${label} must be an absolute /bin, /sbin, /usr/bin, or /usr/sbin path: "${installPath}"`,
+      `${label} must be an absolute /bin, /sbin, /usr/bin, /usr/sbin, or /usr/libexec path: "${installPath}"`,
     )
   }
   const leaf = installPath.slice(installPath.lastIndexOf("/") + 1)

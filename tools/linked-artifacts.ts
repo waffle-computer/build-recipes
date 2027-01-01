@@ -251,6 +251,12 @@ export const LINKED_ARTIFACTS: readonly LinkedRoute[] = [
   },
   { id: "jq-upstream-c", packageName: "jq", commands: ["jq"], target: wasiTarget },
   {
+    id: "less-upstream-c",
+    packageName: FAMILY.LESS,
+    commands: [FAMILY.LESS, "lessecho"],
+    target: wasiTarget,
+  },
+  {
     id: "sqlite3-upstream-c",
     packageName: FAMILY.SQLITE3,
     commands: [FAMILY.SQLITE3],

@@ -34,6 +34,7 @@ export const ONBOARDED_FAMILIES_LIST = [
   FAMILY.HOSTCTL,
   FAMILY.INIT,
   FAMILY.JQ,
+  FAMILY.LESS,
   FAMILY.PATCH,
   FAMILY.PYTHON,
   FAMILY.RIPGREP,
@@ -348,6 +349,14 @@ export const FAMILY_LICENSE_METADATA: Readonly<Record<KnownFamily, FamilyLicense
       },
     ],
   },
+  [FAMILY.LESS]: {
+    declaredSpdx:
+      "GPL-3.0-or-later AND X11-distribute-modifications-variant AND BSD-3-Clause AND BSD-4-Clause-UC",
+    packageLicenseFiles: [
+      { sourceRelative: "LICENSE", publicFilename: "less-license-LICENSE.txt" },
+    ],
+    extraLicenseFiles: [],
+  },
   [FAMILY.PATCH]: {
     declaredSpdx:
       "MIT AND GPL-3.0-or-later AND LGPL-3.0-or-later AND LGPL-2.1-or-later AND LGPL-2.0-or-later",
@@ -474,6 +483,7 @@ export const FAMILY_BUILD_GATES: Readonly<Record<KnownFamily, readonly string[]>
   hostctl: ["hostctl:build", "hostctl:notices"],
   init: ["init:build", "init:notices"],
   jq: ["jq:prepare", "jq:build:native", "jq:build", "jq:notices"],
+  [FAMILY.LESS]: ["less:prepare", "less:build", "less:notices"],
   [FAMILY.PATCH]: ["patch:prepare", "patch:build", "patch:notices"],
   python: ["python:prepare", "python:build", "python:notices"],
   ripgrep: [
@@ -563,6 +573,7 @@ export const FAMILY_VERIFY_GATES: Readonly<Record<KnownFamily, readonly string[]
     "jq:test:wasi",
     "jq:typecheck",
   ],
+  [FAMILY.LESS]: ["less:test:source", "less:test:wasi", "less:typecheck"],
   [FAMILY.PATCH]: ["patch:test:source", "patch:test:wasi", "patch:typecheck"],
   python: [
     "python:test:unit",
@@ -603,6 +614,7 @@ export const FAMILY_RESTORE_GATES: Readonly<Record<OnboardedFamily, readonly str
   hostctl: ["hostctl:staged-cache:restore", "hostctl:notices"],
   init: ["init:staged-cache:restore", "init:notices"],
   jq: ["jq:staged-cache:restore", "jq:prepare", "jq:build:native", "jq:notices"],
+  [FAMILY.LESS]: ["less:staged-cache:restore", "less:prepare", "less:notices"],
   [FAMILY.PATCH]: ["patch:staged-cache:restore", "patch:prepare", "patch:notices"],
   python: ["python:staged-cache:restore", "python:prepare", "python:notices"],
   ripgrep: ["ripgrep:staged-cache:restore", "ripgrep:prepare", "ripgrep:fetch", "ripgrep:notices"],
@@ -635,6 +647,7 @@ export const FAMILY_EXTRA_EVIDENCE_FILES: Readonly<Record<KnownFamily, readonly 
   hostctl: [],
   init: [],
   jq: ["dist/jq.sizes.json"],
+  [FAMILY.LESS]: ["dist/less.sizes.json"],
   [FAMILY.PATCH]: ["dist/patch.sizes.json"],
   python: [],
   ripgrep: [],
@@ -942,6 +955,29 @@ function familyOwnUpstreams(
         declaredSpdx: yyjson.spdx,
         source: upstream.archive.url,
         licenseTextPaths: ["fastfetch-license-yyjson.txt"],
+      },
+    ]
+  }
+  if (family === FAMILY.LESS) {
+    const { upstream, terminfo } = raw as typeof import("../packages/less/sources.lock.json")
+    const ncurses = readPackageJsonFile(
+      repoRoot,
+      FAMILY.COREUTILS,
+      "provenance/clear.source.json",
+    ) as CoreutilsClearLock
+    return [
+      {
+        name: upstream.name,
+        version: upstream.version,
+        declaredSpdx: upstream.spdx,
+        source: upstream.archive,
+        licenseTextPaths: ["less-license-LICENSE.txt", "less-NOTICES.txt"],
+      },
+      {
+        name: ncurses.upstream.name,
+        version: ncurses.upstream.version,
+        declaredSpdx: terminfo.spdx,
+        licenseTextPaths: ["less-NOTICES.txt"],
       },
     ]
   }

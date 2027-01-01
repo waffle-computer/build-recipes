@@ -428,11 +428,16 @@ export async function executeBrowserQualificationManifest(
   const groups: AcceptanceCaseGroup[] = []
 
   if (plan.shared.length > 0) {
+    // A shared case can need a program like Git, whose own tests install a private /bin/sh.
+    const families = plan.shared.map((entry) => entry.family)
+    const sharedCases = options.cases.filter((entry) => families.includes(entry.family))
+    const needed = new Set<KnownFamily>(sharedCases.flatMap((entry) => entry.needs ?? []))
+    const programs = plan.isolated.filter((entry) => needed.has(entry.family))
     groups.push({
-      families: plan.shared.map((entry) => entry.family),
+      families,
       run: (groupCases) =>
         runScopeInRuntime({
-          scopeFamilies: plan.shared,
+          scopeFamilies: plan.shared.concat(programs),
           includeHelpers: false,
           groupCases,
           options,
