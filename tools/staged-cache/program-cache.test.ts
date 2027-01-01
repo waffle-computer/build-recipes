@@ -406,7 +406,7 @@ describe("staged program cache keys and snapshots", () => {
 
       const fakeRoot = join(scratch, "workspace")
       const pkgRoot = join(fakeRoot, "packages", "grep")
-      const rawDir = join(fakeRoot, ".build", "grep", "wasm32-wasip1", "release")
+      const rawDir = join(pkgRoot, ".build")
       const distDir = join(pkgRoot, "dist")
       mkdirSync(rawDir, { recursive: true })
       mkdirSync(distDir, { recursive: true })

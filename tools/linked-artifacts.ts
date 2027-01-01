@@ -136,7 +136,12 @@ export const LINKED_ARTIFACTS: readonly LinkedRoute[] = [
     commands: [HOSTCTL_PROGRAM_ID],
     target: wasiTarget,
   },
-  { id: "grep-freebsd-c", packageName: "grep", commands: ["grep"], target: wasiTarget },
+  {
+    id: "grep-gnu-c",
+    packageName: FAMILY.GREP,
+    commands: [FAMILY.GREP],
+    target: wasiTarget,
+  },
   { id: "gzip-gnu-c", packageName: FAMILY.GZIP, commands: [FAMILY.GZIP], target: wasiTarget },
   { id: "patch-gnu-c", packageName: FAMILY.PATCH, commands: [FAMILY.PATCH], target: wasiTarget },
   { id: "awk-onetrueawk-c", packageName: "awk", commands: ["awk"], target: wasiTarget },

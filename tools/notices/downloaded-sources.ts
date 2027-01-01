@@ -25,9 +25,6 @@ export function downloadedSourcesForFamily(
   if (family === FAMILY.AWK) {
     return [(read("sources.lock.json") as { upstream: { archive: string } }).upstream.archive]
   }
-  if (family === FAMILY.GREP) {
-    return [(read("sources.lock.json") as { upstream: { baseUrl: string } }).upstream.baseUrl]
-  }
   if (family === FAMILY.RIPGREP) {
     const { upstream, revision } = read("build-recipe.json") as UpstreamRevision
     return [`https://codeload.github.com/${upstream}/tar.gz/${revision}`]

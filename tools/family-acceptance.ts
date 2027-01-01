@@ -3,6 +3,7 @@ import { gitThreadCases } from "./threads/git-acceptance.ts"
 import { initHostctlAcceptanceCases } from "./browser/init-hostctl-acceptance.ts"
 import { initShutdownAcceptanceCases } from "./browser/init-shutdown-acceptance.ts"
 import { awkProcessCases } from "../packages/awk/tests/acceptance.ts"
+import { grepAcceptanceCases } from "../packages/grep/tests/acceptance.ts"
 import { gzipAcceptanceCases } from "../packages/gzip/tests/acceptance.ts"
 import { lessAcceptanceCases } from "../packages/less/tests/acceptance.ts"
 import { libarchiveCases } from "../packages/libarchive/tests/acceptance.ts"
@@ -573,6 +574,7 @@ export const CANONICAL_FAMILY_ACCEPTANCE_CASES: readonly FamilyAcceptanceCase[] 
     coreutilsAcceptanceCases,
     diffutilsAcceptanceCases,
     fileAcceptanceCases,
+    grepAcceptanceCases,
     gzipAcceptanceCases,
     lessAcceptanceCases,
     libarchiveCases,

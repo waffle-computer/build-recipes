@@ -655,6 +655,7 @@ describe("release catalog schema", () => {
         },
         { family: "diffutils", category: LICENSE_POLICY.copyleft, expression: "GPL-3.0-or-later" },
         { family: "git-wasi", category: LICENSE_POLICY.copyleft, expression: "GPL-2.0-only" },
+        { family: FAMILY.GREP, category: LICENSE_POLICY.copyleft, expression: "GPL-3.0-or-later" },
         { family: "gzip", category: LICENSE_POLICY.copyleft, expression: "GPL-3.0-or-later" },
         { family: "less", category: LICENSE_POLICY.copyleft, expression: "GPL-3.0-or-later" },
         { family: "patch", category: LICENSE_POLICY.copyleft, expression: "GPL-3.0-or-later" },
@@ -683,6 +684,8 @@ describe("release catalog schema", () => {
     const grouped = Object.keys(FAMILY_GROUPS)
     grouped.sort()
     expect(grouped).toEqual([...CANONICAL_FAMILIES])
+    expect(BASE_FAMILIES).not.toContain(FAMILY.GREP)
+    expect(SHELL_FAMILIES).toContain(FAMILY.GREP)
     expect(SHELL_FAMILIES).not.toContain(FAMILY.RIPGREP)
     expect(SHELL_FAMILIES).toContain(FAMILY.BASH)
     expect(SHELL_FAMILIES).toContain(FAMILY.DASH)

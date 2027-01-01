@@ -41,6 +41,7 @@ const PERMISSIVE_ORDER = [
   "BSD-1-Clause",
   "BSD-2-Clause",
   "BSD-3-Clause",
+  "BSD-3-Clause WITH PCRE2-exception",
   // UC withdrew clause 3 in 1999. Keep the original identifier for its notices in ncurses.
   "BSD-4-Clause-UC",
   "ISC",

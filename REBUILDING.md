@@ -41,7 +41,7 @@ A build uses one package from npm, `@waffle-os/runtime`, which needs no other pa
 A build still gets these over the network, except that of yq, which needs none of them. Each part of a program is pinned by a SHA-256 or a Git commit:
 
 - The C library, already compiled, from the release of [waffle-computer/wasi-libc](https://github.com/waffle-computer/wasi-libc) with that tag.
-- The upstream source of `awk`, `grep` and `ripgrep`. Their notices name the address.
+- The upstream source of `awk` and `ripgrep`. Their notices name the address.
 - The crates in `Cargo.lock`, for families in Rust other than xan. Most are from [crates.io](https://crates.io). Coreutils also takes a Git checkout of [uutils](https://github.com/uutils/coreutils).
 - For Blender, Meson with its Python packages and upstream's test files. They are tools for the build and the tests, and no part of the program. Meson's version isn't pinned.
 
