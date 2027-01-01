@@ -289,19 +289,10 @@ index 8164d28..0e7e258 100644
          } else {
              // When 0 bytes or 0 lines are requested, there is nothing to
 diff --git a/src/uu/mkdir/src/mkdir.rs b/src/uu/mkdir/src/mkdir.rs
-index 09989d0..42860ec 100644
+index 09989d0..d5684cc 100644
 --- a/src/uu/mkdir/src/mkdir.rs
 +++ b/src/uu/mkdir/src/mkdir.rs
-@@ -95,6 +95,8 @@ pub fn uumain(args: impl uucore::Args) -> UResult<()> {
-     let matches = uucore::clap_localization::handle_clap_result(uu_app(), args)?;
- 
-     let mode = get_mode(&matches, diag_args.as_deref())?;
-+    #[cfg(target_os = "wasi")]
-+    validate_wasi_mode(mode)?;
-     let dirs = matches
-         .get_many::<OsString>(options::DIRS)
-         .unwrap_or_default();
-@@ -259,6 +261,100 @@ fn create_dir_with_mode(path: &Path, mode: u32, shaped_umask: u32) -> std::io::R
+@@ -259,6 +259,87 @@ fn create_dir_with_mode(path: &Path, mode: u32, shaped_umask: u32) -> std::io::R
      })
  }
  
@@ -365,19 +356,6 @@ index 09989d0..42860ec 100644
 +}
 +
 +#[cfg(target_os = "wasi")]
-+fn validate_wasi_mode(mode: Option<u32>) -> UResult<()> {
-+    const WAFFLE_DIR_MODE_SUPPORTED: u32 = 0o1777;
-+    let Some(mode) = mode else {
-+        return Ok(());
-+    };
-+    if (mode & !WAFFLE_DIR_MODE_SUPPORTED) != 0 {
-+        let err: std::io::Result<()> = Err(std::io::Error::from_raw_os_error(58));
-+        err.map_err_context(|| format!("cannot set permissions with mode '{mode:o}'"))?;
-+    }
-+    Ok(())
-+}
-+
-+#[cfg(target_os = "wasi")]
 +fn apply_wasi_dir_mode(path: &Path, is_parent: bool, mode: Option<u32>) -> UResult<()> {
 +    if is_parent {
 +        return Ok(());
@@ -402,7 +380,7 @@ index 09989d0..42860ec 100644
  #[cfg(not(unix))]
  fn create_dir_with_mode(path: &Path, _mode: u32, _shaped_umask: u32) -> std::io::Result<()> {
      std::fs::create_dir(path)
-@@ -305,6 +401,8 @@ fn create_single_dir(path: &Path, is_parent: bool, config: &Config) -> UResult<(
+@@ -305,6 +386,8 @@ fn create_single_dir(path: &Path, is_parent: bool, config: &Config) -> UResult<(
  
      match create_dir_with_mode(path, mkdir_mode, shaped_umask) {
          Ok(()) => {
@@ -434,7 +412,7 @@ index 8959560..45ae37d 100644
      false
  }
 diff --git a/src/uu/tail/src/tail.rs b/src/uu/tail/src/tail.rs
-index ad794bf..cb8c6bd 100644
+index ad794bf..00b3bd5 100644
 --- a/src/uu/tail/src/tail.rs
 +++ b/src/uu/tail/src/tail.rs
 @@ -81,7 +81,7 @@ fn uu_tail(settings: &Settings) -> UResult<()> {
@@ -446,7 +424,7 @@ index ad794bf..cb8c6bd 100644
                  tail_stdin(settings, &mut printer, input, &mut observer)?;
              }
              InputKind::File(path) => {
-@@ -110,6 +110,46 @@ fn uu_tail(settings: &Settings) -> UResult<()> {
+@@ -110,6 +110,56 @@ fn uu_tail(settings: &Settings) -> UResult<()> {
      Ok(())
  }
  
@@ -478,6 +456,16 @@ index ad794bf..cb8c6bd 100644
 +    Ok(None)
 +}
 +
++/// Where another program on the same open file has stopped, because the file is opened again. A pipe has no position.
++#[cfg(target_os = "wasi")]
++fn wasi_stdin_offset() -> u64 {
++    use std::mem::ManuallyDrop;
++    use std::os::fd::FromRawFd;
++
++    let mut stdin = ManuallyDrop::new(unsafe { File::from_raw_fd(0) });
++    stdin.stream_position().unwrap_or(0)
++}
++
 +#[cfg(target_os = "wasi")]
 +fn can_use_bounded_tail(file: &mut File, settings: &Settings, seek_offset: u64) -> bool {
 +    if settings.presume_input_pipe {
@@ -493,7 +481,7 @@ index ad794bf..cb8c6bd 100644
  fn tail_file(
      settings: &Settings,
      header_printer: &mut HeaderPrinter,
-@@ -119,7 +159,7 @@ fn tail_file(
+@@ -119,7 +169,7 @@ fn tail_file(
      offset: u64,
  ) -> UResult<()> {
      // some platform has different read error message
@@ -502,7 +490,7 @@ index ad794bf..cb8c6bd 100644
      if path
          .metadata()
          .is_err_and(|e| e.kind() == ErrorKind::NotFound)
-@@ -165,19 +205,32 @@ fn tail_file(
+@@ -165,19 +215,32 @@ fn tail_file(
      } else {
          #[cfg(unix)]
          let open_result = open_file(path, settings.pid.is_some_and(|pid| pid != 0));
@@ -542,3 +530,15 @@ index ad794bf..cb8c6bd 100644
                      bounded_tail(&mut file, settings)?;
                      reader = BufReader::new(file);
                  } else {
+@@ -280,8 +343,10 @@ fn tail_stdin(
+     }
+ 
+     if let Some(path) = input.resolve() {
+-        #[cfg(not(unix))]
++        #[cfg(windows)]
+         let stdin_offset = 0;
++        #[cfg(target_os = "wasi")]
++        let stdin_offset = wasi_stdin_offset();
+         // Save the current seek position/offset of a stdin redirected file.
+         // This is needed to pass "gnu/tests/tail-2/start-middle.sh"
+         #[cfg(unix)]

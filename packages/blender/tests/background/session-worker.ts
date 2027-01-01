@@ -4,7 +4,6 @@ import { readFileSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
 import { createInterface } from "node:readline"
 import { createRuntime } from "@waffle-os/runtime"
-import { nodeWorkers } from "@waffle-os/runtime/adapter/node"
 import { defineProgramPackage, installPrograms } from "@waffle-os/runtime/programs"
 import type { RunRequest, RunResult, SessionSetup } from "./protocol.ts"
 
@@ -17,8 +16,7 @@ const environment = Object.assign(
   { HOME, TMPDIR: "/tmp", LANG: "C.UTF-8", PATH: "/usr/bin:/bin" },
   setup.environment,
 )
-const workers = nodeWorkers()
-const runtime = createRuntime({ filesystem: { storage: "memory" }, workers })
+const runtime = createRuntime()
 
 async function prepareGuest(): Promise<void> {
   await runtime.filesystem.ready()
@@ -57,4 +55,3 @@ for await (const line of createInterface({ input: process.stdin })) {
   process.stdout.write(`${JSON.stringify(await run(JSON.parse(line) as RunRequest))}\n`)
 }
 await runtime.dispose()
-await workers.exited()

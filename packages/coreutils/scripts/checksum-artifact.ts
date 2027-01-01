@@ -8,6 +8,7 @@ import {
   validateProgramDerivation,
   verifyWasiGuest,
 } from "@waffle-os/runtime/tooling"
+import { memoryForProgram } from "../../../tools/program-wasi-command.ts"
 import { sha256 } from "../../../tools/program-locales/patch.ts"
 import {
   programLocaleImplementation,
@@ -72,9 +73,10 @@ export function readStrippedChecksumProgram({
     0,
     "Checksum final guest retains function names",
   )
+  const importsMemory = WebAssembly.Module.imports(module).some((entry) => entry.kind === "memory")
   assert.ok(
-    !WebAssembly.Module.imports(module).some((entry) => entry.kind === "memory"),
-    "Checksum guest memory must not be imported",
+    !importsMemory || memoryForProgram(final),
+    "Checksum guest must not share its memory with threads",
   )
   const derivation: unknown = JSON.parse(derivationBytes.toString("utf8"))
   validateProgramDerivation(derivation, final, undefined, undefined, wafflifyPreparation)

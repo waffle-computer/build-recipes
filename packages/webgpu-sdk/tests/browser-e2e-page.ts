@@ -20,13 +20,13 @@ const RACE_KIND = {
   EXIT: "exit",
 } as const
 
-interface ProcessTextOutput {
+export interface ProcessTextOutput {
   readonly exitCode: number
   readonly stdout: string
   readonly stderr: string
 }
 
-interface BrowserE2eResult {
+export interface BrowserE2eResult {
   readonly headless: ProcessTextOutput
   readonly threadedMain: ProcessTextOutput
   readonly threadedTeardown: ProcessTextOutput
@@ -112,7 +112,7 @@ async function runHeadlessGpuProgram(
   argv: readonly string[],
 ): Promise<ProcessTextOutput> {
   const session = display.createGraphicsSession(() => {})
-  const run = await runtime.run(path, Array.from(argv), { graphics: session })
+  const run = await runtime.run(path, argv, { graphics: session }).finally(() => session.revoke())
   return {
     exitCode: run.exit?.kind === "exited" ? run.exit.code : -1,
     stdout: decoder.decode(run.stdout.bytes),
@@ -165,16 +165,11 @@ async function runSingleWindowWayland(
 ): Promise<BrowserE2eResult["wayland"]> {
   const canvas = createTestCanvas()
   const displaySurface = display.createSurface(canvas)
-  let resolveClient!: (client: DisplayGpuClient) => void
-  const clientPromise = new Promise<DisplayGpuClient>((resolve) => {
-    resolveClient = resolve
-  })
-  const session = display.createGraphicsSession((client) => {
-    resolveClient(client)
-  })
+  const client = Promise.withResolvers<DisplayGpuClient>()
+  const session = display.createGraphicsSession(client.resolve)
   const listener = await listenWaylandSocket(runtime, net, "wayland-0")
-  const compositor = startMiniWaylandCompositor(listener, displaySurface, () => clientPromise)
-  const proc = runtime.spawn("/bin/wgpu-wayland", ["/bin/wgpu-wayland"], {
+  const compositor = startMiniWaylandCompositor(listener, displaySurface, () => client.promise)
+  const proc = runtime.spawn("/bin/wgpu-wayland", [], {
     graphics: session,
     env: { XDG_RUNTIME_DIR: "/run", WAYLAND_DISPLAY: "wayland-0" },
   })
@@ -212,7 +207,7 @@ async function runSingleWindowWayland(
       frame2CenterPixel,
     }
   } finally {
-    await compositor.close()
+    await compositor.close().finally(() => session.revoke())
     displaySurface.dispose()
   }
 }
@@ -228,18 +223,17 @@ async function runTwoWindowWayland(
   const surfaceA = display.createSurface(canvasA)
   const surfaceB = display.createSurface(canvasB)
 
-  let resolveClient!: (client: DisplayGpuClient) => void
-  const clientPromise = new Promise<DisplayGpuClient>((resolve) => {
-    resolveClient = resolve
-  })
-  const session = display.createGraphicsSession((client) => {
-    resolveClient(client)
-  })
+  const client = Promise.withResolvers<DisplayGpuClient>()
+  const session = display.createGraphicsSession(client.resolve)
   const listener = await listenWaylandSocket(runtime, net, "wayland-1")
-  const compositor = startMiniWaylandCompositor(listener, [surfaceA, surfaceB], () => clientPromise)
+  const compositor = startMiniWaylandCompositor(
+    listener,
+    [surfaceA, surfaceB],
+    () => client.promise,
+  )
   compositor.setHold(WIN_A, true)
 
-  const proc = runtime.spawn("/bin/wgpu-wayland-two", ["/bin/wgpu-wayland-two"], {
+  const proc = runtime.spawn("/bin/wgpu-wayland-two", [], {
     graphics: session,
     env: { XDG_RUNTIME_DIR: "/run", WAYLAND_DISPLAY: "wayland-1" },
   })
@@ -310,7 +304,7 @@ async function runTwoWindowWayland(
       bFrame3CenterPixel,
     }
   } finally {
-    await compositor.close()
+    await compositor.close().finally(() => session.revoke())
     surfaceA.dispose()
     surfaceB.dispose()
   }
@@ -319,14 +313,6 @@ async function runTwoWindowWayland(
 async function runE2e(): Promise<BrowserE2eResult> {
   const threadedReceipt = await fetchReceipt("/wasm/wgpu_threaded_e2e.receipt.json")
   const runtime = createRuntime({
-    workers: {
-      fs: new URL("/workers/fs.js", location.origin),
-      processOwner: new URL("/workers/process-owner.js", location.origin),
-      preview1: new URL("/workers/preview1.js", location.origin),
-      notification: new URL("/workers/notification.js", location.origin),
-      display: new URL("/workers/display.js", location.origin),
-    },
-    filesystem: { storage: "memory" },
     preparedReceipts: [threadedReceipt],
   })
 
@@ -350,9 +336,7 @@ async function runE2e(): Promise<BrowserE2eResult> {
     const net = await runtime.network()
     const decoder = new TextDecoder()
 
-    const headless = await runHeadlessGpuProgram(runtime, display, decoder, "/bin/wgpu-demo", [
-      "/bin/wgpu-demo",
-    ])
+    const headless = await runHeadlessGpuProgram(runtime, display, decoder, "/bin/wgpu-demo", [])
     const threadedMain = await runHeadlessGpuProgram(
       runtime,
       display,

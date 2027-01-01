@@ -16,7 +16,7 @@ Waffle runs every guest under one virtual filesystem principal. The WASI build e
 
 - Default extraction (`-x`) strips SUID, SGID, and sticky bits and applies the umask tar inherits from the process that started it, without attempting UID or GID restoration. `-o` and `--no-same-owner` are accepted as the default.
 - `--same-owner`, `--acls`, `--xattrs`, `--fflags`, `--mac-metadata`, `--hfsCompression`, and `--chroot` exit nonzero before opening an archive or changing the filesystem.
-- Preserving permissions (`-p`) restores `0777` on regular files and `01777` on directories through the shared libc's `fchmod` and `fchmodat`. Unsupported SUID (`04000`), SGID (`02000`), and regular-file sticky (`01000`) bits return `ENOTSUP`, print a diagnostic, and exit nonzero.
+- Preserving permissions (`-p`) restores the whole mode, with SUID, SGID and sticky bits, through the shared libc's `fchmod` and `fchmodat`. The bits are kept but give a program no other identity.
 - Extracting FIFOs, character devices, block devices, or sockets fails with `ENOTSUP` without creating placeholder files.
 - Unsupported compression options (`-j`, `-J`, `-y`, `-Z`, `--zstd`, `--lzma`, `--lzip`, `--lz4`, `--lzop`, `--lrzip`, `--grzip`, `--use-compress-program`) fail in `-c`, `-t`, and `-x`. Auto-detected streams requiring an external decompressor (such as `.tar.xz` or `.tar.zst`) fail with a diagnostic naming the unavailable filter.
 

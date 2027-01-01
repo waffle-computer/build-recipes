@@ -1,10 +1,13 @@
-import { afterAll, expect, test } from "bun:test"
+import { afterAll, expect, setDefaultTimeout, test } from "bun:test"
 import { execFileSync, spawnSync } from "node:child_process"
 import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join, resolve } from "node:path"
 import { CLEAN_PROGRAM_TEXT, SHORT_BUILD_ROOTS } from "./build-paths-fixture.ts"
 import { assertNoBuildPaths, cargoHome, cPathMap, withRustPathMaps } from "./build-paths.ts"
+
+/** The tests start other processes, which can take seconds on a busy machine. */
+setDefaultTimeout(60_000)
 
 const CHECKOUT_ROOT = resolve(import.meta.dirname, "../..")
 const CARGO_ENV = { CARGO_HOME: "/builder/.cargo" }

@@ -327,14 +327,12 @@ async function withMultiWindowSession<T>(
   const createdSurfaces: DisplaySurface[] = []
   let listener: RuntimeLocalListener | undefined
   let keymapHandle: string | undefined
+  let session: MultiWindowSessionContext["session"] | undefined
   let compositor: MultiWindowWaylandCompositor | undefined
 
   try {
-    let resolveClient!: (client: DisplayGpuClient) => void
-    const clientPromise = new Promise<DisplayGpuClient>((resolve) => {
-      resolveClient = resolve
-    })
-    const session = display.createGraphicsSession((client) => resolveClient(client))
+    const client = Promise.withResolvers<DisplayGpuClient>()
+    session = display.createGraphicsSession(client.resolve)
     const bound = await listenWaylandWithKeymap(runtime, net, socketName)
     listener = bound.listener
     keymapHandle = bound.keymapHandle
@@ -343,7 +341,7 @@ async function withMultiWindowSession<T>(
       listener,
       keymapHandle,
       keymapSize,
-      waitGpuClient: () => clientPromise,
+      waitGpuClient: () => client.promise,
       createDisplaySurface: () => {
         const canvas = document.createElement("canvas")
         canvas.width = INITIAL_CANVAS_DIM
@@ -360,6 +358,7 @@ async function withMultiWindowSession<T>(
     try {
       await closeCompositorAndKeymap(compositor, listener, keymapHandle)
     } finally {
+      session?.revoke()
       disposeAllSurfacesAndCanvases(createdSurfaces, createdCanvases)
     }
   }
@@ -648,16 +647,7 @@ async function runContractScenario(
 }
 
 async function runSdl3StudioE2e(): Promise<Sdl3E2eOutput> {
-  const runtime = createRuntime({
-    workers: {
-      fs: new URL("/workers/fs.js", location.origin),
-      processOwner: new URL("/workers/process-owner.js", location.origin),
-      preview1: new URL("/workers/preview1.js", location.origin),
-      notification: new URL("/workers/notification.js", location.origin),
-      display: new URL("/workers/display.js", location.origin),
-    },
-    filesystem: { storage: "memory" },
-  })
+  const runtime = createRuntime()
   const decoder = new TextDecoder()
 
   try {

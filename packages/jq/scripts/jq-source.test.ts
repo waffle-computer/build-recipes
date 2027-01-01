@@ -7,7 +7,7 @@ import { type WasiGuestVerification } from "@waffle-os/runtime/tooling"
 import { wasiLibcLicenseTexts } from "../../../tools/notices/library-notices.ts"
 import {
   createReceiptedWasiRecipe,
-  expectedSjljCompileFlags,
+  expectedCompileFlags,
   expectedCLinkFlags,
 } from "../../../tools/wasi-sjlj-flags-fixture.ts"
 import {
@@ -144,7 +144,7 @@ test("build recipe compiles upstream jq with shared K2 cwd routing and bounded W
   assert.ok(ldflags.includes(`-Wl,-z,stack-size=${jqWasiStackSizeBytes}`))
   assert.ok(ldflags.includes("-lwasi-emulated-signal"))
   assert.ok(ldflags.includes(`-Wl,${fixture.config.processObject}`))
-  assert.ok(cflags.includes(expectedSjljCompileFlags.join(" ")))
+  assert.ok(cflags.includes(expectedCompileFlags.join(" ")))
   assert.ok(ldflags.includes(expectedCLinkFlags.join(" ")))
   const make = invocations[1]
   assert.ok(make)

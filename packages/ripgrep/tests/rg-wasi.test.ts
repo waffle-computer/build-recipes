@@ -2,21 +2,17 @@ import assert from "node:assert/strict"
 import { dirname, resolve } from "node:path"
 import { test } from "bun:test"
 import { createRuntime } from "@waffle-os/runtime"
+import { launcherPackage } from "../../../tools/acceptance/launcher.ts"
 import {
   withProgramAcceptance,
   type FamilyAcceptanceSession,
-} from "../../../tools/family-acceptance.ts"
-import {
-  loadStagedProgramPackage,
-  RUNTIME_WORKER,
-  runtimeWorkerUrl,
-} from "../../../tools/family-runtime-helpers.ts"
+} from "../../../tools/acceptance/session.ts"
+import { loadStagedProgramPackage } from "../../../tools/family-runtime-helpers.ts"
 import { admitProgramArtifacts } from "../../../tools/program-admission.ts"
-import { rgCases, rgFiles } from "./helpers/rg-fixtures.ts"
+import { rgCases, rgFiles, rgUnsupported } from "./helpers/rg-fixtures.ts"
 
 const root = resolve(import.meta.dirname, "../../..")
 const packageRoot = resolve(root, "packages/ripgrep")
-const workerUrl = runtimeWorkerUrl(RUNTIME_WORKER.PREVIEW1)
 const decoder = new TextDecoder()
 
 async function seedVfs(session: FamilyAcceptanceSession, base: string) {
@@ -27,44 +23,45 @@ async function seedVfs(session: FamilyAcceptanceSession, base: string) {
   }
 }
 
-async function execRg(
+function execRg(
   session: FamilyAcceptanceSession,
   args: readonly string[],
   cwd: string,
   env: Record<string, string>,
   stdin = "",
 ) {
-  const input = session.filledPipe(stdin)
-  try {
-    return await session.exec({
-      executable: "/usr/bin/rg",
-      argv: ["rg", "--no-heading", "--color=never"].concat(args),
-      cwd,
-      env,
-      fds: [
-        { child: 0, parent: input },
-        { child: 1, parent: 1 },
-        { child: 2, parent: 2 },
-      ],
-    })
-  } finally {
-    session.descriptors.close(input)
-  }
+  return session.exec({
+    executable: "/usr/bin/rg",
+    argv: ["rg"].concat(args),
+    cwd,
+    env,
+    stdin,
+  })
 }
 
-async function verifyRgFixturesForEnv(
+async function verifyRgFixtures(
   session: FamilyAcceptanceSession,
   cwd: string,
   env: Record<string, string>,
 ) {
-  const selectedCases = [rgCases[0], rgCases[1], rgCases[3]]
-  for (const fixture of selectedCases) {
-    assert.ok(fixture)
+  for (const fixture of rgCases) {
     const result = await execRg(session, fixture.args, cwd, env, fixture.stdin)
+    const stderr = decoder.decode(result.stderr)
     assert.equal(result.exit.kind, "exited", fixture.name)
-    assert.equal(result.exit.code, fixture.status, decoder.decode(result.stderr))
+    assert.equal(result.exit.code, fixture.status, `${fixture.name}: ${stderr}`)
     assert.equal(decoder.decode(result.stdout), fixture.stdout, fixture.name)
-    assert.equal(decoder.decode(result.stderr), fixture.error, fixture.name)
+    if (fixture.error) assert.ok(stderr.includes(fixture.error), stderr)
+    else assert.equal(stderr, "", fixture.name)
+  }
+}
+
+async function verifyUnsupportedOptions(session: FamilyAcceptanceSession, cwd: string) {
+  for (const fixture of rgUnsupported) {
+    const args = Array.from<string>(fixture.args).concat("needle", ".")
+    const result = await execRg(session, args, cwd, { PATH: "/usr/bin:/bin" })
+    const stderr = decoder.decode(result.stderr)
+    assert.equal(result.exit.code, 2, stderr)
+    assert.ok(stderr.includes(fixture.error), stderr)
   }
 }
 
@@ -75,7 +72,8 @@ async function verifyAdmittedRgCases(session: FamilyAcceptanceSession) {
     { PATH: "/usr/bin:/bin" },
     { PATH: "/usr/bin:/bin", PWD: "/forged/missing-dir" },
   ]
-  for (const env of envs) await verifyRgFixturesForEnv(session, cwd, env)
+  for (const env of envs) await verifyRgFixtures(session, cwd, env)
+  await verifyUnsupportedOptions(session, cwd)
 }
 
 test("admitted ripgrep performs relative worker searches with absent and forged PWD", async () => {
@@ -90,15 +88,10 @@ test("admitted ripgrep performs relative worker searches with absent and forged 
     distDir: resolve(packageRoot, "dist"),
     programs: [{ id: "rg", path: "/usr/bin/rg", aliases: ["/bin/rg"] }],
   })
-  const runtime = createRuntime({
-    workers: { fs: runtimeWorkerUrl(RUNTIME_WORKER.FS) },
-    filesystem: {
-      storage: "memory",
-    },
-  })
+  const runtime = createRuntime()
   try {
     await withProgramAcceptance(
-      { runtime, workerUrl, packages: [ripgrepPkg] },
+      { runtime, packages: [ripgrepPkg], launcher: launcherPackage() },
       verifyAdmittedRgCases,
     )
   } finally {

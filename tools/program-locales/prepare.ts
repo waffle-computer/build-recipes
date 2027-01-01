@@ -14,7 +14,7 @@ import {
 import { basename, dirname, relative, resolve } from "node:path"
 import { uucoreOutDirectories } from "./cargo-messages.ts"
 import { patchBuildScript, sha256, sourceIdentity } from "./patch.ts"
-import { expectedProgramLocalePolicy, selectCatalogs } from "./selection.ts"
+import { expectedProgramLocalePolicy, selectCatalogs, unmodifiedCoreutils } from "./selection.ts"
 import type { WasiTarget } from "@waffle-os/runtime/tooling"
 
 import { FAMILY } from "../release-schema.ts"
@@ -99,6 +99,9 @@ function localeManifest(root: string, program: string): string {
   if (program === LOCALE_PROGRAM.SED) return resolve(root, "packages/sed/Cargo.toml")
   if (program === LOCALE_PROGRAM.FIND || program === LOCALE_PROGRAM.XARGS) {
     return resolve(root, "packages/findutils/Cargo.toml")
+  }
+  if (unmodifiedCoreutils.some((name) => name === program)) {
+    return resolve(root, "packages/coreutils/crates/unmodified/Cargo.toml")
   }
   const isolated = new Set(["cut", "tr", "wc", "echo", "date", "sleep"])
   const path = isolated.has(program) ? `packages/coreutils/crates/${program}` : "packages/coreutils"
@@ -304,13 +307,14 @@ export function prepareProgramLocales(options: {
   }
 }
 
-const packagesByProgram: ReadonlyMap<string, string> = new Map([
+const packagesByProgram: ReadonlyMap<string, string> = new Map<string, string>([
   ["cut", "waffle-cut"],
   ["tr", "waffle-tr"],
   ["wc", "waffle-wc"],
   ["echo", "waffle-echo"],
   ["date", "waffle-date"],
   ["sleep", "waffle-sleep"],
+  ...unmodifiedCoreutils.map((name) => [name, "waffle-coreutils-unmodified"] as const),
 ])
 
 export function singleProgramBuilds(args: readonly string[], programs: readonly string[]) {

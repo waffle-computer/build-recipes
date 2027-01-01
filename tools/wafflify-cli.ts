@@ -11,6 +11,7 @@ import { tmpdir } from "node:os"
 import { join, resolve } from "node:path"
 import { pathToFileURL } from "node:url"
 import type {
+  PackedProgramOperation,
   ProgramPreparation,
   ReleaseDownloadOptions,
   WafflifyProcessOperation,
@@ -30,6 +31,7 @@ import {
   type VerifiedRuntimeTarball,
 } from "./runtime-bootstrap.ts"
 import { deriveWafflifyReleaseUrl, type WaffleSdkLock } from "./sdk-lock.ts"
+import { packingWithForks, usualForks } from "./threads/usual-forks.ts"
 
 const EXPECTED_ARCHIVE_MEMBERS = ["LICENSE", "dependency-licenses.txt", "wafflify"] as const
 const ELF_MAGIC = [0x7f, 0x45, 0x4c, 0x46] as const
@@ -345,8 +347,28 @@ export function defaultSdkCacheDir(
   return env.WAFFLE_SDK_CACHE_DIR ?? join(repoRoot, ".waffle-cache", "sdk")
 }
 
-export async function withPinnedWafflifyPreparation<T>(
-  run: (prepare: ProgramPreparation<WafflifyProcessOperation>) => T | Promise<T>,
+/**
+ * Prepares and packs the program with this ID, which is the name of its file without `.wasm`. A test that stages another
+ * program under the ID gives its own `forks`.
+ */
+export type ProgramPreparationById = (
+  programId: string,
+  forks?: readonly string[],
+) => ProgramPreparation<PackedProgramOperation>
+
+export async function createPinnedProgramPreparation(
+  executablePath: string,
+  tooling: Pick<ToolingModule, "createWafflifyPreparation" | "loadProgramPacking">,
+  options: PinnedPreparationOptions = {},
+  repoRoot = DEFAULT_REPO_ROOT,
+): Promise<ProgramPreparationById> {
+  const preparation = createPinnedWafflifyPreparation(executablePath, tooling, options)
+  const packing = await tooling.loadProgramPacking()
+  return (id, forks = usualForks(id, repoRoot)) => packingWithForks(packing, preparation, id, forks)
+}
+
+export async function withPinnedProgramPreparation<T>(
+  run: (prepare: ProgramPreparationById) => T | Promise<T>,
   options: {
     readonly repoRoot?: string
     readonly cacheDir?: string
@@ -360,9 +382,12 @@ export async function withPinnedWafflifyPreparation<T>(
   const sdk = await verifyAndLoadInstalledSdk(repoRoot, lock, { cacheDir })
   const resolved = await resolvePinnedWafflifyCli(lock, sdk.tooling, { cacheDir, env })
   try {
-    const prepare = createPinnedWafflifyPreparation(resolved.executablePath, sdk.tooling, {
-      expectedBinarySha256: resolved.binarySha256,
-    })
+    const prepare = await createPinnedProgramPreparation(
+      resolved.executablePath,
+      sdk.tooling,
+      { expectedBinarySha256: resolved.binarySha256 },
+      repoRoot,
+    )
     return await run(prepare)
   } finally {
     resolved.dispose()

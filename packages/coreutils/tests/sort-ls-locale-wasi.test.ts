@@ -3,11 +3,11 @@ import { readFileSync } from "node:fs"
 import { resolve } from "node:path"
 import { test } from "bun:test"
 import { createRuntime } from "@waffle-os/runtime"
+import { launcherPackage } from "../../../tools/acceptance/launcher.ts"
 import {
   withProgramAcceptance,
   type FamilyAcceptanceSession,
-} from "../../../tools/family-acceptance.ts"
-import { RUNTIME_WORKER, runtimeWorkerUrl } from "../../../tools/family-runtime-helpers.ts"
+} from "../../../tools/acceptance/session.ts"
 import { packageRoot } from "../scripts/build-config.ts"
 import { assertTrimmedIcuBinary, ICU_TRIMMED_PROGRAM } from "./helpers/icu-provenance.ts"
 import { loadCoreutilsPrograms } from "./helpers/staged-coreutils.ts"
@@ -101,26 +101,17 @@ async function runGuest(
   locale: string,
   cwd = TEST_DIR,
 ): Promise<ExecResult> {
-  const stdin = session.filledPipe(input)
-  try {
-    const result = await session.exec({
-      executable,
-      argv: Array.from(argv),
-      cwd,
-      env: { PATH: "/usr/bin:/bin", LC_ALL: locale, LANG: locale, TZ: "UTC" },
-      fds: [
-        { child: 0, parent: stdin },
-        { child: 1, parent: 1 },
-        { child: 2, parent: 2 },
-      ],
-    })
-    assert.equal(result.exit.kind, "exited")
-    assert.equal(result.exit.code, EXIT_OK, decoder.decode(result.stderr))
-    assert.equal(decoder.decode(result.stderr), "")
-    return { stdout: result.stdout, text: decoder.decode(result.stdout) }
-  } finally {
-    session.descriptors.close(stdin)
-  }
+  const result = await session.exec({
+    executable,
+    argv,
+    stdin: input,
+    cwd,
+    env: { PATH: "/usr/bin:/bin", LC_ALL: locale, LANG: locale, TZ: "UTC" },
+  })
+  assert.equal(result.exit.kind, "exited")
+  assert.equal(result.exit.code, EXIT_OK, decoder.decode(result.stderr))
+  assert.equal(decoder.decode(result.stderr), "")
+  return { stdout: result.stdout, text: decoder.decode(result.stdout) }
 }
 
 async function runSortLines(
@@ -393,8 +384,6 @@ test(
   async () => {
     const coreutils = loadCoreutilsPrograms({ only: ["sort", "ls"] })
     const runtime = createRuntime({
-      workers: { fs: runtimeWorkerUrl(RUNTIME_WORKER.FS) },
-      filesystem: { storage: "memory" },
       programs: { onDemand: [coreutils.pick("sort"), coreutils.pick("ls")] },
     })
     try {
@@ -402,8 +391,8 @@ test(
       await withProgramAcceptance(
         {
           runtime,
-          workerUrl: runtimeWorkerUrl(RUNTIME_WORKER.PREVIEW1),
           packages: [],
+          launcher: launcherPackage(),
         },
         async (session) => {
           await session.filesystem.mkdirp(TEST_DIR)

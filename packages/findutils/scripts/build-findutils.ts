@@ -15,7 +15,7 @@ import {
   prepareProgramLocales,
   programLocaleCargoCommand,
 } from "../../../tools/program-locales/prepare.ts"
-import { withPinnedWafflifyPreparation } from "../../../tools/wafflify-cli.ts"
+import { withPinnedProgramPreparation } from "../../../tools/wafflify-cli.ts"
 import { verifyXargsSource } from "./xargs-source.ts"
 
 export const packageRoot = resolve(import.meta.dirname, "..")
@@ -84,7 +84,7 @@ export function buildFindutils(options: FindutilsBuildOptions = {}) {
 export async function stageFindutils(
   programs: readonly (typeof programNames)[number][] = programNames,
 ) {
-  await withPinnedWafflifyPreparation((prepare) => {
+  await withPinnedProgramPreparation((prepare) => {
     for (const name of programs) {
       const destination = resolve(packageRoot, "dist", `${name}.wasm`)
       mkdirSync(resolve(destination, ".."), { recursive: true })
@@ -94,7 +94,7 @@ export async function stageFindutils(
         { profile: "shared" },
         undefined,
         {
-          prepare,
+          prepare: prepare(name),
           emitReferences: false,
         },
       )

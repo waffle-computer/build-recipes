@@ -15,7 +15,7 @@ export interface PythonPayloadFilesystem {
     mode: { readonly exclusive: true },
   ): Promise<void>
   remove(path: string, options: { readonly ifContent: Uint8Array }): Promise<unknown>
-  drain(): Promise<void>
+  sync(): Promise<unknown>
 }
 
 export interface PythonPayloadRuntime {
@@ -97,7 +97,7 @@ type Files = Map<string, Uint8Array<ArrayBuffer>>
 export class PythonTree {
   private readonly runtime: PythonPayloadRuntime
   private readonly owned: Files = new Map()
-  private pendingDrain = false
+  private pendingSync = false
 
   constructor(runtime: PythonPayloadRuntime) {
     this.runtime = runtime
@@ -119,9 +119,9 @@ export class PythonTree {
       attempt,
     )
     ensureLive(this.runtime, attempt)
-    this.pendingDrain = true
-    await this.runtime.filesystem.drain()
-    this.pendingDrain = false
+    this.pendingSync = true
+    await this.runtime.filesystem.sync()
+    this.pendingSync = false
   }
 
   private async directory(
@@ -142,7 +142,7 @@ export class PythonTree {
     }
     ensureLive(this.runtime, attempt)
     await fs.mkdirp(path)
-    this.pendingDrain = true
+    this.pendingSync = true
     listings.set(path, empty)
   }
 
@@ -160,7 +160,7 @@ export class PythonTree {
     if (entry) return borrow(fs, path, bytes, attempt.controller.signal)
     await fs.writeFile(path, bytes, { exclusive: true })
     this.owned.set(path, bytes)
-    this.pendingDrain = true
+    this.pendingSync = true
   }
 
   async cleanup() {
@@ -168,7 +168,7 @@ export class PythonTree {
       this.owned.clear()
       return
     }
-    if (!this.owned.size && !this.pendingDrain) return
+    if (!this.owned.size && !this.pendingSync) return
     const errors: unknown[] = []
     // A failed lookup is unknown and retried. A replaced directory retires the whole subtree.
     const safe = new Map<string, boolean | undefined>([["", true]])
@@ -196,11 +196,11 @@ export class PythonTree {
         errors.push(error)
       }
     })
-    this.pendingDrain = !this.runtime.disposed
-    if (this.pendingDrain)
-      await fs.drain().then(
+    this.pendingSync = !this.runtime.disposed
+    if (this.pendingSync)
+      await fs.sync().then(
         () => {
-          this.pendingDrain = false
+          this.pendingSync = false
         },
         (error: unknown) => errors.push(error),
       )

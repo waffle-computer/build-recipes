@@ -14,7 +14,7 @@ import {
 import { cPathMap } from "../../../tools/offline/build-paths.ts"
 import { familyUpstream, verifyCompiledNotices } from "../../../tools/notices/compiled-sources.ts"
 import { FAMILY } from "../../../tools/release-schema.ts"
-import { withPinnedWafflifyPreparation } from "../../../tools/wafflify-cli.ts"
+import { withPinnedProgramPreparation } from "../../../tools/wafflify-cli.ts"
 import { familyRecipe, packageRoot, releaseDirectory, scratchRoot } from "./build-config.ts"
 import { generateNotices } from "./notices.ts"
 import { sourceLock } from "./source-lock.ts"
@@ -139,9 +139,9 @@ async function stage(guest: string): Promise<void> {
   mkdirSync(directory, { recursive: true })
   const output = resolve(directory, "awk.wasm")
   const config = wasiBuildConfiguration(familyRecipe, { profile: true })
-  const derivation = await withPinnedWafflifyPreparation((prepare) =>
+  const derivation = await withPinnedProgramPreparation((prepare) =>
     stageProgram(guest, output, { sdk: config.sdk, profile: "shared" }, undefined, {
-      prepare,
+      prepare: prepare("awk"),
       emitReferences: false,
     }),
   )

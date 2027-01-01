@@ -185,7 +185,7 @@ function resolvePayloadArtifact(
 }
 
 /**
- * Resolve every payload archive a family needs from a `waffle-program-release/5` catalog:
+ * Resolve every payload archive a family needs from a `waffle-program-release/6` catalog:
  * its own `payloads` followed by any cross-family `requires`, deduplicated by `<family>/<payload>`.
  */
 export function resolveCatalogPayloads(

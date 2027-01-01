@@ -222,6 +222,8 @@ const sharedBaseInputs: readonly string[] = [
   "tools/sdk-lock.ts",
   "tools/notices",
   "tools/staged-cache",
+  "tools/threads/function-names.ts",
+  "tools/threads/usual-forks.ts",
   "tools/wafflify-cli.ts",
   "tools/licenses",
 ]
@@ -284,6 +286,26 @@ export const familyKeySpecs: Readonly<Record<StagedProgramFamily, FamilyKeySpec>
       `packages/${FAMILY.BTOP}`,
     ]),
   },
+  [FAMILY.FASTFETCH]: {
+    family: FAMILY.FASTFETCH,
+    targets: [wasiTarget],
+    needsCargo: false,
+    needsNativeCc: false,
+    needsBison: false,
+    needsCmakeNinja: true,
+    needsLocales: false,
+    needsPythonDriver: false,
+    requiredAnchors: ["setup-tools", "program-sdk", "program-optimizer", "wasi-libc-cache"],
+    trackedInputPaths: sharedBaseInputs.concat([
+      ".github/actions/ubuntu-main-archive",
+      ".github/actions/wasi-sdk",
+      "scripts/download-upstream-archives.ts",
+      "scripts/provision-wasi-libc.ts",
+      "tools/pinned-source.ts",
+      "tools/release-schema.ts",
+      `packages/${FAMILY.FASTFETCH}`,
+    ]),
+  },
   [FAMILY.DASH]: {
     family: FAMILY.DASH,
     targets: [wasiTarget],
@@ -341,7 +363,6 @@ export const familyKeySpecs: Readonly<Record<StagedProgramFamily, FamilyKeySpec>
       ".github/actions/ubuntu-main-archive",
       "packages/git-wasi",
       "tools/threads/git-fixtures.ts",
-      "tools/threads/diagnostics.ts",
     ]),
   },
   grep: {

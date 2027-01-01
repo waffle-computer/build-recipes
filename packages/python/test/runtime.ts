@@ -7,11 +7,11 @@ import { defineProgramPackage, installPrograms } from "@waffle-os/runtime/progra
 import { validatePreparedProgram } from "@waffle-os/runtime/tooling"
 import { verifyPythonProducerReceipt } from "../../../tools/payloads/python-descriptor.ts"
 import { fromReleaseStdlibDescriptor } from "../scripts/stdlib.ts"
-import { createPythonPayload, PYTHON_ARGV0 } from "../src/python-payload.ts"
+import { createPythonPayload } from "../src/python-payload.ts"
 import { serveTestFiles } from "./assets-server.ts"
 import { cases, publicUsageCases, publicUsageSources, sources } from "./cases.ts"
+import { locationCases, locationSource } from "./location-cases.ts"
 import { subprocessCases } from "./subprocess-case.ts"
-import { installNodeWorkers, liveNodeWorkers, stopNodeWorkers } from "./node-worker-host.ts"
 
 const decoder = new TextDecoder()
 const subprocessModes = subprocessCases.modes.concat(subprocessCases.nodeModes)
@@ -46,7 +46,21 @@ async function runAliasChecks(runtime: Runtime): Promise<void> {
       deadlineMs: 60_000,
     })
     assert.equal(aliasRun.exit?.kind === "exited" ? aliasRun.exit.code : -1, 0)
-    assert.equal(decoder.decode(aliasRun.stdout.bytes), `${PYTHON_ARGV0}\n`)
+    assert.equal(decoder.decode(aliasRun.stdout.bytes), `${alias}\n`)
+  }
+}
+
+async function runLocationCases(runtime: Runtime): Promise<void> {
+  await runtime.filesystem.writeFile(locationSource.path, locationSource.text)
+  for (const { name, path, args, cwd = "/home/guest", env, stdout } of locationCases) {
+    const run = await runtime.run(path, Array.from(args), {
+      cwd,
+      env: { PYTHONDONTWRITEBYTECODE: "1", ...env },
+      deadlineMs: 60_000,
+    })
+    assert.equal(decoder.decode(run.stderr.bytes), "", name)
+    assert.equal(decoder.decode(run.stdout.bytes), stdout, name)
+    assert.equal(run.exit?.kind === "exited" ? run.exit.code : -1, 0, name)
   }
 }
 
@@ -137,20 +151,7 @@ export async function runWithNodeRuntimeSession<T>(
   {
     await using stack = new AsyncDisposableStack()
     const server = stack.adopt(await serveTestFiles(packageRoot), (served) => served.close())
-    installNodeWorkers()
-    stack.defer(() => stopNodeWorkers())
-    const runtime = stack.adopt(
-      createRuntime({
-        workers: {
-          fs: new URL(import.meta.resolve("@waffle-os/runtime/workers/fs")),
-          preview1: new URL(import.meta.resolve("@waffle-os/runtime/workers/preview1")),
-          notification: new URL(import.meta.resolve("@waffle-os/runtime/workers/notification")),
-          processOwner: new URL(import.meta.resolve("@waffle-os/runtime/workers/process-owner")),
-        },
-        filesystem: { storage: "memory" },
-      }),
-      disposeRuntime,
-    )
+    const runtime = stack.adopt(createRuntime(), disposeRuntime)
     runtimeRef = runtime
     const wasmUrl = new URL("/dist/python.wasm", server.origin)
     const archiveUrl = new URL("/dist/python-stdlib.tgz", server.origin)
@@ -172,7 +173,6 @@ export async function runWithNodeRuntimeSession<T>(
         {
           path: "/usr/bin/python",
           aliases: ["/usr/bin/python3", "/bin/python3"],
-          argv0: PYTHON_ARGV0,
           prepared,
           source: loadPythonWasm,
         },
@@ -186,7 +186,6 @@ export async function runWithNodeRuntimeSession<T>(
     })
   }
   assert.equal(runtimeRef?.disposed, true)
-  assert.equal(liveNodeWorkers(), 0)
   return result
 }
 
@@ -201,20 +200,24 @@ async function main(): Promise<void> {
     await runCoreCases(runtime)
     assert.equal(getFetchCount(), 1, "Repeated Python runs must reuse the loaded module")
     await runAliasChecks(runtime)
+    await runLocationCases(runtime)
     await runPublicUsageCases(runtime)
     await runSubprocessCases(runtime)
     console.log(
       JSON.stringify({
         engine: "Node",
         node: process.version,
-        cases: cases.length + publicUsageCases.length + subprocessModes.length + 2,
+        cases:
+          cases.length +
+          publicUsageCases.length +
+          locationCases.length +
+          subprocessModes.length +
+          2,
         fetchCount: getFetchCount(),
       }),
     )
   })
-  console.log(
-    JSON.stringify({ cleanup: { runtimeDisposed: true, liveNodeWorkers: 0, serverClosed: true } }),
-  )
+  console.log(JSON.stringify({ cleanup: { runtimeDisposed: true, serverClosed: true } }))
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {

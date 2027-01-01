@@ -1,5 +1,5 @@
 /**
- * Stage 4 (`assemble`) deterministic release assembler for `waffle-program-release/5`.
+ * Stage 4 (`assemble`) deterministic release assembler for `waffle-program-release/6`.
  *
  * Strictly unprivileged and data-only: never executes compilers, family scripts, guest Wasm,
  * or offline rebuilds, and never reads publishing credentials. Verifies every family bundle,
@@ -54,8 +54,9 @@ import {
   type LicenseCategory,
 } from "../tools/program-spdx.ts"
 import {
-  verifyArchiveAgainstReceipt,
   type CorrespondingSourceReceipt,
+  gitBlobSha1,
+  verifyArchiveAgainstReceipt,
 } from "../tools/program-source-archive.ts"
 import { requiredSourceInputsForFamily } from "../tools/staged-cache/program-key.ts"
 import {
@@ -175,10 +176,6 @@ interface VerifiedBrowserReceipt {
 
 function sha256Hex(bytes: Uint8Array | string): string {
   return createHash("sha256").update(bytes).digest("hex")
-}
-
-function gitBlobSha1(bytes: Uint8Array): string {
-  return createHash("sha1").update(`blob ${bytes.byteLength}\0`).update(bytes).digest("hex")
 }
 
 function runGit(repoRoot: string, args: readonly string[]): string {
@@ -675,10 +672,10 @@ function buildCanonicalReleasePrograms(bundle: VerifiedFamilyBundle): readonly R
       target: entry.target,
       path: entry.path,
       aliases: Array.from(entry.aliases),
-      ...(entry.argv0 ? { argv0: entry.argv0 } : {}),
       wasm: entry.wasm,
       gzip: entry.gzip,
       brotli: entry.brotli,
+      copies: entry.copies,
       derivation: entry.derivation,
       prepared: entry.prepared as unknown as Readonly<Record<string, unknown>>,
       ...(entry.symbols ? { symbols: entry.symbols } : {}),
@@ -918,7 +915,7 @@ function resolveReleaseGitIdentity(
 
 /**
  * Assemble verified family bundles, browser receipts, pair receipt, and corresponding-source
- * archives into a deterministic, publish-ready `waffle-program-release/5` directory.
+ * archives into a deterministic, publish-ready `waffle-program-release/6` directory.
  */
 export function assembleProgramRelease(options: AssembleReleaseOptions): AssembledReleaseResult {
   const repoRoot = resolve(options.repoRoot ?? REPO_ROOT)

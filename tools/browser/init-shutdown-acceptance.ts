@@ -1,6 +1,6 @@
 import { BootOutcomeKind, PowerAction, type Runtime } from "@waffle-os/runtime"
 import { installPrograms, type ProgramPackage } from "@waffle-os/runtime/programs"
-import type { FamilyAcceptanceCase, FamilyAcceptanceSession } from "../family-acceptance.ts"
+import type { FamilyAcceptanceCase, FamilyAcceptanceSession } from "../acceptance/session.ts"
 import { FAMILY } from "../release-schema.ts"
 
 const ENCODER = new TextEncoder()

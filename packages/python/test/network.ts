@@ -5,7 +5,7 @@ import { validatePreparedProgram } from "@waffle-os/runtime/tooling"
 import { verifyPythonProducerReceipt } from "../../../tools/payloads/python-descriptor.ts"
 import { fromReleaseStdlibDescriptor } from "../scripts/stdlib.ts"
 import { runNetworkCases } from "./network-cases.ts"
-import { openNetworkGate, preview1WorkerUrl } from "./network-gate.ts"
+import { openNetworkGate } from "./network-gate.ts"
 
 const distDir = fileURLToPath(new URL("../dist", import.meta.url))
 const wasmBytes = readFileSync(resolve(distDir, "python.wasm"))
@@ -18,7 +18,6 @@ await using gate = await openNetworkGate()
 const outcome = await runNetworkCases(
   gate.runtime,
   {
-    workerUrl: preview1WorkerUrl,
     wasmUrl: new URL("/dist/python.wasm", gate.server.origin),
     archiveUrl: new URL("/dist/python-stdlib.tgz", gate.server.origin),
     prepared,

@@ -45,7 +45,7 @@ import { deriveWafflifyReleaseUrl } from "../tools/sdk-lock.ts"
 import {
   defaultSdkCacheDir,
   verifyAndLoadInstalledSdk,
-  withPinnedWafflifyPreparation,
+  withPinnedProgramPreparation,
 } from "../tools/wafflify-cli.ts"
 import {
   BROWSER_RECEIPT_SCHEMA,
@@ -789,9 +789,9 @@ async function runAssemblyDeterminismAndTamperChecks(): Promise<void> {
 
     const rawWasm = join(scratch, "raw-awk.wasm")
     writeFileSync(rawWasm, minimalGuest())
-    await withPinnedWafflifyPreparation((prepare) => {
+    await withPinnedProgramPreparation((prepare) => {
       stageProgram(rawWasm, join(publicDir, "awk.wasm"), {}, undefined, {
-        prepare,
+        prepare: prepare("awk"),
         emitReferences: false,
       })
     })
@@ -950,6 +950,7 @@ async function runAssemblyDeterminismAndTamperChecks(): Promise<void> {
             wasm: "awk.wasm",
             gzip: "awk.wasm.gz",
             brotli: "awk.wasm.br",
+            copies: [],
             derivation: "awk-program.json",
             prepared: preparedReceipt,
           },
@@ -1102,7 +1103,7 @@ async function runAssemblyDeterminismAndTamperChecks(): Promise<void> {
     )
 
     const awkEntry = JSON.parse(catalog1).families[0]
-    expect(JSON.parse(catalog1).schema).toBe("waffle-program-release/5")
+    expect(JSON.parse(catalog1).schema).toBe("waffle-program-release/6")
     expect([awkEntry.payloads, awkEntry.requires]).toEqual([[], []])
 
     // A required hardware profile without a committed receipt blocks assembly.
@@ -1148,7 +1149,7 @@ async function runAssemblyDeterminismAndTamperChecks(): Promise<void> {
           skipTagCheckoutCheck: true,
           sourceCommitOverride: sourceCommit,
         }),
-      /Live publication requires all 16 canonical families/,
+      /Live publication requires all 17 canonical families/,
     )
 
     // Staged cache restore bundle must be rejected for cold release assembly.
@@ -1651,19 +1652,19 @@ describe("program-release preflight, artifact selection, and deterministic assem
   test("parses tags and enforces full-set selection for live publish", () => {
     expect(parseReleaseTagVersion("programs-v0.0.32")).toBe("0.0.32")
     assert.throws(() => parseReleaseTagVersion("v0.0.32"), /Invalid release tag/)
-    expect(parseReleaseFamiliesSelection("all", true)).toHaveLength(16)
-    // Preflight emits expanded canonical CSV; live publish MUST accept all 16 canonical families!
+    expect(parseReleaseFamiliesSelection("all", true)).toHaveLength(17)
+    // Preflight emits expanded canonical CSV; live publish MUST accept all 17 canonical families!
     expect(parseReleaseFamiliesSelection(CANONICAL_FAMILIES.join(","), true)).toEqual(
       Array.from(CANONICAL_FAMILIES),
     )
     expect(parseReleaseFamiliesSelection("sed,awk", false)).toEqual([FAMILY.AWK, FAMILY.SED])
     assert.throws(
       () => parseReleaseFamiliesSelection("awk", true),
-      /Live publication requires all 16 canonical families/,
+      /Live publication requires all 17 canonical families/,
     )
     assert.throws(
       () => parseReleaseFamiliesSelection(CANONICAL_FAMILIES.slice(0, 14).join(","), true),
-      /Live publication requires all 16 canonical families/,
+      /Live publication requires all 17 canonical families/,
     )
     assert.throws(() => parseReleaseFamiliesSelection("awk,awk", false), /Duplicate family/)
     expect(PAIR_QUALIFICATION_SCHEMA).toBe("waffle-pair-qualification/1")

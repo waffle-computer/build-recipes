@@ -1,30 +1,27 @@
 import assert from "node:assert/strict"
 import { execFileSync } from "node:child_process"
 import { mkdtempSync, readFileSync, rmSync } from "node:fs"
-import { dirname, resolve } from "node:path"
+import { resolve } from "node:path"
 import { setDefaultTimeout, test } from "bun:test"
+import { createRuntime } from "@waffle-os/runtime"
 import { defineProgramPackage, installPrograms } from "@waffle-os/runtime/programs"
 import {
   PROGRAM_MAX_MEMORY_BYTES,
   stripWasmNames,
   verifyWasiGuest,
 } from "@waffle-os/runtime/tooling"
-import { programThreadRuntime } from "../../../tools/family-runtime-helpers.ts"
 import { verifyPythonProducerReceipt } from "../../../tools/payloads/python-descriptor.ts"
 import { STATIC_LIBRARY, readStaticLibraryLock } from "../../../tools/static-libraries.ts"
-import { departedThreads, threadBaseline } from "../../../tools/threads/diagnostics.ts"
-import { withPinnedWafflifyPreparation } from "../../../tools/wafflify-cli.ts"
+import { withPinnedProgramPreparation } from "../../../tools/wafflify-cli.ts"
 import { LIBPYTHON_TARGET, libpythonToolchain, readLibpython } from "../scripts/libpython.ts"
 import { archiveName, fromReleaseStdlibDescriptor } from "../scripts/stdlib.ts"
-import { PYTHON_ARGV0, createPythonPayload } from "../src/python-payload.ts"
+import { createPythonPayload } from "../src/python-payload.ts"
 
 const packageRoot = resolve(import.meta.dirname, "..")
 const repositoryRoot = resolve(packageRoot, "../..")
 const distDir = resolve(packageRoot, "dist")
 const smokeSource = resolve(packageRoot, "tests/embedding/smoke.c")
 const smokePath = "/usr/bin/python-embedding-smoke"
-/** Beside the interpreter, so CPython finds the payload's `pybuilddir.txt` and `/Lib`. */
-const smokeArgv0 = `${dirname(PYTHON_ARGV0)}/python-embedding-smoke`
 const PYTHON_THREADS = 2
 const C_THREADS = 2
 /** CPython's prefix for its bundled expat, so a program can also link its own. */
@@ -84,11 +81,11 @@ test("every symbol of the bundled expat has CPython's prefix", () => {
 
 test("threaded libpython embeds CPython with real threads on the Waffle runtime", async () => {
   const raw = linkSmoke()
-  const prepared = await withPinnedWafflifyPreparation((prepare) =>
-    prepare.prepare(stripWasmNames(raw)),
+  const prepared = await withPinnedProgramPreparation((prepare) =>
+    prepare("libpython-smoke").prepare(stripWasmNames(raw)),
   )
   const stdlib = stdlibPayload()
-  const runtime = programThreadRuntime()
+  const runtime = createRuntime()
   const payload = createPythonPayload(runtime, stdlib.descriptor, { archive: stdlib.archive })
   let installation: Awaited<ReturnType<typeof installPrograms>> | undefined
   try {
@@ -97,14 +94,12 @@ test("threaded libpython embeds CPython with real threads on the Waffle runtime"
       programs: [
         {
           path: smokePath,
-          argv0: smokeArgv0,
           prepared: prepared.operation.receipt,
           source: () => payload.load(async () => new Uint8Array(prepared.bytes)),
         },
       ],
     })
     installation = await installPrograms(runtime, [pkg])
-    const baseline = threadBaseline(runtime)
     const run = await runtime.run(smokePath, [], { deadlineMs: 60_000 })
     const stderr = decoder.decode(run.stderr.bytes)
     assert.equal(run.exit?.kind, "exited", stderr)
@@ -132,7 +127,6 @@ test("threaded libpython embeds CPython with real threads on the Waffle runtime"
     assert.equal(result.re, "a<1>b<22>")
     assert.deepEqual(result.platform, ["wasi", "wasm32-wasi"])
     assert.deepEqual(JSON.parse(cReport), { cThreads: C_THREADS })
-    assert.equal(departedThreads(runtime, baseline).length, PYTHON_THREADS + C_THREADS)
   } finally {
     await installation?.dispose()
     await payload.dispose()

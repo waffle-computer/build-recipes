@@ -77,7 +77,7 @@ function materialize(source: string, destination: string) {
   )
   assert.match(
     readFileSync(resolve(destination, "src/uu/mkdir/src/mkdir.rs"), "utf8"),
-    /validate_wasi_mode[\s\S]*apply_wasi_dir_mode/,
+    /set_wasi_dir_mode[\s\S]*apply_wasi_dir_mode/,
   )
   assert.match(
     readFileSync(resolve(destination, "src/uu/head/src/head.rs"), "utf8"),
@@ -89,7 +89,7 @@ function materialize(source: string, destination: string) {
   )
   assert.match(
     readFileSync(resolve(destination, "src/uu/tail/src/tail.rs"), "utf8"),
-    /open_wasi_file[\s\S]*can_use_bounded_tail/,
+    /open_wasi_file[\s\S]*wasi_stdin_offset[\s\S]*can_use_bounded_tail/,
   )
 }
 

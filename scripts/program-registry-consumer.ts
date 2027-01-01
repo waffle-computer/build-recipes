@@ -156,11 +156,6 @@ function consumerEntrySource(): string {
   const compositorImport = JSON.stringify(WAYLAND_COMPOSITOR_MODULE)
   return `import { createRuntime, probeRuntimeSupport } from "@waffle-os/runtime";
 import { defineProgramPackage, installPrograms } from "@waffle-os/runtime/programs";
-import fsWorkerUrl from "@waffle-os/runtime/workers/fs?worker&url";
-import preview1WorkerUrl from "@waffle-os/runtime/workers/preview1?worker&url";
-import notificationWorkerUrl from "@waffle-os/runtime/workers/notification?worker&url";
-import processOwnerWorkerUrl from "@waffle-os/runtime/workers/process-owner?worker&url";
-import displayWorkerUrl from "@waffle-os/runtime/workers/display?worker&url";
 import { startWinkWaylandCompositor } from ${compositorImport};
 import {
   CONSUMER_TRANSPORT,
@@ -265,19 +260,15 @@ async function qualify() {
   const gzipArtifact = artifactByName.get(program.gzip);
   const assetBase = catalog.assetBase.endsWith("/") ? catalog.assetBase : catalog.assetBase + "/";
 
+  const prepared = {
+    ...program.prepared,
+    copies: program.copies.map((file) => new URL(file.wasm, assetBase).href),
+  };
+
   const fetchedUrls = [];
   let corruptSourceError = "";
   let httpSourceError = "";
-  const runtime = createRuntime({
-    workers: {
-      fs: new URL(fsWorkerUrl, location.href),
-      preview1: new URL(preview1WorkerUrl, location.href),
-      notification: new URL(notificationWorkerUrl, location.href),
-      processOwner: new URL(processOwnerWorkerUrl, location.href),
-      ...(graphicsDisplay ? { display: new URL(displayWorkerUrl, location.href) } : {}),
-    },
-    filesystem: { storage: "memory" },
-  });
+  const runtime = createRuntime({ filesystem: { storage: "memory" } });
 
   const loadWithErrorCapture = async (url, recordError) => {
     try {
@@ -302,8 +293,7 @@ async function qualify() {
         {
           path: program.path,
           aliases: Array.from(program.aliases || []),
-          ...(program.argv0 ? { argv0: program.argv0 } : {}),
-          prepared: program.prepared,
+          prepared,
           source: async () => {
             const [wasmBytes] = await Promise.all([
               fetchVerifiedProgramBytes(assetBase, rawArtifact, gzipArtifact, transport, fetchedUrls),
@@ -320,7 +310,7 @@ async function qualify() {
         {
           path: CORRUPT_PROBE_PATH,
           aliases: [],
-          prepared: program.prepared,
+          prepared,
           source: () =>
             loadWithErrorCapture(failureUrl, (message) => {
               corruptSourceError = message;
@@ -329,7 +319,7 @@ async function qualify() {
         {
           path: HTTP_ERROR_PROBE_PATH,
           aliases: [],
-          prepared: program.prepared,
+          prepared,
           source: () =>
             loadWithErrorCapture(httpErrorUrl, (message) => {
               httpSourceError = message;
@@ -433,8 +423,8 @@ function ensureConsumerRuntimeLink(projectDir: string): void {
 }
 
 /**
- * Build the isolated browser consumer page with `waffle()` from `@waffle-os/runtime/vite`
- * and public `@waffle-os/runtime/workers/*` exports.
+ * Build the isolated browser consumer page with `waffle()` from `@waffle-os/runtime/vite`, which
+ * also builds the runtime's Workers and tools into the site.
  */
 export async function buildConsumerViteSite(projectDir: string): Promise<string> {
   const root = resolve(projectDir)
@@ -721,7 +711,7 @@ async function runConsumerProbeBatch(
 }
 
 /**
- * Qualify one or more `waffle-program-release/5` catalog consumer probes against a single Vite
+ * Qualify one or more `waffle-program-release/6` catalog consumer probes against a single Vite
  * build and Playwright browser launch, isolating each probe in its own fresh BrowserContext.
  */
 export async function qualifyConsumers(
@@ -747,7 +737,7 @@ export async function qualifyConsumers(
 }
 
 /**
- * Qualify a `waffle-program-release/5` catalog from an isolated browser page built with Vite
+ * Qualify a `waffle-program-release/6` catalog from an isolated browser page built with Vite
  * and `waffle()`. Verifies catalog digest before parse, bounded streaming reads, lazy install
  * with zero upfront fetches, raw or gzip companion payload verification, real command execution,
  * encoded SHA-256 integrity rejection on same-length corrupt payloads, distinct HTTP error

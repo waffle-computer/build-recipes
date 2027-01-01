@@ -15,17 +15,17 @@ import {
 } from "node:fs"
 import { tmpdir } from "node:os"
 import { basename, dirname, join, resolve } from "node:path"
-import { createRuntime, type Runtime } from "@waffle-os/runtime"
+import {
+  createRuntime,
+  type CommandResult,
+  type Runtime,
+  type SpawnCommandOptions,
+} from "@waffle-os/runtime"
 import { defineProgramPackage } from "@waffle-os/runtime/programs"
-import { threadBaseline, assertGitThreads } from "../../../tools/threads/diagnostics.ts"
+import { serveCopies } from "../../../tools/acceptance/copies-server.ts"
+import { runCountingTasks, type CountedRun } from "../../../tools/acceptance/task-count.ts"
 import { loadStagedProgramPackage } from "../../../tools/family-runtime-helpers.ts"
 import { gitWasiPackageRoot, nativeGitBinary } from "../scripts/build-git-wasi.ts"
-
-const gitWasi = loadStagedProgramPackage({
-  name: "git-wasi",
-  distDir: resolve(gitWasiPackageRoot, "dist"),
-  programs: [{ id: "git", path: "/usr/bin/git", aliases: ["/bin/git"] }],
-})
 import { FixtureName, type BuiltFixtures } from "./fixtures.ts"
 import type {
   GitScenario,
@@ -33,6 +33,8 @@ import type {
   RequiredTrace2Child,
   ScenarioStep,
 } from "./scenarios.ts"
+
+const GIT_DIST = resolve(gitWasiPackageRoot, "dist")
 
 export const MaintenanceMode = {
   FOREGROUND: "foreground",
@@ -84,10 +86,10 @@ type GitStep = Extract<ScenarioStep, { kind: "git" }>
 type NonGitStep = Exclude<ScenarioStep, GitStep>
 
 const STEP_TIMEOUT_MS = 60_000
+const GIT_VERSION = ["/usr/bin/git", "--version"] as const
 const STDIO_LIMIT_BYTES = 8 << 20
 const PTY_COLS = 80
 const PTY_ROWS = 24
-const SIGNAL_EXIT_BASE = 128
 const UNKNOWN_EXIT_CODE = -1
 const SECTOR_SIZE_BYTES = 512
 const KIB_BYTES = 1024
@@ -103,11 +105,6 @@ const COUNT_OBJECTS_SIZE_PREFIX = Buffer.from("size: ")
 const OUTER_PTY_TIMEOUT_SLACK_MS = 10_000
 const HEX_RADIX = 16
 
-const ExitKind = {
-  EXITED: "exited",
-  SIGNALED: "signaled",
-} as const
-
 const Trace2EventKind = {
   START: "start",
   CMD_NAME: "cmd_name",
@@ -121,18 +118,9 @@ const NativePathBase = {
   NATIVE_BIN: "nativeBin",
 } as const
 
-function exitCodeOf(
-  exit:
-    | { readonly kind: "exited"; readonly code: number }
-    | { readonly kind: "signaled"; readonly signal: number }
-    | { readonly kind: string }
-    | null
-    | undefined,
-): number {
-  if (!exit) return UNKNOWN_EXIT_CODE
-  if (exit.kind === ExitKind.EXITED && "code" in exit) return exit.code
-  if (exit.kind === ExitKind.SIGNALED && "signal" in exit) return SIGNAL_EXIT_BASE + exit.signal
-  return UNKNOWN_EXIT_CODE
+/** The status that a shell reports: 128 and the number for a signal. */
+function exitCodeOf(exit: CommandResult["exit"]): number {
+  return exit?.status ?? UNKNOWN_EXIT_CODE
 }
 
 function baseGitEnv(
@@ -564,7 +552,7 @@ async function applyWaffleFsStep(
   runtime: Runtime,
   step: NonGitStep,
   fixtures: BuiltFixtures,
-  hookIndex: number,
+  stepIndex: number,
 ): Promise<void> {
   if (step.kind === "write") {
     const target = `/repo/${step.path}`
@@ -581,7 +569,7 @@ async function applyWaffleFsStep(
     return
   }
   const hookPkg = defineProgramPackage({
-    name: `hook-${hookIndex}`,
+    name: `hook-${stepIndex}`,
     programs: [{ path: `/repo/${step.path}`, wasm: fixtures.wasmUrls[step.fixture] }],
   })
   await runtime.programs.onDemand(hookPkg)
@@ -627,6 +615,22 @@ function readNativePackFiles(
   return { pack: readFileSync(packPath), idx: readFileSync(idxPath) }
 }
 
+function capturesTrace2(step: GitStep, mode: MaintenanceModeValue): boolean {
+  if (mode === MaintenanceMode.FOREGROUND || step.threads !== undefined) return true
+  return Boolean(step.requireTrace2Child ?? step.transport)
+}
+
+async function runWaffleGit(
+  runtime: Runtime,
+  argv: readonly [string, ...string[]],
+  options: SpawnCommandOptions,
+  threads: number | undefined,
+): Promise<CountedRun> {
+  if (threads !== undefined) return runCountingTasks(runtime, argv, options, GIT_VERSION)
+  const [command, ...args] = argv
+  return { result: await runtime.run(command, args, options), tasks: 0 }
+}
+
 async function runWaffleGitStep(
   runtime: Runtime,
   step: GitStep,
@@ -634,8 +638,7 @@ async function runWaffleGitStep(
   traceIndex: number,
 ): Promise<StepOutcome> {
   const tracePath = `/tmp/trace2-${traceIndex}.jsonl`
-  const captureTrace2 =
-    mode === MaintenanceMode.FOREGROUND || Boolean(step.requireTrace2Child ?? step.transport)
+  const captureTrace2 = capturesTrace2(step, mode)
   const extraEnv: Record<string, string> = {
     ...step.env,
     GIT_EXEC_PATH: "/usr/bin",
@@ -646,25 +649,22 @@ async function runWaffleGitStep(
   const cwd = step.cwd ?? "/repo"
 
   let output: RawStepOutput
+  let tasks = 0
   if (step.pty) {
     output = await runWafflePtyStep(runtime, step.args, cwd, env)
   } else {
-    const baseline = threadBaseline(runtime)
-    const command = step.mask ? "/usr/bin/mask-fixture" : "/usr/bin/git"
-    const args = step.mask ? [step.mask, "/usr/bin/git"].concat(step.args) : Array.from(step.args)
-    const run = await runtime.run(command, args, {
+    const mask = step.mask ? ["/usr/bin/mask-fixture", step.mask] : []
+    const options = {
       cwd,
       env,
       deadlineMs: STEP_TIMEOUT_MS,
       stdout: { limitBytes: STDIO_LIMIT_BYTES },
       stderr: { limitBytes: STDIO_LIMIT_BYTES },
-    })
-    if (step.requireThreads)
-      assertGitThreads(
-        runtime,
-        baseline,
-        step.args.join(" ") + ": " + Buffer.from(run.stderr.bytes).toString(),
-      )
+    }
+    const [command = "", ...args] = mask.concat("/usr/bin/git", step.args)
+    const counted = await runWaffleGit(runtime, [command, ...args], options, step.threads)
+    const run = counted.result
+    tasks = counted.tasks
     if (run.stopRequested) {
       throw new Error(`Waffle git step stopped (${run.stopRequested}): git ${step.args.join(" ")}`)
     }
@@ -694,6 +694,10 @@ async function runWaffleGitStep(
   }
   const traceBytes = captureTrace2 ? await readOptionalWaffleBytes(runtime, tracePath) : undefined
   const trace2Launches = traceBytes ? parseTrace2Launches(traceBytes.toString("utf8")) : []
+  if (step.threads !== undefined) {
+    const threads = tasks - trace2Launches.length
+    assert.equal(threads, step.threads, `threads of git ${step.args.join(" ")}`)
+  }
   const markerBytes = step.markerFile
     ? await readOptionalWaffleBytes(runtime, step.markerFile)
     : undefined
@@ -729,9 +733,9 @@ async function executeWaffleScenarioSteps(
 ): Promise<StepOutcome[]> {
   const outcomes: StepOutcome[] = []
   let traceIndex = 0
-  for (const step of steps) {
+  for (const [stepIndex, step] of steps.entries()) {
     if (step.kind !== "git") {
-      await applyWaffleFsStep(runtime, step, fixtures, traceIndex)
+      await applyWaffleFsStep(runtime, step, fixtures, stepIndex)
       continue
     }
     outcomes.push(await runWaffleGitStep(runtime, step, mode, traceIndex++))
@@ -743,18 +747,29 @@ async function runWaffleScenario(
   scenario: GitScenario,
   fixtures: BuiltFixtures,
   mode: MaintenanceModeValue,
-): Promise<StepOutcome[]> {
-  const runtime = createRuntime({ observeOperations: true })
+): Promise<{ readonly outcomes: StepOutcome[]; readonly copies: string[] }> {
+  const server = await serveCopies(GIT_DIST)
+  const runtime = createRuntime()
   try {
-    await runtime.programs.onDemand(gitWasi, makeFixturePackage(fixtures))
+    const git = loadStagedProgramPackage({
+      name: "git-wasi",
+      distDir: GIT_DIST,
+      programs: [{ id: "git", path: "/usr/bin/git", aliases: ["/bin/git"] }],
+      copiesAddress: server.address,
+    })
+    await runtime.programs.onDemand(git, makeFixturePackage(fixtures))
     await runtime.filesystem.mkdirp("/repo")
     await runtime.filesystem.mkdirp("/home")
     await runtime.filesystem.mkdirp("/tmp")
+    // The scenarios write beside the repository, where only root may by default.
+    await runtime.filesystem.chmod("/", 0o777)
     // Ensure non-executable fixture binding is 0o644 so exec fails with EACCES.
     await runtime.filesystem.chmod(`/usr/bin/${FixtureName.NOEXEC}`, FILE_MODE)
-    return await executeWaffleScenarioSteps(runtime, scenario.steps, fixtures, mode)
+    const outcomes = await executeWaffleScenarioSteps(runtime, scenario.steps, fixtures, mode)
+    return { outcomes, copies: server.requested() }
   } finally {
     await runtime.dispose()
+    await server.stop()
   }
 }
 
@@ -1035,8 +1050,7 @@ function runNativeGitStep(
   stepLabel: string,
 ): StepOutcome {
   const tracePath = join(root, "tmp", `trace2-${traceIndex}.jsonl`)
-  const captureTrace2 =
-    mode === MaintenanceMode.FOREGROUND || Boolean(step.requireTrace2Child ?? step.transport)
+  const captureTrace2 = capturesTrace2(step, mode)
   const markerPath = step.markerFile ? root + step.markerFile : undefined
   const extraEnv: Record<string, string> = {
     ...step.env,
@@ -1368,13 +1382,20 @@ function assertStepOutcome(
   return waffleMaintCount
 }
 
+export interface ScenarioRun {
+  readonly steps: number
+  readonly maintenanceLaunches: number
+  /** The files of copies that its forks have asked for. */
+  readonly copies: readonly string[]
+}
+
 export async function verifyScenarioAgainstOracle(
   scenario: GitScenario,
   fixtures: BuiltFixtures,
   mode: MaintenanceModeValue,
-): Promise<{ readonly steps: number; readonly maintenanceLaunches: number }> {
+): Promise<ScenarioRun> {
   const native = runNativeScenario(scenario, fixtures, mode)
-  const waffle = await runWaffleScenario(scenario, fixtures, mode)
+  const { outcomes: waffle, copies } = await runWaffleScenario(scenario, fixtures, mode)
   assert.equal(waffle.length, native.length, `${scenario.name}: step count mismatch`)
 
   const gitSteps = scenario.steps.filter((step): step is GitStep => step.kind === "git")
@@ -1385,5 +1406,5 @@ export async function verifyScenarioAgainstOracle(
     maintenanceLaunches += assertStepOutcome(label, gitSteps[i]!, native[i]!, waffle[i]!, mode)
   }
 
-  return { steps: native.length, maintenanceLaunches }
+  return { steps: native.length, maintenanceLaunches, copies }
 }

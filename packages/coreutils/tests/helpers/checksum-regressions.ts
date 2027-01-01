@@ -2,7 +2,8 @@ import assert from "node:assert/strict"
 import { spawnSync } from "node:child_process"
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"
 import { resolve } from "node:path"
-import type { FamilyAcceptanceSession, LaunchRequest } from "../../../../tools/family-acceptance.ts"
+import { closed, type LaunchRequest } from "../../../../tools/acceptance/launch.ts"
+import type { FamilyAcceptanceSession } from "../../../../tools/acceptance/session.ts"
 import { checksumOracle, deterministicBytes } from "../../scripts/checksum-oracle.ts"
 import { checksumNames, type ChecksumName } from "../../scripts/programs.ts"
 
@@ -68,23 +69,17 @@ function native(root: string, invocation: Invocation) {
 }
 
 async function guest(session: FamilyAcceptanceSession, invocation: Invocation) {
-  const stdin = session.filledPipe(invocation.input ?? "")
   const request: LaunchRequest = {
     executable: `/usr/bin/${invocation.utility}`,
     argv: ["unrelated-executable-name"].concat(invocation.args),
     cwd: guestRoot,
     env: { ...environment, ...pwd(guestRoot, invocation) },
-    fds: [0, 1, 2]
-      .filter((fd) => fd !== invocation.close)
-      .map((fd) => ({ child: fd, parent: fd === 0 ? stdin : fd })),
+    stdin: invocation.input ?? "",
+    redirects: invocation.close === undefined ? [] : closed(invocation.close),
   }
-  try {
-    const result = await session.exec(request)
-    assert.equal(result.exit.kind, "exited")
-    return { status: result.exit.status, stdout: result.stdout, stderr: result.stderr.length > 0 }
-  } finally {
-    session.descriptors.close(stdin)
-  }
+  const result = await session.exec(request)
+  assert.equal(result.exit.kind, "exited")
+  return { status: result.exit.status, stdout: result.stdout, stderr: result.stderr.length > 0 }
 }
 
 async function compare(session: FamilyAcceptanceSession, root: string, invocation: Invocation) {

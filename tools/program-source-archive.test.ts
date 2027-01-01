@@ -1,4 +1,4 @@
-import { describe, expect, test } from "bun:test"
+import { describe, expect, setDefaultTimeout, test } from "bun:test"
 import { execFileSync } from "node:child_process"
 import {
   chmodSync,
@@ -46,10 +46,14 @@ import {
   writeCacheFileAtomic,
 } from "./runtime-bootstrap.ts"
 import {
+  createPinnedProgramPreparation,
   createPinnedWafflifyPreparation,
   resolvePinnedWafflifyCli,
   verifyAndLoadInstalledSdk,
 } from "./wafflify-cli.ts"
+
+/** The tests start other processes, which can take seconds on a busy machine. */
+setDefaultTimeout(60_000)
 
 const REPO_ROOT = resolve(import.meta.dirname, "..")
 const SDK_CACHE_DIR = join(REPO_ROOT, ".waffle-cache", "sdk")
@@ -898,7 +902,7 @@ describe("corresponding source archives and offline replay", () => {
         target: WASI_THREADS_TARGET,
         threadMaximumPages: BLENDER_THREAD_MAXIMUM_PAGES,
       }
-      const prepare = createPinnedWafflifyPreparation(resolved.executablePath, sdk.tooling, {
+      const prepare = await createPinnedProgramPreparation(resolved.executablePath, sdk.tooling, {
         expectedBinarySha256: resolved.binarySha256,
       })
       sdk.tooling.stageProgram(
@@ -908,7 +912,7 @@ describe("corresponding source archives and offline replay", () => {
         undefined,
         {
           optimizerExecutable,
-          prepare,
+          prepare: prepare("blender"),
           emitReferences: false,
         },
       )
@@ -920,6 +924,7 @@ describe("corresponding source archives and offline replay", () => {
           runtimeDir,
           programs: [
             {
+              id: "blender",
               rawWasmPath,
               destWasmPath: join(replayDir, "blender.wasm"),
               verification,

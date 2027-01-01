@@ -272,7 +272,7 @@ test("blender background probe allows only documented excluded-feature stderr an
     (probe) => probe.name === BLENDER_BACKGROUND_PROBE,
   )!
   const okStdout =
-    "consumer-ok 5.2.6 LTS /usr/share/blender/5.2 /Lib/os.py /usr/share/blender/5.2/site-packages/requests/__init__.py True\nBlender quit\n"
+    "consumer-ok 5.2.6 LTS /usr/share/blender/5.2 /usr/local/lib/python3.15/os.py /usr/share/blender/5.2/site-packages/requests/__init__.py True\nBlender quit\n"
   const documentedStderr = [
     "Unable to find the Python binary, the multiprocessing module may not be functional!",
     "Traceback (most recent call last):",
@@ -282,7 +282,7 @@ test("blender background probe allows only documented excluded-feature stderr an
     '  File "/usr/share/blender/5.2/scripts/addons_core/bl_pkg/__init__.py", line 986, in register',
     "    _remote_asset_library_restore_backups()",
     "    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~^^",
-    '  File "/Lib/multiprocessing/synchronize.py", line 17, in <module>',
+    '  File "/usr/local/lib/python3.15/multiprocessing/synchronize.py", line 17, in <module>',
     "    import _multiprocessing",
     "ModuleNotFoundError: Unsupported platform for standard library module '_multiprocessing'",
     "",

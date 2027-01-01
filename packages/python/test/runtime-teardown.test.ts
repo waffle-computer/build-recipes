@@ -4,7 +4,7 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 import test from "node:test"
 import { stageProgram } from "@waffle-os/runtime/tooling"
-import { withPinnedWafflifyPreparation } from "../../../tools/wafflify-cli.ts"
+import { withPinnedProgramPreparation } from "../../../tools/wafflify-cli.ts"
 import { pythonSource, sha256 } from "../scripts/python-source.ts"
 import { PATCH_LIST, sourcePatches } from "../scripts/source-patches.ts"
 import {
@@ -14,7 +14,6 @@ import {
   toReleaseStdlibDescriptor,
 } from "../scripts/stdlib.ts"
 import { PYTHON_PRODUCER_SCHEMA } from "../../../tools/payloads/python-descriptor.ts"
-import { liveNodeWorkers } from "./node-worker-host.ts"
 import { runWithNodeRuntimeSession } from "./runtime.ts"
 
 function minimalWasmGuest(): Uint8Array {
@@ -61,7 +60,6 @@ async function createMinimalStagedPythonPackage(root: string): Promise<void> {
   const receipt = {
     schema: PYTHON_PRODUCER_SCHEMA,
     revision: pythonSource.revision,
-    argv0: pythonSource.argv0,
     stdlib: toReleaseStdlibDescriptor(descriptor),
     cpython: pythonSource.revision,
     source: pythonSource,
@@ -78,18 +76,18 @@ async function createMinimalStagedPythonPackage(root: string): Promise<void> {
   writeFileSync(join(producerDir, "python-build.json"), receiptBytes)
   writeFileSync(join(distDir, "python-build.json"), receiptBytes)
   writeFileSync(join(distDir, archiveName), readFileSync(join(producerDir, archiveName)))
-  await withPinnedWafflifyPreparation((prepare) => {
+  await withPinnedProgramPreparation((prepare) => {
     stageProgram(
       join(producerDir, "python.wasm"),
       join(distDir, "python.wasm"),
       {},
       join(producerDir, "python-build.json"),
-      { prepare, emitReferences: false },
+      { prepare: prepare("python"), emitReferences: false },
     )
   })
 }
 
-test("failed installation and payload disposal still close Node workers and the asset server", async () => {
+test("failed installation and payload disposal still close the asset server", async () => {
   const scratch = mkdtempSync(join(tmpdir(), "waffle-python-runtime-teardown-"))
   try {
     await createMinimalStagedPythonPackage(scratch)
@@ -113,7 +111,6 @@ test("failed installation and payload disposal still close Node workers and the 
       ),
       /SuppressedError|simulated (?:installation|payload) disposal failure/,
     )
-    assert.equal(liveNodeWorkers(), 0, "Node workers must shut down even when disposal fails")
     assert.ok(capturedOrigin.length > 0)
     await assert.rejects(fetch(new URL("/dist/python-build.json", capturedOrigin)))
   } finally {

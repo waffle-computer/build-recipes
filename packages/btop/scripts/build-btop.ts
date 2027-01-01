@@ -14,7 +14,6 @@ import { dirname, join, resolve } from "node:path"
 import { pathToFileURL } from "node:url"
 import { parseArgs } from "node:util"
 import {
-  createDeterministicTarGz,
   hasSysrootOutputs,
   runtimeBuildInputs,
   stageProgram,
@@ -27,15 +26,10 @@ import {
   guestVerification,
   verifyLinkedInventoryArtifacts,
 } from "../../../tools/linked-artifacts.ts"
-import {
-  BTOP_CONFIG_MEMBER,
-  BTOP_CONFIG_PATH,
-  BTOP_HOME_DEFAULTS_FILENAME,
-  verifyBtopHomeDefaults,
-} from "../../../tools/payloads/btop.ts"
-import { BTOP_PROGRAM_ID, FAMILY } from "../../../tools/release-schema.ts"
+import { configArchive, configFilename } from "../../../tools/payloads/stock-config.ts"
+import { BTOP_PROGRAM_ID, FAMILY, STOCK_CONFIGS } from "../../../tools/release-schema.ts"
 import { sha256Hex } from "../../../tools/runtime-bootstrap.ts"
-import { withPinnedWafflifyPreparation } from "../../../tools/wafflify-cli.ts"
+import { withPinnedProgramPreparation } from "../../../tools/wafflify-cli.ts"
 import { packageRoot, prepareSource, upstream, verifyCxxNotices } from "./source.ts"
 import inventory from "../tests/linked.json" with { type: "json" }
 
@@ -124,11 +118,7 @@ function compile(source: string, sysroot: string, sdk: string, pages: number, ou
 }
 
 export function homeDefaults(stock: Uint8Array) {
-  const archive = createDeterministicTarGz([
-    { path: BTOP_CONFIG_MEMBER, bytes: stock, mode: 0o644 },
-  ])
-  verifyBtopHomeDefaults(archive, stock, BTOP_HOME_DEFAULTS_FILENAME)
-  return archive
+  return configArchive(FAMILY.BTOP, stock)
 }
 
 async function buildBtop() {
@@ -157,17 +147,17 @@ async function buildBtop() {
     { sdk: config.sdk },
   )
   if (options.mode === mode.RAW) return
-  const archive = homeDefaults(readFileSync(join(packageRoot, BTOP_CONFIG_PATH)))
+  const archive = homeDefaults(readFileSync(join(packageRoot, STOCK_CONFIGS[FAMILY.BTOP].source)))
   mkdirSync(dist, { recursive: true })
   const destination = join(dist, wasmName)
   const verification = { ...guestVerification(route), sdk: config.sdk }
-  const receipt = await withPinnedWafflifyPreparation((prepare) =>
+  const receipt = await withPinnedProgramPreparation((prepare) =>
     stageProgram(options.out, destination, verification, undefined, {
-      prepare,
+      prepare: prepare(BTOP_PROGRAM_ID),
       emitReferences: false,
     }),
   )
-  writeFileSync(join(dist, BTOP_HOME_DEFAULTS_FILENAME), archive)
+  writeFileSync(join(dist, configFilename(FAMILY.BTOP)), archive)
   const sizes = {
     schemaVersion: 1,
     upstreamVersion: upstream.version,

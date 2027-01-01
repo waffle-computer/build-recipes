@@ -28,7 +28,7 @@ import { familyUpstream, verifyCompiledNotices } from "../../../tools/notices/co
 import { verifyLinkedInventoryArtifacts } from "../../../tools/linked-artifacts.ts"
 import { FAMILY } from "../../../tools/release-schema.ts"
 import { readPinnedUpstreamArchive } from "../../../tools/runtime-bootstrap.ts"
-import { withPinnedWafflifyPreparation } from "../../../tools/wafflify-cli.ts"
+import { withPinnedProgramPreparation } from "../../../tools/wafflify-cli.ts"
 import {
   buildDirectory,
   familyRecipe,
@@ -261,9 +261,9 @@ export async function stageJq(guest = guestBinary, distDirectory = resolve(packa
   mkdirSync(distDirectory, { recursive: true })
   const config = wasiBuildConfiguration(familyRecipe, { profile: true })
   const destination = resolve(distDirectory, "jq.wasm")
-  const derivation = await withPinnedWafflifyPreparation((prepare) =>
+  const derivation = await withPinnedProgramPreparation((prepare) =>
     stageProgram(guest, destination, { sdk: config.sdk, profile: "shared" }, undefined, {
-      prepare,
+      prepare: prepare("jq"),
       emitReferences: false,
     }),
   )

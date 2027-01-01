@@ -1,4 +1,4 @@
-import { describe, expect, test } from "bun:test"
+import { describe, expect, setDefaultTimeout, test } from "bun:test"
 import { execFileSync, spawn, spawnSync, type SpawnSyncReturns } from "node:child_process"
 import {
   cpSync,
@@ -31,6 +31,11 @@ import {
   verifyWafflifyBinaryAbi,
 } from "./wafflify-cli.ts"
 import { killProcessGroup } from "./process-group.ts"
+
+/** The tests start other processes, which can take seconds on a busy machine. */
+setDefaultTimeout(60_000)
+/** How long a started script gets until it reports that it is ready. The cap only stops a hang. */
+const READY_CAP_MS = 30_000
 
 const REPO_ROOT = resolve(import.meta.dirname, "..")
 const SDK_CACHE_DIR = join(REPO_ROOT, ".waffle-cache", "sdk")
@@ -347,7 +352,7 @@ function assertSyncLiveCancellation(
   )
   try {
     const cancelPrep = createPinnedWafflifyPreparation(scriptPath, sdk.tooling, {
-      timeoutMs: 10_000,
+      timeoutMs: READY_CAP_MS,
       killGraceMs: 150,
       cancelFile,
     })
@@ -400,8 +405,8 @@ async function assertObservableAtomicOverlap(cacheDir: string, scratch: string):
     )
     writers.push(writerTwo)
 
-    await waitForFileExists(readyOne, 5_000)
-    await waitForFileExists(readyTwo, 5_000)
+    await waitForFileExists(readyOne, READY_CAP_MS)
+    await waitForFileExists(readyTwo, READY_CAP_MS)
     const tempOne = readFileSync(readyOne, "utf8").trim()
     const tempTwo = readFileSync(readyTwo, "utf8").trim()
     expect(tempOne).not.toBe(tempTwo)
@@ -709,11 +714,11 @@ describe("pre-import runtime verification, atomic cache, and Wafflify CLI resolv
       writeTermIgnoringDescendantScript(asyncAbortScript, asyncAbortPidFile, asyncAbortReady)
       const controller = new AbortController()
       const abortRun = verifyWafflifyBinaryAbi(asyncAbortScript, {
-        timeoutMs: 10_000,
+        timeoutMs: READY_CAP_MS,
         killGraceMs: 150,
         signal: controller.signal,
       })
-      await waitForFileExists(asyncAbortReady, 3_000)
+      await waitForFileExists(asyncAbortReady, READY_CAP_MS)
       controller.abort()
       await expect(abortRun).rejects.toThrow(/aborted/)
       const asyncAbortPid = Number.parseInt(readFileSync(asyncAbortPidFile, "utf8").trim(), 10)

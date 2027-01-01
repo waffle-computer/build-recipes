@@ -44,14 +44,19 @@ import {
   BLENDER_SITE_PACKAGES_DIR,
   createBlenderResourcesTarGz,
 } from "./payloads/blender.ts"
-import { expectedMediaTypeForFilename, FAMILY, WASI_TARGETS } from "./release-schema.ts"
+import {
+  expectedMediaTypeForFilename,
+  FAMILY,
+  releaseWasmFile,
+  WASI_TARGETS,
+} from "./release-schema.ts"
 import {
   readCacheFileSafe,
   readCommittedSdkLock,
   writeCacheFileAtomic,
 } from "./runtime-bootstrap.ts"
 import {
-  createPinnedWafflifyPreparation,
+  createPinnedProgramPreparation,
   defaultSdkCacheDir,
   resolvePinnedWafflifyCli,
   verifyAndLoadInstalledSdk,
@@ -162,7 +167,7 @@ async function createValidBundle(
   const sdk = await verifyAndLoadInstalledSdk(REPO_ROOT, lock, { cacheDir })
   const cli = await resolvePinnedWafflifyCli(lock, sdk.tooling, { cacheDir })
   const optimizerExecutable = await resolvePinnedOptimizer(sdk, cacheDir, root)
-  const nativePrep = createPinnedWafflifyPreparation(cli.executablePath, sdk.tooling, {
+  const nativePrep = await createPinnedProgramPreparation(cli.executablePath, sdk.tooling, {
     expectedBinarySha256: cli.binarySha256,
   })
   const bundleDir = join(root, `bundle-${family}`)
@@ -180,7 +185,7 @@ async function createValidBundle(
         stageThreadedForkFixture(
           rawWasmPath,
           join(publicDir, "git.wasm"),
-          nativePrep,
+          nativePrep("git", []),
           optimizerExecutable,
         )
         continue
@@ -190,7 +195,7 @@ async function createValidBundle(
         join(publicDir, `${program.id}.wasm`),
         { profile: sdk.tooling.VerificationMode.None },
         undefined,
-        { optimizerExecutable, prepare: nativePrep, emitReferences: false },
+        { optimizerExecutable, prepare: nativePrep(program.id), emitReferences: false },
       )
     }
   } finally {
@@ -273,6 +278,7 @@ async function createValidBundle(
       wasm: `${program.id}.wasm`,
       gzip: `${program.id}.wasm.gz`,
       brotli: `${program.id}.wasm.br`,
+      copies: [],
       derivation: `${program.id}-program.json`,
       prepared: admittedById.get(program.id)!.prepared,
     })),
@@ -454,7 +460,7 @@ async function createValidBlenderBundle(root: string) {
   const sdk = await verifyAndLoadInstalledSdk(REPO_ROOT, lock, { cacheDir })
   const cli = await resolvePinnedWafflifyCli(lock, sdk.tooling, { cacheDir })
   const optimizerExecutable = await resolvePinnedOptimizer(sdk, cacheDir, root)
-  const nativePrep = createPinnedWafflifyPreparation(cli.executablePath, sdk.tooling, {
+  const nativePrep = await createPinnedProgramPreparation(cli.executablePath, sdk.tooling, {
     expectedBinarySha256: cli.binarySha256,
   })
   const bundleDir = join(root, "bundle-blender")
@@ -474,7 +480,7 @@ async function createValidBlenderBundle(root: string) {
         threadMaximumPages: BLENDER_THREAD_MAXIMUM_PAGES,
       },
       undefined,
-      { optimizerExecutable, prepare: nativePrep, emitReferences: false },
+      { optimizerExecutable, prepare: nativePrep("blender"), emitReferences: false },
     )
   } finally {
     cli.dispose()
@@ -554,6 +560,7 @@ async function createValidBlenderBundle(root: string) {
       wasm: `${program.id}.wasm`,
       gzip: `${program.id}.wasm.gz`,
       brotli: `${program.id}.wasm.br`,
+      copies: [],
       derivation: `${program.id}-program.json`,
       prepared: admitted.programs[0]!.prepared,
     })),
@@ -569,7 +576,7 @@ async function createValidBlenderBundle(root: string) {
   return { fixtureRepoRoot, bundleDir, manifest, spdx }
 }
 
-test("blender bundle enforces 50-component SPDX closure, required gates, and 3.75 GiB thread memory cap", async () => {
+test("blender bundle enforces 50-component SPDX closure and required gates", async () => {
   const root = mkdtempSync(join(tmpdir(), "waffle-blender-bundle-"))
   try {
     const { fixtureRepoRoot, bundleDir, manifest, spdx } = await createValidBlenderBundle(root)
@@ -757,7 +764,7 @@ describe("verifyFamilyBundleDirectory and safe bundle publishing", () => {
         /Non-canonical logical artifact path/,
       )
 
-      // Manifest-only symbols, install path, and argv0 drift (public bytes untouched)
+      // Manifest-only symbols and install path drift (public bytes untouched)
       const badSymbols = cloneBundle(bundleDir, root, "bad-symbols")
       writeManifest(badSymbols, {
         ...manifest,
@@ -774,15 +781,6 @@ describe("verifyFamilyBundleDirectory and safe bundle publishing", () => {
       })
       expect(() => verifyFamilyBundleDirectory(badInstallPath, "grep")).toThrow(
         /path differs from checked-in inventory/,
-      )
-
-      const badArgv0 = cloneBundle(bundleDir, root, "bad-argv0")
-      writeManifest(badArgv0, {
-        ...manifest,
-        programs: [{ ...manifest.programs[0]!, argv0: "/bin/other-grep" }],
-      })
-      expect(() => verifyFamilyBundleDirectory(badArgv0, "grep")).toThrow(
-        /argv0 differs from checked-in inventory/,
       )
 
       // Missing checked-in inventory for an onboarded family must fail (never silently skip)
@@ -891,6 +889,19 @@ describe("verifyFamilyBundleDirectory and safe bundle publishing", () => {
       })
       expect(() => verifyFamilyBundleDirectory(swappedBrotli, "diffutils")).toThrow(
         /brotli reference mismatch/,
+      )
+
+      const inventedCopies = cloneBundle(diffutils.bundleDir, root, "invented-copies")
+      writeManifest(inventedCopies, {
+        ...diffutils.manifest,
+        programs: diffutils.manifest.programs.map((program) =>
+          program.id === "diff"
+            ? { ...program, copies: [releaseWasmFile("diff.fork.wasm")] }
+            : program,
+        ),
+      })
+      expect(() => verifyFamilyBundleDirectory(inventedCopies, "diffutils")).toThrow(
+        /copies differ from its derivation/,
       )
 
       const swappedGzip = cloneBundle(diffutils.bundleDir, root, "swapped-gzip")

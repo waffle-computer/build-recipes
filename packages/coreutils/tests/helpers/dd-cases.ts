@@ -37,8 +37,6 @@ export interface DdCase extends OracleCase {
   readonly piped: boolean
   /** Writes `of=out`, or standard output when no `of=` is given. */
   readonly destination: DdDestination
-  /** dd's own threads: the progress reporter, and the alarm unless nothing is copied. */
-  readonly threads: number
 }
 
 /** xorshift32, so both recordings and tests derive the same bytes. */
@@ -68,12 +66,11 @@ export function ddInputs(): Record<DdInput, Uint8Array | string> {
   return { [DdInput.Binary]: binaryInput(), [DdInput.Text]: textInput() }
 }
 
-const fileCase = (name: string, input: DdInput, args: string[], threads = 2): DdCase => ({
+const fileCase = (name: string, input: DdInput, args: string[]): DdCase => ({
   name,
   input,
   piped: false,
   destination: DdDestination.File,
-  threads,
   args: [`if=${input}`, `of=${ddOutput}`].concat(args),
 })
 
@@ -90,13 +87,12 @@ export const ddCases: readonly DdCase[] = [
   fileCase("fixed records", DdInput.Text, ["cbs=80", "conv=block"]),
   fileCase("variable records", DdInput.Text, ["cbs=64", "conv=unblock"]),
   fileCase("seek into a new file", DdInput.Binary, ["bs=512", "seek=7", "count=100"]),
-  fileCase("nothing copied", DdInput.Binary, ["count=0"], 1),
+  fileCase("nothing copied", DdInput.Binary, ["count=0"]),
   {
     name: "standard output",
     input: DdInput.Text,
     piped: false,
     destination: DdDestination.Stdout,
-    threads: 2,
     args: [`if=${DdInput.Text}`, "bs=8K", "conv=lcase"],
   },
   {
@@ -104,7 +100,6 @@ export const ddCases: readonly DdCase[] = [
     input: DdInput.Text,
     piped: true,
     destination: DdDestination.File,
-    threads: 2,
     args: [`of=${ddOutput}`, "bs=4096", "iflag=fullblock", "status=progress"],
   },
 ]

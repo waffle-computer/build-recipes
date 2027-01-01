@@ -15,7 +15,7 @@ import {
   singleProgramBuilds,
 } from "../../../tools/program-locales/prepare.ts"
 import { usesProgramCatalogs } from "../../../tools/program-locales/selection.ts"
-import { withPinnedWafflifyPreparation } from "../../../tools/wafflify-cli.ts"
+import { withPinnedProgramPreparation } from "../../../tools/wafflify-cli.ts"
 import {
   familyRecipe,
   packageRoot,
@@ -104,7 +104,7 @@ export async function stageFamilyPrograms(
   names: readonly string[],
   options: { readonly sdk?: string } = {},
 ): Promise<void> {
-  await withPinnedWafflifyPreparation((prepare) => {
+  await withPinnedProgramPreparation((prepare) => {
     for (const name of names) {
       const destination = resolve(packageRoot, "dist", `${name}.wasm`)
       mkdirSync(resolve(destination, ".."), { recursive: true })
@@ -115,7 +115,7 @@ export async function stageFamilyPrograms(
       stageProgram(raw, destination, verification, undefined, {
         emitSymbols: symbolPrograms.has(name),
         emitReferences: false,
-        prepare,
+        prepare: prepare(name),
       })
     }
   })

@@ -25,21 +25,8 @@ export async function openNetworkGate(options: NetworkGateOptions = {}): Promise
   const dns = stack.adopt(new DnsWorld(hostDnsTransport()), (world) => world.dispose())
   const udp = stack.adopt(new UdpEgressWorld(hostUdpTransport()), (world) => world.dispose())
   const server = stack.adopt(await serveTestFiles(packageRoot), (served) => served.close())
-  const runtime = stack.adopt(
-    createRuntime({
-      workers: {
-        fs: new URL(import.meta.resolve("@waffle-os/runtime/workers/fs")),
-        notification: new URL(import.meta.resolve("@waffle-os/runtime/workers/notification")),
-        processOwner: new URL(import.meta.resolve("@waffle-os/runtime/workers/process-owner")),
-      },
-      filesystem: { storage: "memory" },
-    }),
-    disposeRuntime,
-  )
+  const runtime = stack.adopt(createRuntime(), disposeRuntime)
   await udp.start()
   const owned = stack.move()
   return { runtime, server, dns, udp, [Symbol.asyncDispose]: () => owned.disposeAsync() }
 }
-
-/** The Preview 1 worker the gate's Python launches run in. */
-export const preview1WorkerUrl = new URL(import.meta.resolve("@waffle-os/runtime/workers/preview1"))

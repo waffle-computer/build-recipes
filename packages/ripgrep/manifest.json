@@ -19,7 +19,8 @@
   "sourceVerifier": "scripts/test-rg-source.ts",
   "tests": [
     "scripts/test-rg-source.ts",
-    "scripts/test-rg-wasi.ts",
+    "scripts/test-rg-native.ts",
+    "tests/rg-wasi.test.ts",
     "provenance/bash/tests/rg.spec.ts"
   ],
   "sharedBuildTools": "Future Waffle shared build-tools owner; no helper copy in this candidate."

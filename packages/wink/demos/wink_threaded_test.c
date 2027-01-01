@@ -12,7 +12,9 @@
  *      another thread's context lets go of, and keeps what it drew, also when
  *      that context only dispatches.
  *   6. A texture too large for the GPU is one GL_OUT_OF_MEMORY in every context.
- *   7. Clean teardown while an in-flight GPU readback/submission is active,
+ *   7. A context that is made current for the first time after another one was
+ *      destroyed draws where glReadPixels reads.
+ *   8. Clean teardown while an in-flight GPU readback/submission is active,
  *      reporting exact peak Wasm memory pages.
  */
 #define _POSIX_C_SOURCE 200809L
@@ -966,7 +968,41 @@ static void run_out_of_memory_gate(const ThreadSharedState *st) {
 }
 
 /* ------------------------------------------------------------------------- */
-/* Gate 7: Clean shutdown with an in-flight multi-slice GPU readback         */
+/* Gate 7: A context is destroyed while a newer one waits for its first bind */
+/* ------------------------------------------------------------------------- */
+static wink_context *create_core_context(void) {
+    wink_context_attribs attribs;
+    wink_context_attribs_default(&attribs);
+    attribs.api = WINK_API_OPENGL_CORE;
+    attribs.major = 3;
+    attribs.minor = 2;
+    int status = WINK_OK;
+    wink_context *ctx = wink_context_create(&attribs, &status);
+    W3_CHECK(ctx != NULL && status == WINK_OK, "create context for its first bind");
+    return ctx;
+}
+
+/* As when a program tries out a context before it takes one. The driver thread
+   serves both, and destroying one must not count as the other's first bind. */
+static void run_first_bind_gate(const ThreadSharedState *st) {
+    const ThreadedGl *gl = st->gl;
+    wink_context *older = create_core_context();
+    wink_context *newer = create_core_context();
+    wink_context_destroy(older);
+
+    W3_CHECK(wink_make_current(newer, st->offscreen_surf, st->offscreen_surf) == WINK_OK,
+             "first bind gate make_current");
+    gl->ClearColor(1.0f, 0.0f, 1.0f, 1.0f);
+    gl->Clear(GL_COLOR_BUFFER_BIT_VAL);
+    assert_center_pixel(gl, UINT8_MAX, 0u, UINT8_MAX, "first bind after another context was destroyed");
+    W3_CHECK(wink_make_current(NULL, NULL, NULL) == WINK_OK, "first bind gate release");
+    wink_context_destroy(newer);
+    printf("WINK_FIRST_BIND_OK\n");
+    fflush(stdout);
+}
+
+/* ------------------------------------------------------------------------- */
+/* Gate 8: Clean shutdown with an in-flight multi-slice GPU readback         */
 /* ------------------------------------------------------------------------- */
 static void launch_inflight_readback_before_shutdown(WGPUBuffer *out_buf, PreArrivalMapOut *out_map) {
     WGPUDevice dev = (WGPUDevice)wink_webgpu_device();
@@ -1084,6 +1120,7 @@ int main(void) {
 
     run_idle_context_gate(&shared);
     run_out_of_memory_gate(&shared);
+    run_first_bind_gate(&shared);
 
     /* Gate 3: Both sibling pthreads have exited cleanly; main thread acquires ctx_a,
        renders Frame 3 with blue tint [0, 0, 240, 255], verifies glReadPixels, and presents. */
@@ -1102,7 +1139,7 @@ int main(void) {
         W3_CHECK(wink_wl_window_wait_event(&win), "wait compositor close");
     }
 
-    /* Gate 7: Leave a 1 MiB multi-slice GPU readback + GL flush in flight across teardown! */
+    /* Gate 8: Leave a 1 MiB multi-slice GPU readback + GL flush in flight across teardown! */
     gl.DeleteProgram(shared.shared_prog);
     gl.DeleteBuffers(1, &shared.shared_vbo);
     gl.DeleteTextures(1, &shared.shared_tex);

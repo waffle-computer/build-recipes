@@ -246,14 +246,13 @@ test("artifact receipts preserve names, source identity, verification and stagin
   }
 })
 
-test("echo has a separate ordinary WASI route with no old coreutils feature union", async () => {
+test("echo has a separate ordinary WASI route", async () => {
   const { buildEcho } = await import("./build-echo.ts")
   const { calls, execute } = capture()
   const checks: { path: string; options: WasiGuestVerification }[] = []
   buildEcho({ execute, environment, locales, verifier: verifier(checks) })
   assert.equal(calls.length, 1)
   assert.deepEqual(calls[0].args.slice(-4), ["-p", "waffle-echo", "--bin", "echo"])
-  assert.equal(calls[0].args.includes("cooperative-wasi"), false)
   assert.equal(checks.length, 1)
   assert.match(checks[0].path, /\/echo\.wasm$/)
 })
@@ -274,6 +273,9 @@ test("build:remaining builds non-leaf commands and reuses already-staged checksu
     buildWc: () => {
       events.push("wc")
     },
+    buildUnmodified: () => {
+      events.push("unmodified")
+    },
     buildFamily: (_args, names) => {
       events.push(`family:${names.join(",")}`)
     },
@@ -293,6 +295,7 @@ test("build:remaining builds non-leaf commands and reuses already-staged checksu
     "sleep",
     "family:cut,tr",
     "wc",
+    "unmodified",
     `family:${coreutilsPackageNames.join(",")}`,
     `stage:${remainingCoreutilsNames.length}`,
   ])
@@ -308,6 +311,7 @@ test("build:remaining builds missing checksums and fails if prerequisite leaves 
     buildDate: () => {},
     buildSleep: () => {},
     buildWc: () => {},
+    buildUnmodified: () => {},
     buildFamily: () => {},
     stageRemaining: (names) => {
       for (const name of names) prepared.add(name)
@@ -330,6 +334,7 @@ test("build:remaining builds missing checksums and fails if prerequisite leaves 
         buildDate: () => {},
         buildSleep: () => {},
         buildWc: () => {},
+        buildUnmodified: () => {},
         buildFamily: () => {},
         stageRemaining: () => {},
         buildChecksums: () => {},

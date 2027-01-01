@@ -9,9 +9,8 @@ import {
   validatePreparedProgram,
 } from "@waffle-os/runtime/tooling"
 import { assertNoBuildPaths } from "./offline/build-paths.ts"
-import { assertBlenderThreadMemory, assertBtopThreadMemory } from "./linked-artifacts.ts"
 import { verifyBlenderResourcesArchive } from "./payloads/blender.ts"
-import { BTOP_CONFIG_PATH, verifyBtopHomeDefaults } from "./payloads/btop.ts"
+import { verifyConfigArchive } from "./payloads/stock-config.ts"
 import { describePayloadArchive } from "./payloads/archive.ts"
 import { wasiLibcNoticePaths } from "./notices/library-notices.ts"
 import { noticeFile, wasmFile } from "./program-notices.ts"
@@ -22,14 +21,16 @@ import {
   verifyPythonProducerReceipt,
 } from "./payloads/python-descriptor.ts"
 import {
-  BLENDER_PROGRAM_ID,
-  BTOP_PROGRAM_ID,
   GIT_PROGRAM_ID,
   assertPreparedProfile,
   FAMILY,
+  isConfigFamily,
+  STOCK_CONFIGS,
   FAMILY_PAYLOADS,
+  isProgramCopiesFile,
   PAYLOAD_ARCHIVE_EXTENSION,
   payloadFilename,
+  PROGRAM_COPIES_SUFFIXES,
   RELEASE_FAMILIES,
   RELEASE_PROGRAMS,
   REQUIRED_SYMBOL_PROGRAM_IDS,
@@ -86,6 +87,12 @@ export interface AdmittedCompanion {
   readonly sha256: string
 }
 
+/** A file of the copies of functions that a process goes on in after `fork`. */
+export interface AdmittedProgramCopies extends AdmittedFileDigest {
+  readonly wasmPath: string
+  readonly companions: readonly AdmittedCompanion[]
+}
+
 export interface AdmittedProgramEntry {
   readonly id: string
   readonly wasmPath: string
@@ -95,6 +102,8 @@ export interface AdmittedProgramEntry {
   readonly prepared: PreparedReceipt
   readonly symbolsPath?: string
   readonly companions: readonly AdmittedCompanion[]
+  /** The usual copies first, as the derivation names them. */
+  readonly copies: readonly AdmittedProgramCopies[]
 }
 
 export interface AdmitProgramArtifactsOptions {
@@ -360,6 +369,10 @@ function assertAllProgramSidecarsBound(
       `Orphan program companion is not bound to an admitted program: ${entry}`,
     )
     assert.ok(
+      !isProgramCopiesFile(entry) || boundArtifacts.has(entry),
+      `Orphan file of copies is not bound to an admitted program: ${entry}`,
+    )
+    assert.ok(
       family === FAMILY.PYTHON || basename(entry) !== PYTHON_PRODUCER_FILENAME,
       `Python-only asset declared under non-python family "${family}": ${entry}`,
     )
@@ -399,10 +412,11 @@ function describeFamilyPayloadArchive(
   bytes: Buffer,
   path: string,
 ) {
-  if (family === FAMILY.BTOP) {
-    return verifyBtopHomeDefaults(
+  if (isConfigFamily(family)) {
+    return verifyConfigArchive(
+      family,
       bytes,
-      readRequiredRegularFile(recipeRoot, BTOP_CONFIG_PATH),
+      readRequiredRegularFile(recipeRoot, STOCK_CONFIGS[family].source),
       path,
     )
   }
@@ -470,6 +484,46 @@ function assertThreadEntrypoints(programId: string, module: WebAssembly.Module):
   )
 }
 
+/** The files of copies that the program's derivation names, with exactly the bytes it recorded. */
+function admitProgramCopies(
+  root: string,
+  files: readonly string[],
+  wasmPath: string,
+  derivation: Record<string, unknown>,
+  requireCompanions: boolean,
+): AdmittedProgramCopies[] {
+  const operation: unknown = Array.isArray(derivation.operations)
+    ? derivation.operations.at(-1)
+    : undefined
+  const packed = isRecord(operation) ? operation.packed : undefined
+  assert.ok(
+    isRecord(packed) && Array.isArray(packed.copies),
+    `Program was prepared but not packed: ${wasmPath}`,
+  )
+  return packed.copies.map((entry: unknown, index) => {
+    assert.ok(
+      isRecord(entry) && entry.suffix === PROGRAM_COPIES_SUFFIXES[index],
+      `Unexpected file of copies in the derivation of ${wasmPath}`,
+    )
+    const copiesPath = wasmPath.replace(/\.wasm$/, PROGRAM_COPIES_SUFFIXES[index]!)
+    assert.ok(files.includes(copiesPath), `Missing declared file of copies: ${copiesPath}`)
+    const bytes = readRequiredRegularFile(root, copiesPath)
+    const digest = { bytes: bytes.byteLength, sha256: sha256Hex(bytes) }
+    assert.deepEqual(
+      digest,
+      { bytes: entry.bytes, sha256: entry.sha256 },
+      `File of copies differs from the derivation: ${copiesPath}`,
+    )
+    assert.ok(WebAssembly.validate(bytes), `Invalid file of copies: ${copiesPath}`)
+    assertNoBuildPaths(copiesPath, bytes)
+    return {
+      wasmPath: copiesPath,
+      ...digest,
+      companions: admitProgramCompanions(root, copiesPath, bytes, requireCompanions),
+    }
+  })
+}
+
 function admitSingleWasmProgram(
   root: string,
   files: readonly string[],
@@ -519,8 +573,6 @@ function admitSingleWasmProgram(
   if (programId === GIT_PROGRAM_ID || SUPERVISED_THREAD_NO_FORK_PROGRAM_IDS.has(programId)) {
     assertThreadEntrypoints(programId, module)
   }
-  if (programId === BTOP_PROGRAM_ID) assertBtopThreadMemory(rawBytes)
-  if (programId === BLENDER_PROGRAM_ID) assertBlenderThreadMemory(rawBytes)
   const companions = admitProgramCompanions(root, wasmPath, rawBytes, requireCompanions)
   if (symbolsPath && symbolBytes) {
     const symbolCompanions = admitProgramCompanions(root, symbolsPath, symbolBytes, false)
@@ -535,6 +587,7 @@ function admitSingleWasmProgram(
     prepared: validated.receipt,
     ...(symbolsPath ? { symbolsPath } : {}),
     companions,
+    copies: admitProgramCopies(root, files, wasmPath, derivationRaw, requireCompanions),
   }
 }
 
@@ -628,7 +681,7 @@ export function admitProgramArtifacts(
   for (const relPath of declaredFiles) {
     const rawBytes = readRequiredRegularFile(resolvedRoot, relPath)
     fileDigests.set(relPath, { bytes: rawBytes.byteLength, sha256: sha256Hex(rawBytes) })
-    if (!relPath.endsWith(".wasm")) continue
+    if (!relPath.endsWith(".wasm") || isProgramCopiesFile(relPath)) continue
     const producer = basename(relPath) === "python.wasm" ? pythonProducer : undefined
     const entry = admitSingleWasmProgram(
       resolvedRoot,
@@ -642,7 +695,10 @@ export function admitProgramArtifacts(
     programs.push(entry)
     boundArtifacts.add(entry.wasmPath)
     boundArtifacts.add(entry.derivationPath)
-    for (const companion of entry.companions) {
+    for (const file of entry.copies) boundArtifacts.add(file.wasmPath)
+    for (const companion of entry.companions.concat(
+      entry.copies.flatMap((file) => file.companions),
+    )) {
       boundArtifacts.add(companion.path)
       fileDigests.set(companion.path, { bytes: companion.bytes, sha256: companion.sha256 })
       if (!declaredFiles.includes(companion.path)) extraCompanions.push(companion.path)

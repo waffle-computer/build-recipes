@@ -2,20 +2,16 @@ import assert from "node:assert/strict"
 import { resolve } from "node:path"
 import { createRuntime } from "@waffle-os/runtime"
 import type { ProgramPackage } from "@waffle-os/runtime/programs"
+import { launcherPackage } from "../../../tools/acceptance/launcher.ts"
 import {
   withProgramAcceptance,
   type FamilyAcceptanceSession,
-} from "../../../tools/family-acceptance.ts"
-import {
-  loadStagedProgramPackage,
-  RUNTIME_WORKER,
-  runtimeWorkerUrl,
-} from "../../../tools/family-runtime-helpers.ts"
+} from "../../../tools/acceptance/session.ts"
+import { loadStagedProgramPackage } from "../../../tools/family-runtime-helpers.ts"
 import { admitProgramArtifacts } from "../../../tools/program-admission.ts"
 
 const root = resolve(import.meta.dirname, "../../..")
 const packageRoot = resolve(root, "packages/findutils")
-const workerUrl = runtimeWorkerUrl(RUNTIME_WORKER.PREVIEW1)
 
 function loadAdmittedFindutils(): ProgramPackage {
   admitProgramArtifacts(packageRoot, { family: "findutils", requireCompanions: true })
@@ -37,15 +33,10 @@ export async function withPackedFindutils(
   verify: (session: FamilyAcceptanceSession) => Promise<void>,
   extra: readonly ProgramPackage[] = [],
 ): Promise<void> {
-  const runtime = createRuntime({
-    workers: { fs: runtimeWorkerUrl(RUNTIME_WORKER.FS) },
-    filesystem: {
-      storage: "memory",
-    },
-  })
+  const runtime = createRuntime()
   try {
     const packages = [loadAdmittedFindutils()].concat(extra)
-    await withProgramAcceptance({ runtime, workerUrl, packages }, verify)
+    await withProgramAcceptance({ runtime, packages, launcher: launcherPackage() }, verify)
   } finally {
     await runtime.dispose()
   }

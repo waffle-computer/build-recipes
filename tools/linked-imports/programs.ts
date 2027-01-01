@@ -7,49 +7,49 @@ const contracts: readonly [readonly string[], Readonly<Record<string, string>>][
     ["tar-libarchive-c/tar"],
     {
       runtime_fs:
-        "chdir cwd_route fchdir fd_add_seals fd_filestat_ext fd_filestat_set_mode fd_get_seals getcwd nprocessors path_access path_create_directory_mode path_filestat_ext path_filestat_set_mode path_mkfifo path_open_mode umask uname_release",
+        "chdir fchdir fd_add_seals fd_filestat_ext fd_filestat_set_mode fd_get_seals nprocessors path_access path_create_directory_mode path_filestat_ext path_filestat_set_mode path_mkfifo path_open_mode sysinfo umask uname_release",
       runtime_proc: "claim_signal clock_nanosleep fd_cloexec fd_dup prlimit signal signal_mask",
       wasi_snapshot_preview1:
-        "args_get args_sizes_get clock_time_get environ_get environ_sizes_get fd_close fd_fdstat_get fd_fdstat_set_flags fd_filestat_get fd_filestat_set_size fd_filestat_set_times fd_prestat_dir_name fd_prestat_get fd_read fd_readdir fd_seek fd_tell fd_write path_create_directory path_filestat_get path_filestat_set_times path_link path_open path_readlink path_remove_directory path_rename path_symlink path_unlink_file poll_oneoff proc_exit random_get",
+        "args_get args_sizes_get clock_time_get environ_get environ_sizes_get fd_close fd_fdstat_get fd_fdstat_set_flags fd_filestat_get fd_filestat_set_size fd_filestat_set_times fd_read fd_readdir fd_seek fd_tell fd_write path_create_directory path_filestat_get path_filestat_set_times path_link path_open path_readlink path_remove_directory path_rename path_symlink path_unlink_file poll_oneoff proc_exit random_get",
     },
   ],
   [
     ["git-wasi-upstream-c/git"],
     {
       runtime_fs:
-        "chdir cwd_route fd_add_seals fd_filestat_ext fd_get_seals getcwd nprocessors path_access path_create_directory_mode path_filestat_ext path_filestat_set_mode path_open_mode path_statfs umask uname_release",
+        "chdir fd_add_seals fd_filestat_ext fd_get_seals getcwd nprocessors path_access path_create_directory_mode path_filestat_ext path_filestat_set_mode path_open_mode path_statfs sysinfo umask uname_release",
       runtime_proc:
         "claim_signal clock_nanosleep dup exec fd_cloexec fd_dup fork_reserve fork_resume getpgid itimer_set kill kill_group parent_process_id pipe2 prlimit probe_process process_id setsid signal signal_mask sigsuspend thread_exit thread_kill tty_ioctl waitid",
       wafflify: "suspend",
       wasi: "thread-spawn",
       wasi_snapshot_preview1:
-        "args_get args_sizes_get clock_time_get environ_get environ_sizes_get fd_close fd_fdstat_get fd_fdstat_set_flags fd_filestat_get fd_filestat_set_size fd_pread fd_prestat_dir_name fd_prestat_get fd_read fd_readdir fd_renumber fd_seek fd_sync fd_tell fd_write path_create_directory path_filestat_get path_filestat_set_times path_link path_open path_readlink path_remove_directory path_rename path_symlink path_unlink_file poll_oneoff proc_exit random_get sched_yield sock_shutdown",
+        "args_get args_sizes_get clock_time_get environ_get environ_sizes_get fd_close fd_fdstat_get fd_fdstat_set_flags fd_filestat_get fd_filestat_set_size fd_pread fd_read fd_readdir fd_renumber fd_seek fd_sync fd_tell fd_write path_create_directory path_filestat_get path_filestat_set_times path_link path_open path_readlink path_remove_directory path_rename path_symlink path_unlink_file poll_oneoff proc_exit random_get sched_yield sock_shutdown",
     },
   ],
   [
     ["dash-upstream-c/dash"],
     {
       runtime_fs:
-        "chdir cwd_route fd_add_seals fd_filestat_ext fd_get_seals getcwd nprocessors path_access path_filestat_ext path_open_mode umask",
+        "chdir fd_add_seals fd_filestat_ext fd_get_seals getcwd nprocessors path_access path_filestat_ext path_open_mode sysinfo umask",
       runtime_proc:
-        "claim_signal clock_nanosleep exec fd_cloexec fd_dup fork_reserve fork_resume getpgid kill kill_group parent_process_id pipe2 prlimit probe_process process_id setpgid signal signal_mask sigsuspend tty_ioctl waitid",
+        "children_cpu_time claim_signal clock_nanosleep exec fd_cloexec fd_dup fork_reserve fork_resume getpgid kill kill_group parent_process_id pipe2 prlimit probe_process process_id setpgid signal signal_mask sigsuspend tty_ioctl waitid",
       wafflify: "suspend",
       wasi_snapshot_preview1:
-        "args_get args_sizes_get clock_time_get environ_get environ_sizes_get fd_close fd_fdstat_get fd_fdstat_set_flags fd_filestat_get fd_prestat_dir_name fd_prestat_get fd_read fd_readdir fd_write path_filestat_get path_open poll_oneoff proc_exit",
+        "args_get args_sizes_get clock_time_get environ_get environ_sizes_get fd_close fd_fdstat_get fd_fdstat_set_flags fd_filestat_get fd_read fd_readdir fd_write path_filestat_get path_open poll_oneoff proc_exit",
     },
   ],
   [
     ["bash-gnu-c/bash"],
     {
       runtime_fs:
-        "chdir cwd_route fd_add_seals fd_filestat_ext fd_filestat_set_mode fd_get_seals getcwd memfd_create nprocessors path_access path_filestat_ext path_open_mode umask uname_release",
+        "chdir fd_add_seals fd_filestat_ext fd_filestat_set_mode fd_get_seals getcwd memfd_create nprocessors path_access path_filestat_ext path_open_mode sysinfo umask uname_release",
       runtime_net:
         "bind connect getpeername getsockname getsockopt recvmsg send sendmsg sendto setsockopt socket",
       runtime_proc:
-        "claim_signal clock_nanosleep dup exec fd_cloexec fd_dup fork_reserve fork_resume getpgid itimer_set kill kill_group parent_process_id pipe2 ppoll prlimit probe_process process_id setpgid signal signal_mask sigsuspend tty_ioctl waitid",
+        "children_cpu_time claim_signal clock_nanosleep dup exec fd_cloexec fd_dup fork_reserve fork_resume getpgid itimer_set kill kill_group parent_process_id pipe2 ppoll prlimit probe_process process_id setpgid signal signal_mask sigsuspend tty_ioctl waitid",
       wafflify: "suspend",
       wasi_snapshot_preview1:
-        "args_get args_sizes_get clock_time_get environ_get environ_sizes_get fd_close fd_fdstat_get fd_fdstat_set_flags fd_filestat_get fd_prestat_dir_name fd_prestat_get fd_read fd_readdir fd_seek fd_tell fd_write path_filestat_get path_open path_readlink path_rename path_unlink_file poll_oneoff proc_exit random_get",
+        "args_get args_sizes_get clock_time_get environ_get environ_sizes_get fd_close fd_fdstat_get fd_fdstat_set_flags fd_filestat_get fd_read fd_readdir fd_seek fd_tell fd_write path_filestat_get path_open path_readlink path_rename path_unlink_file poll_oneoff proc_exit random_get",
     },
   ],
   [["blender-upstream-cxx/blender"], BLENDER_LINKED_IMPORTS],
@@ -57,76 +57,83 @@ const contracts: readonly [readonly string[], Readonly<Record<string, string>>][
     ["btop-upstream-cxx/btop"],
     {
       runtime_fs:
-        "cwd_route fd_add_seals fd_filestat_ext fd_get_seals getcwd nprocessors path_access path_create_directory_mode path_filestat_ext path_open_mode path_statfs sysinfo uname_release",
+        "fd_add_seals fd_filestat_ext fd_get_seals getcwd nprocessors path_access path_create_directory_mode path_filestat_ext path_open_mode path_statfs sysinfo uname_release",
       runtime_proc:
         "claim_signal clock_nanosleep fd_cloexec fd_dup kill kill_group ppoll prlimit probe_process process_id signal signal_mask sigsuspend thread_exit thread_kill tty_ioctl",
       wasi: "thread-spawn",
       wasi_snapshot_preview1:
-        "args_get args_sizes_get clock_time_get environ_get environ_sizes_get fd_close fd_fdstat_get fd_fdstat_set_flags fd_filestat_get fd_prestat_dir_name fd_prestat_get fd_read fd_readdir fd_seek fd_write path_create_directory path_filestat_get path_open path_readlink path_remove_directory path_rename path_unlink_file poll_oneoff proc_exit random_get sched_yield",
+        "args_get args_sizes_get clock_time_get environ_get environ_sizes_get fd_close fd_fdstat_get fd_fdstat_set_flags fd_filestat_get fd_read fd_readdir fd_seek fd_write path_create_directory path_filestat_get path_open path_readlink path_remove_directory path_rename path_unlink_file poll_oneoff proc_exit random_get sched_yield",
+    },
+  ],
+  [
+    ["fastfetch-upstream-c/fastfetch"],
+    {
+      runtime_fs:
+        "fd_add_seals fd_filestat_ext fd_get_seals getcwd nprocessors path_access path_create_directory_mode path_filestat_ext path_open_mode sysinfo uname_release",
+      runtime_proc:
+        "claim_signal clock_nanosleep fd_cloexec fd_dup kill kill_group pipe2 prlimit probe_process process_id signal signal_mask spawn tty_ioctl waitid",
+      wasi_snapshot_preview1:
+        "args_get args_sizes_get clock_time_get environ_get environ_sizes_get fd_close fd_fdstat_get fd_fdstat_set_flags fd_filestat_get fd_read fd_readdir fd_seek fd_write path_create_directory path_filestat_get path_open path_readlink poll_oneoff proc_exit",
     },
   ],
   [
     ["init-rust/init"],
     {
       runtime_fs:
-        "chdir cwd_route fd_add_seals fd_filestat_ext fd_get_seals getcwd nprocessors path_create_directory_mode path_filestat_ext path_filestat_set_mode path_open_mode sync",
+        "chdir fd_add_seals fd_filestat_ext fd_get_seals getcwd nprocessors path_create_directory_mode path_filestat_ext path_filestat_set_mode path_open_mode sync sysinfo",
       runtime_net: "accept4 bind connect listen recv send setsockopt socket",
       runtime_proc:
         "claim_signal clock_nanosleep exec fd_cloexec fd_dup fork_reserve fork_resume kill kill_group pipe2 prlimit probe_process process_id reboot setsid signal signal_mask tty_ioctl waitid",
       wafflify: "suspend",
       wasi_snapshot_preview1:
-        "args_get args_sizes_get clock_time_get environ_get environ_sizes_get fd_close fd_fdstat_get fd_fdstat_set_flags fd_filestat_get fd_prestat_dir_name fd_prestat_get fd_read fd_readdir fd_seek fd_write path_create_directory path_filestat_get path_open path_unlink_file poll_oneoff proc_exit",
+        "args_get args_sizes_get clock_time_get environ_get environ_sizes_get fd_close fd_fdstat_get fd_fdstat_set_flags fd_filestat_get fd_read fd_readdir fd_seek fd_write path_create_directory path_filestat_get path_open path_unlink_file poll_oneoff proc_exit",
     },
   ],
   [
     ["hostctl-rust/hostctl"],
     {
-      runtime_fs: "cwd_route fd_add_seals fd_get_seals getcwd",
+      runtime_fs: "fd_add_seals fd_get_seals getcwd",
       runtime_net: "connect recv send shutdown socket",
       runtime_proc: "claim_signal clock_nanosleep fd_cloexec fd_dup pipe2 signal signal_mask",
       wasi_snapshot_preview1:
-        "args_get args_sizes_get environ_get environ_sizes_get fd_close fd_fdstat_get fd_fdstat_set_flags fd_prestat_dir_name fd_prestat_get fd_read fd_seek fd_write poll_oneoff proc_exit",
+        "args_get args_sizes_get environ_get environ_sizes_get fd_close fd_fdstat_get fd_fdstat_set_flags fd_read fd_seek fd_write poll_oneoff proc_exit",
     },
   ],
   [
     ["grep-freebsd-c/grep"],
     {
-      runtime_fs:
-        "cwd_route fd_add_seals fd_filestat_ext fd_get_seals getcwd path_filestat_ext path_open_mode",
-      runtime_proc: "clock_nanosleep fd_cloexec fd_dup signal",
+      runtime_fs: "fd_add_seals fd_filestat_ext fd_get_seals path_filestat_ext path_open_mode",
+      runtime_proc: "clock_nanosleep fd_cloexec fd_dup signal tty_ioctl",
       wasi_snapshot_preview1:
-        "args_get args_sizes_get environ_get environ_sizes_get fd_close fd_fdstat_get fd_fdstat_set_flags fd_filestat_get fd_prestat_dir_name fd_prestat_get fd_read fd_readdir fd_seek fd_write path_filestat_get path_open poll_oneoff proc_exit",
+        "args_get args_sizes_get environ_get environ_sizes_get fd_close fd_fdstat_get fd_fdstat_set_flags fd_filestat_get fd_read fd_readdir fd_seek fd_write path_filestat_get path_open poll_oneoff proc_exit",
     },
   ],
   [
     ["awk-onetrueawk-c/awk"],
     {
-      runtime_fs:
-        "cwd_route fd_add_seals fd_filestat_ext fd_get_seals getcwd path_filestat_ext path_open_mode",
+      runtime_fs: "fd_add_seals fd_filestat_ext fd_get_seals path_filestat_ext path_open_mode",
       runtime_proc: "clock_nanosleep fd_cloexec fd_dup signal",
       wasi_snapshot_preview1:
-        "args_get args_sizes_get clock_time_get environ_get environ_sizes_get fd_close fd_fdstat_get fd_fdstat_set_flags fd_filestat_get fd_prestat_dir_name fd_prestat_get fd_read fd_renumber fd_seek fd_write path_filestat_get path_open poll_oneoff proc_exit",
+        "args_get args_sizes_get clock_time_get environ_get environ_sizes_get fd_close fd_fdstat_get fd_fdstat_set_flags fd_filestat_get fd_read fd_renumber fd_seek fd_write path_filestat_get path_open poll_oneoff proc_exit",
     },
   ],
   [
     ["diffutils-gnu-c/diff"],
     {
-      runtime_fs:
-        "cwd_route fd_add_seals fd_filestat_ext fd_get_seals getcwd path_filestat_ext path_open_mode",
+      runtime_fs: "fd_add_seals fd_filestat_ext fd_get_seals path_filestat_ext path_open_mode",
       runtime_proc:
-        "claim_signal clock_nanosleep fd_cloexec fd_dup job_of pipe2 poll release_start_status signal signal_mask spawn start_status waitid",
+        "claim_signal clock_nanosleep fd_cloexec fd_dup pipe2 signal signal_mask spawn tty_ioctl waitid",
       wasi_snapshot_preview1:
-        "args_get args_sizes_get clock_time_get environ_get environ_sizes_get fd_close fd_fdstat_get fd_fdstat_set_flags fd_filestat_get fd_prestat_dir_name fd_prestat_get fd_read fd_readdir fd_seek fd_tell fd_write path_filestat_get path_open path_readlink poll_oneoff proc_exit",
+        "args_get args_sizes_get clock_time_get environ_get environ_sizes_get fd_close fd_fdstat_get fd_fdstat_set_flags fd_filestat_get fd_read fd_readdir fd_seek fd_tell fd_write path_filestat_get path_open path_readlink poll_oneoff proc_exit",
     },
   ],
   [
     ["diffutils-gnu-c/cmp"],
     {
-      runtime_fs:
-        "cwd_route fd_add_seals fd_filestat_ext fd_get_seals getcwd path_filestat_ext path_open_mode",
+      runtime_fs: "fd_add_seals fd_filestat_ext fd_get_seals path_filestat_ext path_open_mode",
       runtime_proc: "clock_nanosleep fd_cloexec fd_dup signal",
       wasi_snapshot_preview1:
-        "args_get args_sizes_get environ_get environ_sizes_get fd_close fd_fdstat_get fd_fdstat_set_flags fd_filestat_get fd_prestat_dir_name fd_prestat_get fd_read fd_seek fd_tell fd_write path_filestat_get path_open poll_oneoff proc_exit",
+        "args_get args_sizes_get environ_get environ_sizes_get fd_close fd_fdstat_get fd_fdstat_set_flags fd_filestat_get fd_read fd_seek fd_tell fd_write path_filestat_get path_open poll_oneoff proc_exit",
     },
   ],
   [
@@ -138,12 +145,17 @@ const contracts: readonly [readonly string[], Readonly<Record<string, string>>][
       "coreutils-wc-crate-rust/wc",
       "coreutils-stateless-crates-rust/echo",
       "coreutils-stateless-crates-rust/tr",
+      "coreutils-unmodified-crate-rust/basename",
+      "coreutils-unmodified-crate-rust/comm",
+      "coreutils-unmodified-crate-rust/dirname",
+      "coreutils-unmodified-crate-rust/od",
+      "coreutils-unmodified-crate-rust/paste",
     ],
     {
-      runtime_fs: "cwd_route fd_filestat_ext getcwd path_filestat_ext path_open_mode",
-      runtime_proc: "signal",
+      runtime_fs: "fd_filestat_ext getcwd path_filestat_ext path_open_mode",
+      runtime_proc: "signal tty_ioctl",
       wasi_snapshot_preview1:
-        "args_get args_sizes_get environ_get environ_sizes_get fd_close fd_fdstat_get fd_filestat_get fd_prestat_dir_name fd_prestat_get fd_read fd_write path_filestat_get path_open path_readlink proc_exit random_get",
+        "args_get args_sizes_get environ_get environ_sizes_get fd_close fd_fdstat_get fd_filestat_get fd_read fd_write path_filestat_get path_open path_readlink proc_exit random_get",
     },
   ],
   [
@@ -159,20 +171,21 @@ const contracts: readonly [readonly string[], Readonly<Record<string, string>>][
       "coreutils-checksums-crate-rust/sha256sum",
       "coreutils-checksums-crate-rust/sha384sum",
       "coreutils-checksums-crate-rust/sha512sum",
+      "coreutils-unmodified-crate-rust/base64",
     ],
     {
-      runtime_fs: "cwd_route fd_filestat_ext getcwd path_filestat_ext path_open_mode",
-      runtime_proc: "signal",
+      runtime_fs: "fd_filestat_ext getcwd path_filestat_ext path_open_mode",
+      runtime_proc: "signal tty_ioctl",
       wasi_snapshot_preview1:
-        "args_get args_sizes_get environ_get environ_sizes_get fd_close fd_fdstat_get fd_filestat_get fd_prestat_dir_name fd_prestat_get fd_read fd_seek fd_write path_filestat_get path_open path_readlink proc_exit random_get",
+        "args_get args_sizes_get environ_get environ_sizes_get fd_close fd_fdstat_get fd_filestat_get fd_read fd_seek fd_write path_filestat_get path_open path_readlink proc_exit random_get",
     },
   ],
   [
     ["coreutils-utilities-crate-rust/mkdir"],
     {
       runtime_fs:
-        "cwd_route fd_filestat_ext getcwd path_create_directory_mode path_filestat_ext path_filestat_set_mode path_open_mode",
-      runtime_proc: "signal",
+        "fd_filestat_ext getcwd path_create_directory_mode path_filestat_ext path_filestat_set_mode path_open_mode",
+      runtime_proc: "signal tty_ioctl",
       wasi_snapshot_preview1:
         "args_get args_sizes_get environ_get environ_sizes_get fd_close fd_fdstat_get fd_filestat_get fd_prestat_dir_name fd_prestat_get fd_read fd_write path_create_directory path_filestat_get path_open path_readlink path_remove_directory proc_exit random_get",
     },
@@ -180,194 +193,249 @@ const contracts: readonly [readonly string[], Readonly<Record<string, string>>][
   [
     ["coreutils-dd-threads-rust/dd"],
     {
-      runtime_fs: "cwd_route fd_filestat_ext getcwd nprocessors path_filestat_ext path_open_mode",
-      runtime_proc: "clock_nanosleep prlimit signal thread_exit",
+      runtime_fs: "fd_filestat_ext getcwd nprocessors path_filestat_ext path_open_mode sysinfo",
+      runtime_proc: "clock_nanosleep prlimit signal thread_exit tty_ioctl",
       wasi: "thread-spawn",
       wasi_snapshot_preview1:
-        "args_get args_sizes_get clock_time_get environ_get environ_sizes_get fd_close fd_fdstat_get fd_filestat_get fd_filestat_set_size fd_prestat_dir_name fd_prestat_get fd_read fd_seek fd_sync fd_write path_filestat_get path_open path_readlink poll_oneoff proc_exit random_get sched_yield",
+        "args_get args_sizes_get clock_time_get environ_get environ_sizes_get fd_close fd_fdstat_get fd_filestat_get fd_filestat_set_size fd_read fd_seek fd_sync fd_write path_filestat_get path_open path_readlink poll_oneoff proc_exit random_get sched_yield",
     },
   ],
   [
     ["coreutils-file-ops-rust/cp"],
     {
       runtime_fs:
-        "cwd_route fd_filestat_ext getcwd path_create_directory_mode path_filestat_ext path_filestat_set_mode path_open_mode",
-      runtime_proc: "signal",
+        "fd_filestat_ext getcwd path_create_directory_mode path_filestat_ext path_filestat_set_mode path_open_mode",
+      runtime_proc: "signal tty_ioctl",
       wasi_snapshot_preview1:
-        "args_get args_sizes_get clock_time_get environ_get environ_sizes_get fd_close fd_fdstat_get fd_filestat_get fd_filestat_set_times fd_prestat_dir_name fd_prestat_get fd_read fd_readdir fd_write path_create_directory path_filestat_get path_link path_open path_readlink path_rename path_symlink path_unlink_file proc_exit random_get",
+        "args_get args_sizes_get clock_time_get environ_get environ_sizes_get fd_close fd_fdstat_get fd_filestat_get fd_filestat_set_times fd_read fd_readdir fd_write path_create_directory path_filestat_get path_link path_open path_readlink path_rename path_symlink path_unlink_file proc_exit random_get",
     },
   ],
   [
     ["coreutils-file-ops-rust/mv"],
     {
       runtime_fs:
-        "cwd_route fd_filestat_ext getcwd path_create_directory_mode path_filestat_ext path_open_mode",
-      runtime_proc: "signal",
+        "fd_filestat_ext getcwd path_create_directory_mode path_filestat_ext path_open_mode",
+      runtime_proc: "signal tty_ioctl",
       wasi_snapshot_preview1:
-        "args_get args_sizes_get clock_time_get environ_get environ_sizes_get fd_close fd_fdstat_get fd_filestat_get fd_prestat_dir_name fd_prestat_get fd_read fd_readdir fd_write path_create_directory path_filestat_get path_open path_readlink path_remove_directory path_rename path_unlink_file proc_exit random_get",
+        "args_get args_sizes_get clock_time_get environ_get environ_sizes_get fd_close fd_fdstat_get fd_filestat_get fd_read fd_readdir fd_write path_create_directory path_filestat_get path_open path_readlink path_remove_directory path_rename path_unlink_file proc_exit random_get",
     },
   ],
   [
-    ["coreutils-file-ops-rust/nl"],
+    ["coreutils-file-ops-rust/nl", "coreutils-unmodified-crate-rust/nproc"],
     {
-      runtime_fs: "cwd_route fd_filestat_ext getcwd nprocessors path_filestat_ext path_open_mode",
-      runtime_proc: "prlimit signal",
+      runtime_fs: "fd_filestat_ext getcwd nprocessors path_filestat_ext path_open_mode sysinfo",
+      runtime_proc: "prlimit signal tty_ioctl",
       wasi_snapshot_preview1:
-        "args_get args_sizes_get environ_get environ_sizes_get fd_close fd_fdstat_get fd_filestat_get fd_prestat_dir_name fd_prestat_get fd_read fd_write path_filestat_get path_open path_readlink proc_exit random_get",
+        "args_get args_sizes_get environ_get environ_sizes_get fd_close fd_fdstat_get fd_filestat_get fd_read fd_write path_filestat_get path_open path_readlink proc_exit random_get",
     },
   ],
   [
     ["coreutils-file-ops-rust/rm"],
     {
-      runtime_fs: "cwd_route fd_filestat_ext getcwd path_filestat_ext path_open_mode",
-      runtime_proc: "signal",
+      runtime_fs: "fd_filestat_ext getcwd path_filestat_ext path_open_mode",
+      runtime_proc: "signal tty_ioctl",
       wasi_snapshot_preview1:
-        "args_get args_sizes_get clock_time_get environ_get environ_sizes_get fd_close fd_fdstat_get fd_filestat_get fd_prestat_dir_name fd_prestat_get fd_read fd_readdir fd_write path_filestat_get path_open path_readlink path_remove_directory path_unlink_file proc_exit random_get",
+        "args_get args_sizes_get clock_time_get environ_get environ_sizes_get fd_close fd_fdstat_get fd_filestat_get fd_read fd_readdir fd_write path_filestat_get path_open path_readlink path_remove_directory path_unlink_file proc_exit random_get",
     },
   ],
   [
     ["coreutils-file-ops-rust/touch"],
     {
-      runtime_fs: "cwd_route fd_filestat_ext getcwd path_filestat_ext path_open_mode",
-      runtime_proc: "signal",
+      runtime_fs: "fd_filestat_ext getcwd path_filestat_ext path_open_mode",
+      runtime_proc: "signal tty_ioctl",
       wasi_snapshot_preview1:
-        "args_get args_sizes_get clock_time_get environ_get environ_sizes_get fd_close fd_fdstat_get fd_filestat_get fd_prestat_dir_name fd_prestat_get fd_read fd_readdir fd_seek fd_write path_filestat_get path_filestat_set_times path_open path_readlink proc_exit random_get",
+        "args_get args_sizes_get clock_time_get environ_get environ_sizes_get fd_close fd_fdstat_get fd_filestat_get fd_read fd_readdir fd_seek fd_write path_filestat_get path_filestat_set_times path_open path_readlink proc_exit random_get",
     },
   ],
   [
     ["coreutils-ls-rust/ls"],
     {
-      runtime_fs: "cwd_route fd_filestat_ext getcwd path_filestat_ext path_open_mode",
-      runtime_proc: "signal",
+      runtime_fs: "fd_filestat_ext getcwd path_filestat_ext path_open_mode",
+      runtime_proc: "signal tty_ioctl",
       wasi_snapshot_preview1:
-        "args_get args_sizes_get clock_time_get environ_get environ_sizes_get fd_close fd_fdstat_get fd_filestat_get fd_prestat_dir_name fd_prestat_get fd_read fd_readdir fd_seek fd_write path_filestat_get path_open path_readlink proc_exit random_get",
+        "args_get args_sizes_get clock_time_get environ_get environ_sizes_get fd_close fd_fdstat_get fd_filestat_get fd_read fd_readdir fd_seek fd_write path_filestat_get path_open path_readlink proc_exit random_get",
     },
   ],
   [
     ["coreutils-sort-uniq-rust/sort"],
     {
       runtime_fs:
-        "cwd_route fd_filestat_ext getcwd nprocessors path_create_directory_mode path_filestat_ext path_open_mode",
-      runtime_proc: "clock_nanosleep prlimit signal",
+        "fd_filestat_ext getcwd nprocessors path_create_directory_mode path_filestat_ext path_open_mode sysinfo",
+      runtime_proc: "clock_nanosleep prlimit signal tty_ioctl",
       wasi_snapshot_preview1:
-        "args_get args_sizes_get clock_time_get environ_get environ_sizes_get fd_close fd_fdstat_get fd_filestat_get fd_filestat_set_size fd_prestat_dir_name fd_prestat_get fd_read fd_readdir fd_seek fd_write path_create_directory path_filestat_get path_open path_readlink path_remove_directory path_unlink_file poll_oneoff proc_exit random_get sched_yield",
+        "args_get args_sizes_get clock_time_get environ_get environ_sizes_get fd_close fd_fdstat_get fd_filestat_get fd_filestat_set_size fd_read fd_readdir fd_seek fd_write path_create_directory path_filestat_get path_open path_readlink path_remove_directory path_unlink_file poll_oneoff proc_exit random_get sched_yield",
     },
   ],
   [
     ["coreutils-which-rust/which"],
     {
-      runtime_fs: "cwd_route getcwd",
-      runtime_proc: "exec_access signal",
+      runtime_fs: "fd_filestat_ext getcwd path_access path_filestat_ext",
+      runtime_proc: "signal",
       wasi_snapshot_preview1:
-        "args_get args_sizes_get environ_get environ_sizes_get fd_write proc_exit",
+        "args_get args_sizes_get environ_get environ_sizes_get fd_fdstat_get fd_filestat_get fd_write path_filestat_get proc_exit",
     },
   ],
   [
     ["coreutils-env-rust/env"],
     {
-      runtime_fs: "chdir cwd_route fd_filestat_ext getcwd path_filestat_ext path_open_mode",
-      runtime_proc: "exec signal",
+      runtime_fs: "chdir fd_filestat_ext getcwd path_filestat_ext path_open_mode",
+      runtime_proc: "exec signal tty_ioctl",
       wasi_snapshot_preview1:
-        "args_get args_sizes_get environ_get environ_sizes_get fd_close fd_fdstat_get fd_filestat_get fd_prestat_dir_name fd_prestat_get fd_read fd_write path_filestat_get path_open path_readlink proc_exit random_get",
+        "args_get args_sizes_get environ_get environ_sizes_get fd_close fd_fdstat_get fd_filestat_get fd_read fd_write path_filestat_get path_open path_readlink proc_exit random_get",
     },
   ],
   [
     ["coreutils-date-crate-rust/date"],
     {
-      runtime_fs: "cwd_route fd_filestat_ext getcwd path_filestat_ext path_open_mode",
-      runtime_proc: "signal",
+      runtime_fs: "fd_filestat_ext getcwd path_filestat_ext path_open_mode",
+      runtime_proc: "signal tty_ioctl",
       wasi_snapshot_preview1:
-        "args_get args_sizes_get clock_res_get clock_time_get environ_get environ_sizes_get fd_close fd_fdstat_get fd_filestat_get fd_prestat_dir_name fd_prestat_get fd_read fd_readdir fd_seek fd_write path_filestat_get path_open path_readlink proc_exit random_get",
+        "args_get args_sizes_get clock_res_get clock_time_get environ_get environ_sizes_get fd_close fd_fdstat_get fd_filestat_get fd_read fd_readdir fd_seek fd_write path_filestat_get path_open path_readlink proc_exit random_get",
     },
   ],
   [
     ["coreutils-sleep-crate-rust/sleep"],
     {
-      runtime_fs: "cwd_route fd_filestat_ext getcwd path_filestat_ext path_open_mode",
-      runtime_proc: "clock_nanosleep signal",
+      runtime_fs: "fd_filestat_ext getcwd path_filestat_ext path_open_mode",
+      runtime_proc: "clock_nanosleep signal tty_ioctl",
       wasi_snapshot_preview1:
-        "args_get args_sizes_get environ_get environ_sizes_get fd_close fd_fdstat_get fd_filestat_get fd_prestat_dir_name fd_prestat_get fd_read fd_write path_filestat_get path_open path_readlink poll_oneoff proc_exit random_get",
+        "args_get args_sizes_get environ_get environ_sizes_get fd_close fd_fdstat_get fd_filestat_get fd_read fd_write path_filestat_get path_open path_readlink poll_oneoff proc_exit random_get",
     },
   ],
   [
     ["coreutils-clear-ncurses-c/clear"],
     {
       runtime_fs:
-        "cwd_route fd_add_seals fd_filestat_ext fd_get_seals getcwd nprocessors path_access path_filestat_ext path_open_mode",
+        "fd_add_seals fd_filestat_ext fd_get_seals nprocessors path_access path_filestat_ext path_open_mode sysinfo",
       runtime_proc: "clock_nanosleep fd_cloexec fd_dup prlimit signal sigsuspend tty_ioctl",
       wasi_snapshot_preview1:
-        "args_get args_sizes_get clock_time_get environ_get environ_sizes_get fd_close fd_fdstat_get fd_fdstat_set_flags fd_filestat_get fd_prestat_dir_name fd_prestat_get fd_read fd_seek fd_write path_filestat_get path_open poll_oneoff proc_exit",
+        "args_get args_sizes_get clock_time_get environ_get environ_sizes_get fd_close fd_fdstat_get fd_fdstat_set_flags fd_filestat_get fd_read fd_seek fd_write path_filestat_get path_open poll_oneoff proc_exit",
+    },
+  ],
+  [
+    ["coreutils-unmodified-crate-rust/ln"],
+    {
+      runtime_fs: "fd_filestat_ext getcwd path_filestat_ext path_open_mode",
+      runtime_proc: "signal tty_ioctl",
+      wasi_snapshot_preview1:
+        "args_get args_sizes_get environ_get environ_sizes_get fd_close fd_fdstat_get fd_filestat_get fd_read fd_write path_filestat_get path_link path_open path_readlink path_rename path_symlink path_unlink_file proc_exit random_get",
+    },
+  ],
+  [
+    ["coreutils-unmodified-crate-rust/readlink", "coreutils-unmodified-crate-rust/realpath"],
+    {
+      runtime_fs: "fd_filestat_ext getcwd path_filestat_ext path_open_mode",
+      runtime_proc: "signal tty_ioctl",
+      wasi_snapshot_preview1:
+        "args_get args_sizes_get environ_get environ_sizes_get fd_close fd_fdstat_get fd_filestat_get fd_read fd_readdir fd_write path_filestat_get path_open path_readlink proc_exit random_get",
+    },
+  ],
+  [
+    ["coreutils-unmodified-crate-rust/rmdir"],
+    {
+      runtime_fs: "fd_filestat_ext getcwd path_filestat_ext path_open_mode",
+      runtime_proc: "signal tty_ioctl",
+      wasi_snapshot_preview1:
+        "args_get args_sizes_get environ_get environ_sizes_get fd_close fd_fdstat_get fd_filestat_get fd_read fd_readdir fd_write path_filestat_get path_open path_readlink path_remove_directory proc_exit random_get",
+    },
+  ],
+  [
+    ["coreutils-unmodified-crate-rust/tac"],
+    {
+      runtime_fs: "fd_filestat_ext getcwd nprocessors path_filestat_ext path_open_mode sysinfo",
+      runtime_proc: "prlimit signal tty_ioctl",
+      wasi_snapshot_preview1:
+        "args_get args_sizes_get environ_get environ_sizes_get fd_close fd_fdstat_get fd_filestat_get fd_read fd_seek fd_write path_filestat_get path_open path_readlink proc_exit random_get",
+    },
+  ],
+  [
+    ["coreutils-unmodified-crate-rust/tee"],
+    {
+      runtime_fs:
+        "fd_add_seals fd_filestat_ext fd_get_seals getcwd path_filestat_ext path_open_mode",
+      runtime_proc: "claim_signal fd_cloexec fd_dup signal signal_mask tty_ioctl",
+      wasi_snapshot_preview1:
+        "args_get args_sizes_get environ_get environ_sizes_get fd_close fd_fdstat_get fd_fdstat_set_flags fd_filestat_get fd_read fd_write path_filestat_get path_open path_readlink proc_exit random_get",
+    },
+  ],
+  [
+    ["coreutils-unmodified-crate-rust/truncate"],
+    {
+      runtime_fs: "fd_filestat_ext getcwd path_filestat_ext path_open_mode",
+      runtime_proc: "signal tty_ioctl",
+      wasi_snapshot_preview1:
+        "args_get args_sizes_get environ_get environ_sizes_get fd_close fd_fdstat_get fd_filestat_get fd_filestat_set_size fd_read fd_write path_filestat_get path_open path_readlink proc_exit random_get",
     },
   ],
   [
     ["findutils-find-rust/find"],
     {
-      runtime_fs: "cwd_route fd_filestat_ext getcwd nprocessors path_filestat_ext path_open_mode",
-      runtime_proc: "clock_nanosleep prlimit signal",
+      runtime_fs: "fd_filestat_ext getcwd nprocessors path_filestat_ext path_open_mode sysinfo",
+      runtime_proc: "clock_nanosleep prlimit signal tty_ioctl",
       wasi_snapshot_preview1:
-        "args_get args_sizes_get clock_time_get environ_get environ_sizes_get fd_close fd_fdstat_get fd_filestat_get fd_prestat_dir_name fd_prestat_get fd_read fd_readdir fd_seek fd_write path_filestat_get path_open path_readlink path_remove_directory path_unlink_file poll_oneoff proc_exit random_get",
+        "args_get args_sizes_get clock_time_get environ_get environ_sizes_get fd_close fd_fdstat_get fd_filestat_get fd_read fd_readdir fd_seek fd_write path_filestat_get path_open path_readlink path_remove_directory path_unlink_file poll_oneoff proc_exit random_get",
     },
   ],
   [
     ["findutils-xargs-rust/xargs"],
     {
-      runtime_fs: "cwd_route fd_filestat_ext getcwd path_open_mode",
-      runtime_proc: "job_of poll release_start_status signal spawn start_status waitid",
+      runtime_fs: "fd_filestat_ext getcwd path_open_mode",
+      runtime_proc: "signal spawn waitid",
       wasi_snapshot_preview1:
-        "args_get args_sizes_get environ_get environ_sizes_get fd_close fd_fdstat_get fd_filestat_get fd_prestat_dir_name fd_prestat_get fd_read fd_seek fd_write path_open proc_exit random_get",
+        "args_get args_sizes_get environ_get environ_sizes_get fd_close fd_fdstat_get fd_filestat_get fd_read fd_seek fd_write path_open proc_exit random_get",
     },
   ],
   [
     ["sed-uutils-rust/sed"],
     {
-      runtime_fs: "cwd_route fd_filestat_ext getcwd nprocessors path_filestat_ext path_open_mode",
-      runtime_proc: "prlimit signal",
+      runtime_fs: "fd_filestat_ext getcwd nprocessors path_filestat_ext path_open_mode sysinfo",
+      runtime_proc: "prlimit signal tty_ioctl",
       wasi_snapshot_preview1:
-        "args_get args_sizes_get clock_time_get environ_get environ_sizes_get fd_close fd_fdstat_get fd_filestat_get fd_prestat_dir_name fd_prestat_get fd_read fd_seek fd_write path_filestat_get path_open path_readlink path_rename path_unlink_file proc_exit random_get",
+        "args_get args_sizes_get clock_time_get environ_get environ_sizes_get fd_close fd_fdstat_get fd_filestat_get fd_read fd_seek fd_write path_filestat_get path_open path_readlink path_rename path_unlink_file proc_exit random_get",
     },
   ],
   [
     ["ripgrep-rust/rg"],
     {
       runtime_fs:
-        "cwd_route fd_add_seals fd_filestat_ext fd_get_seals getcwd nprocessors path_filestat_ext path_open_mode",
-      runtime_proc: "clock_nanosleep fd_cloexec fd_dup prlimit signal",
+        "fd_add_seals fd_filestat_ext fd_get_seals getcwd nprocessors path_filestat_ext path_open_mode sysinfo",
+      runtime_proc: "clock_nanosleep fd_cloexec fd_dup prlimit signal tty_ioctl",
       wasi_snapshot_preview1:
-        "args_get args_sizes_get clock_time_get environ_get environ_sizes_get fd_close fd_fdstat_get fd_fdstat_set_flags fd_filestat_get fd_prestat_dir_name fd_prestat_get fd_read fd_readdir fd_seek fd_write path_filestat_get path_open path_readlink poll_oneoff proc_exit random_get sched_yield",
+        "args_get args_sizes_get clock_time_get environ_get environ_sizes_get fd_close fd_fdstat_get fd_fdstat_set_flags fd_filestat_get fd_read fd_readdir fd_seek fd_write path_filestat_get path_open path_readlink poll_oneoff proc_exit random_get sched_yield",
     },
   ],
   [
     ["ripgrep-threads-rust/rg-threads"],
     {
       runtime_fs:
-        "cwd_route fd_add_seals fd_filestat_ext fd_get_seals getcwd nprocessors path_filestat_ext path_open_mode",
-      runtime_proc: "clock_nanosleep fd_cloexec fd_dup prlimit signal thread_exit",
+        "fd_add_seals fd_filestat_ext fd_get_seals getcwd nprocessors path_filestat_ext path_open_mode sysinfo",
+      runtime_proc: "clock_nanosleep fd_cloexec fd_dup prlimit signal thread_exit tty_ioctl",
       wasi: "thread-spawn",
       wasi_snapshot_preview1:
-        "args_get args_sizes_get clock_time_get environ_get environ_sizes_get fd_close fd_fdstat_get fd_fdstat_set_flags fd_filestat_get fd_prestat_dir_name fd_prestat_get fd_read fd_readdir fd_seek fd_write path_filestat_get path_open path_readlink poll_oneoff proc_exit random_get sched_yield",
+        "args_get args_sizes_get clock_time_get environ_get environ_sizes_get fd_close fd_fdstat_get fd_fdstat_set_flags fd_filestat_get fd_read fd_readdir fd_seek fd_write path_filestat_get path_open path_readlink poll_oneoff proc_exit random_get sched_yield",
     },
   ],
   [
     ["jq-upstream-c/jq"],
     {
       runtime_fs:
-        "cwd_route fd_add_seals fd_filestat_ext fd_get_seals getcwd path_filestat_ext path_open_mode",
-      runtime_proc: "clock_nanosleep fd_cloexec fd_dup signal",
+        "fd_add_seals fd_filestat_ext fd_get_seals getcwd path_filestat_ext path_open_mode",
+      runtime_proc: "clock_nanosleep fd_cloexec fd_dup signal tty_ioctl",
       wasi_snapshot_preview1:
-        "args_get args_sizes_get clock_time_get environ_get environ_sizes_get fd_close fd_fdstat_get fd_fdstat_set_flags fd_filestat_get fd_prestat_dir_name fd_prestat_get fd_read fd_seek fd_write path_filestat_get path_open path_readlink poll_oneoff proc_exit random_get",
+        "args_get args_sizes_get clock_time_get environ_get environ_sizes_get fd_close fd_fdstat_get fd_fdstat_set_flags fd_filestat_get fd_read fd_seek fd_write path_filestat_get path_open path_readlink poll_oneoff proc_exit random_get",
     },
   ],
   [
     ["python-cpython-c/python"],
     {
       runtime_fs:
-        "chdir cwd_route fchdir fd_add_seals fd_filestat_ext fd_filestat_set_mode fd_get_seals fd_lock fd_statfs getcwd nprocessors path_access path_create_directory_mode path_filestat_ext path_filestat_set_mode path_mkfifo path_open_mode path_statfs path_truncate sync sysinfo umask uname_release",
+        "chdir fchdir fd_add_seals fd_filestat_ext fd_filestat_set_mode fd_get_seals fd_lock fd_statfs getcwd nprocessors path_access path_create_directory_mode path_filestat_ext path_filestat_set_mode path_mkfifo path_open_mode path_statfs path_truncate sync sysinfo umask uname_release",
       runtime_net:
         "accept4 bind connect getpeername getsockname getsockopt listen recv recvfrom recvmsg send sendmsg sendto setsockopt shutdown socket socketpair",
       runtime_proc:
-        "claim_signal clock_nanosleep epoll_create1 epoll_ctl epoll_pwait eventfd exec fd_cloexec fd_dup getpgid getsid itimer_get itimer_set job_of kill kill_group parent_process_id pipe2 poll ppoll prlimit probe_process process_id release_start_status setpgid setsid signal signal_mask signal_pending sigsuspend sigtimedwait spawn start_status thread_id timerfd_create timerfd_gettime timerfd_settime tty_ioctl tty_openpt waitid",
+        "children_cpu_time claim_signal clock_nanosleep epoll_create1 epoll_ctl epoll_pwait eventfd exec fd_cloexec fd_dup getpgid getsid itimer_get itimer_set kill kill_group parent_process_id pipe2 ppoll prlimit probe_process process_id setpgid setsid signal signal_mask signal_pending sigsuspend sigtimedwait spawn thread_id timerfd_create timerfd_gettime timerfd_settime tty_ioctl tty_openpt waitid",
       wasi_snapshot_preview1:
-        "args_get args_sizes_get clock_res_get clock_time_get environ_get environ_sizes_get fd_advise fd_close fd_datasync fd_fdstat_get fd_fdstat_set_flags fd_filestat_get fd_filestat_set_size fd_filestat_set_times fd_pread fd_prestat_dir_name fd_prestat_get fd_pwrite fd_read fd_readdir fd_seek fd_sync fd_tell fd_write path_create_directory path_filestat_get path_filestat_set_times path_link path_open path_readlink path_remove_directory path_rename path_symlink path_unlink_file poll_oneoff proc_exit random_get sched_yield",
+        "args_get args_sizes_get clock_res_get clock_time_get environ_get environ_sizes_get fd_advise fd_close fd_datasync fd_fdstat_get fd_fdstat_set_flags fd_filestat_get fd_filestat_set_size fd_filestat_set_times fd_pread fd_prestat_get fd_pwrite fd_read fd_readdir fd_seek fd_sync fd_tell fd_write path_create_directory path_filestat_get path_filestat_set_times path_link path_open path_readlink path_remove_directory path_rename path_symlink path_unlink_file poll_oneoff proc_exit random_get sched_yield",
     },
   ],
 ]
@@ -389,7 +457,7 @@ for (const [names, namespaces] of contracts) {
 /** The producer and offline replay both require the process, lock, load and socket imports. */
 export const PYTHON_REQUIRED_IMPORTS = [
   "runtime_proc.process_id",
-  "runtime_fs.cwd_route",
+  "runtime_fs.getcwd",
   "runtime_fs.fd_lock",
   "runtime_fs.sysinfo",
   "runtime_net.socket",

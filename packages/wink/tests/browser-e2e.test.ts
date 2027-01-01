@@ -1,16 +1,13 @@
 import assert from "node:assert/strict"
 import { afterAll, beforeAll, describe, setDefaultTimeout, test } from "bun:test"
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs"
-import { tmpdir } from "node:os"
-import { join, resolve } from "node:path"
-import { fileURLToPath } from "node:url"
+import { writeFileSync } from "node:fs"
+import { serveGpuPage } from "../../webgpu-sdk/tests/browser-e2e-server.ts"
 import {
   WEBGPU_ADAPTER_MODE,
   openWebGpuChromium,
   webGpuAdapterLabel,
   webGpuAdapterMode,
   verifyWebGpuAdapter,
-  webGpuE2eServerPort,
 } from "../../webgpu-sdk/tests/chromium-webgpu-adapter.ts"
 import {
   buildWinkDemos,
@@ -38,13 +35,6 @@ import {
 
 const ADAPTER_MODE = webGpuAdapterMode()
 const ADAPTER_LABEL = webGpuAdapterLabel(ADAPTER_MODE)
-
-const ISOLATION_HEADERS = {
-  "Cross-Origin-Opener-Policy": "same-origin",
-  "Cross-Origin-Embedder-Policy": "require-corp",
-  "Cross-Origin-Resource-Policy": "same-origin",
-  "Cache-Control": "no-store",
-} as const
 
 const STABILITY_RUNS = 3
 const WGSL_CACHE_RUNS = 3
@@ -84,134 +74,42 @@ const LIFECYCLE_SWAP_REBIND_ATTEMPTS = 4
 const LIFECYCLE_SAME_SIZE_REVOKED_ATTEMPTS = 5
 const LIFECYCLE_FRAME3_GREEN: readonly [number, number, number, number] = [38, 235, 64, 255]
 const LIFECYCLE_FRAME4_MAGENTA: readonly [number, number, number, number] = [230, 51, 230, 255]
-const SHELL_HTML = `<!doctype html><html><body><script type="module" src="/app.js"></script></body></html>`
 
 setDefaultTimeout(TEST_TIMEOUT_MS)
 
-async function bundleBrowserEntry(outdir: string, entry: string): Promise<Blob> {
-  const built = await Bun.build({ entrypoints: [entry], target: "browser", outdir })
-  assert.ok(built.success, `Failed to bundle ${entry}: ${JSON.stringify(built.logs)}`)
-  const js = built.outputs.find((output) => output.kind === "entry-point")
-  assert.ok(js, `Missing entry output for ${entry}`)
-  return js
-}
-
-function resolveWorkerEntry(specifier: string): string {
-  return fileURLToPath(import.meta.resolve(specifier))
-}
-
 let demos: BuiltWinkDemos
-let scratchDir: string | undefined
-let server: ReturnType<typeof Bun.serve> | undefined
-let baseUrl: string
+let server: Awaited<ReturnType<typeof serveGpuPage>> | undefined
+
+function jsonBlob(value: unknown): Blob {
+  return new Blob([JSON.stringify(value)], { type: "application/json" })
+}
 
 beforeAll(async () => {
   demos = await buildWinkDemos()
   const lifecycleWasm = buildWinkLifecycleTestWasm(demos.wink, demos.sdk)
-  scratchDir = mkdtempSync(join(process.env.WASI_LIBC_SCRATCH_ROOT ?? tmpdir(), "w2-wink-e2e-"))
-
-  const [appJs, fsJs, procOwnerJs, preview1Js, notificationJs, displayJs] = await Promise.all([
-    bundleBrowserEntry(
-      join(scratchDir, "app"),
-      resolve(import.meta.dirname, "browser-e2e-page.ts"),
+  server = await serveGpuPage(import.meta.dirname, {
+    "/wasm/wink-lifecycle-test.wasm": Bun.file(lifecycleWasm),
+    "/wasm/wink_smoke.wasm": Bun.file(demos.smokeWasm),
+    "/wasm/wink-blender-caps.wasm": Bun.file(demos.blenderCapsWasm),
+    "/wasm/wink-wgsl-cache-test.wasm": Bun.file(demos.wgslCacheTestWasm),
+    "/wasm/wink-wgsl-names-test.wasm": Bun.file(demos.wgslNamesTestWasm),
+    "/wasm/wink-mip-centre-test.wasm": Bun.file(demos.mipCentreTestWasm),
+    "/wasm/wink-mip-centre-threaded-test.wasm": Bun.file(
+      demos.mipCentreThreadedTest.preparedWasmPath,
     ),
-    bundleBrowserEntry(join(scratchDir, "fs"), resolveWorkerEntry("@waffle-os/runtime/workers/fs")),
-    bundleBrowserEntry(
-      join(scratchDir, "proc"),
-      resolveWorkerEntry("@waffle-os/runtime/workers/process-owner"),
+    "/wasm/wink-mip-centre-threaded-test.receipt.json": jsonBlob(
+      demos.mipCentreThreadedTest.receipt,
     ),
-    bundleBrowserEntry(
-      join(scratchDir, "p1"),
-      resolveWorkerEntry("@waffle-os/runtime/workers/preview1"),
-    ),
-    bundleBrowserEntry(
-      join(scratchDir, "notif"),
-      resolveWorkerEntry("@waffle-os/runtime/workers/notification"),
-    ),
-    bundleBrowserEntry(
-      join(scratchDir, "disp"),
-      resolveWorkerEntry("@waffle-os/runtime/workers/display"),
-    ),
-  ])
-
-  const routes = new Map<string, { body: Blob | string; type: string }>([
-    ["/", { body: SHELL_HTML, type: "text/html; charset=utf-8" }],
-    ["/app.js", { body: appJs, type: "text/javascript; charset=utf-8" }],
-    ["/workers/fs.js", { body: fsJs, type: "text/javascript; charset=utf-8" }],
-    ["/workers/process-owner.js", { body: procOwnerJs, type: "text/javascript; charset=utf-8" }],
-    ["/workers/preview1.js", { body: preview1Js, type: "text/javascript; charset=utf-8" }],
-    ["/workers/notification.js", { body: notificationJs, type: "text/javascript; charset=utf-8" }],
-    ["/workers/display.js", { body: displayJs, type: "text/javascript; charset=utf-8" }],
-    ["/wasm/wink-lifecycle-test.wasm", { body: Bun.file(lifecycleWasm), type: "application/wasm" }],
-    ["/wasm/wink_smoke.wasm", { body: Bun.file(demos.smokeWasm), type: "application/wasm" }],
-    [
-      "/wasm/wink-blender-caps.wasm",
-      { body: Bun.file(demos.blenderCapsWasm), type: "application/wasm" },
-    ],
-    [
-      "/wasm/wink-wgsl-cache-test.wasm",
-      { body: Bun.file(demos.wgslCacheTestWasm), type: "application/wasm" },
-    ],
-    [
-      "/wasm/wink-wgsl-names-test.wasm",
-      { body: Bun.file(demos.wgslNamesTestWasm), type: "application/wasm" },
-    ],
-    [
-      "/wasm/wink-mip-centre-test.wasm",
-      { body: Bun.file(demos.mipCentreTestWasm), type: "application/wasm" },
-    ],
-    [
-      "/wasm/wink-mip-centre-threaded-test.wasm",
-      { body: Bun.file(demos.mipCentreThreadedTest.preparedWasmPath), type: "application/wasm" },
-    ],
-    [
-      "/wasm/wink-mip-centre-threaded-test.receipt.json",
-      {
-        body: JSON.stringify(demos.mipCentreThreadedTest.receipt),
-        type: "application/json; charset=utf-8",
-      },
-    ],
-    ["/wasm/wink-gears.wasm", { body: Bun.file(demos.gearsWasm), type: "application/wasm" }],
-    ["/wasm/wink-gl33-scene.wasm", { body: Bun.file(demos.sceneWasm), type: "application/wasm" }],
-    [
-      "/wasm/wink-last-frame-test.wasm",
-      { body: Bun.file(demos.lastFrameTestWasm), type: "application/wasm" },
-    ],
-    [
-      "/wasm/wink-threaded-test.wasm",
-      { body: Bun.file(demos.threadedTest.preparedWasmPath), type: "application/wasm" },
-    ],
-    [
-      "/wasm/wink-threaded-test.receipt.json",
-      { body: JSON.stringify(demos.threadedTest.receipt), type: "application/json; charset=utf-8" },
-    ],
-  ])
-
-  server = Bun.serve({
-    hostname: "127.0.0.1",
-    port: webGpuE2eServerPort(),
-    fetch(request) {
-      const path = new URL(request.url).pathname
-      const entry = routes.get(path)
-      if (!entry) return new Response("Not Found", { status: 404 })
-      return new Response(entry.body, {
-        headers: { ...ISOLATION_HEADERS, "Content-Type": entry.type },
-      })
-    },
+    "/wasm/wink-gears.wasm": Bun.file(demos.gearsWasm),
+    "/wasm/wink-gl33-scene.wasm": Bun.file(demos.sceneWasm),
+    "/wasm/wink-last-frame-test.wasm": Bun.file(demos.lastFrameTestWasm),
+    "/wasm/wink-threaded-test.wasm": Bun.file(demos.threadedTest.preparedWasmPath),
+    "/wasm/wink-threaded-test.receipt.json": jsonBlob(demos.threadedTest.receipt),
   })
-  baseUrl = `http://127.0.0.1:${server.port}`
 })
 
 afterAll(async () => {
-  try {
-    if (server) {
-      await server.stop(true)
-    }
-  } finally {
-    if (scratchDir) {
-      rmSync(scratchDir, { recursive: true, force: true })
-    }
-  }
+  await server?.close()
 })
 
 function assertLifecyclePassed(
@@ -630,6 +528,7 @@ function assertThreadedWinkPassed(threaded: WinkE2eOutput["threaded"]): void {
   assert.match(threaded.stdout, /WINK_THREADED_MAP_MODEL_OK|WINK_PENDING_WRITE_SKIPPED/)
   assert.ok(threaded.stdout.includes("WINK_IDLE_CONTEXT_OK"), "Missing WINK_IDLE_CONTEXT_OK")
   assert.ok(threaded.stdout.includes("WINK_OUT_OF_MEMORY_OK"), "Missing WINK_OUT_OF_MEMORY_OK")
+  assert.ok(threaded.stdout.includes("WINK_FIRST_BIND_OK"), "Missing WINK_FIRST_BIND_OK")
   const okMatch = threaded.stdout.match(
     /WINK_THREADED_OK webgpu_errors=0 device_lost=0 peak_pages=(\d+)/,
   )
@@ -702,7 +601,8 @@ async function runSingleChromiumPass(run: number): Promise<void> {
       if (msg.type() === "error") consoleErrors.push(msg.text())
     })
 
-    await page.goto(baseUrl, { waitUntil: "load" })
+    assert.ok(server)
+    await page.goto(server.url, { waitUntil: "load" })
     const pageAdapter = await verifyWebGpuAdapter(ADAPTER_MODE, page)
     const result = await page.evaluate(async () => {
       const fn = (globalThis as { __runWinkE2e?: () => Promise<WinkE2eOutput> }).__runWinkE2e
@@ -765,7 +665,8 @@ async function runWgslCachePersistence(): Promise<void> {
     const workspace = `wink-wgsl-cache-${crypto.randomUUID()}`
     const runs: WgslCacheRunOutput[] = []
     for (let run = 1; run <= WGSL_CACHE_RUNS; run += 1) {
-      await page.goto(baseUrl, { waitUntil: "load" })
+      assert.ok(server)
+      await page.goto(server.url, { waitUntil: "load" })
       const output = await page.evaluate(async (name) => {
         const fn = (
           globalThis as { __runWinkWgslCacheRun?: (n: string) => Promise<WgslCacheRunOutput> }

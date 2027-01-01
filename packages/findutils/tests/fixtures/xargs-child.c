@@ -43,6 +43,11 @@ int main(int argc, char **argv) {
         puts(getenv("XARGS_TEST_ENV"));
         return 0;
     }
+    if (!strcmp(argv[1], "environment")) {
+        extern char **environ;
+        for (char **entry = environ; *entry; entry++) puts(*entry);
+        return 0;
+    }
     if (!strcmp(argv[1], "signal")) {
 #ifdef __wasm__
         process_kill(process_pid(), atoi(argv[2]));

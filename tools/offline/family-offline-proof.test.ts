@@ -1,5 +1,5 @@
 import assert from "node:assert/strict"
-import { execFileSync, spawn, spawnSync, type ChildProcess } from "node:child_process"
+import { spawn, spawnSync, type ChildProcess } from "node:child_process"
 import {
   copyFileSync,
   existsSync,
@@ -12,21 +12,15 @@ import {
   writeFileSync,
 } from "node:fs"
 import { tmpdir } from "node:os"
-import { basename, join, resolve } from "node:path"
-import { describe, expect, test } from "bun:test"
+import { join, resolve } from "node:path"
+import { describe, expect, setDefaultTimeout, test } from "bun:test"
 import { rawRoutesForFamily } from "../../scripts/build-family.ts"
 import { readFamilyInventory } from "../family-spec.ts"
 import { admitProgramArtifacts, type AdmittedFamilyResult } from "../program-admission.ts"
 import type { PackageSpdxClosure } from "../program-license-closure.ts"
 import { wasiLibcNotices } from "../notices/library-notices.ts"
 import type { PublicArtifactSummary } from "../program-source-archive.ts"
-import { LICENSE_CATEGORY, LICENSE_POLICY } from "../program-spdx.ts"
-import {
-  CANONICAL_FAMILIES,
-  CANONICAL_PROGRAM_COUNT,
-  expectedMediaTypeForFilename,
-  FAMILY,
-} from "../release-schema.ts"
+import { CANONICAL_FAMILIES, CANONICAL_PROGRAM_COUNT, FAMILY } from "../release-schema.ts"
 import { readCommittedSdkLock, sha256Hex } from "../runtime-bootstrap.ts"
 import type { WaffleSdkLock } from "../sdk-lock.ts"
 import {
@@ -41,11 +35,18 @@ import {
   type OfflineRawRebuildContext,
 } from "./family-offline-proof.ts"
 import { appendNodeRequireOption, createOfflineCommandRunner } from "./offline-raw-rebuild.ts"
+import {
+  buildPublicAndSpdxForAdmitted,
+  createSourceRepository,
+  resolveAvailableWasiLibcArchiveDir,
+  stageFixtureWithNode,
+} from "./offline-proof-fixture.ts"
 import { UPSTREAM_ARCHIVE_FAMILIES } from "./upstream-archives.ts"
 
-const REPO_ROOT = resolve(import.meta.dirname, "../..")
-const EVIDENCE_JSON_PATTERN = /\.(?:sizes|source)\.json$/
+/** The tests start other processes, which can take seconds on a busy machine. */
+setDefaultTimeout(60_000)
 
+const REPO_ROOT = resolve(import.meta.dirname, "../..")
 function minimalGuest(): Uint8Array {
   return new Uint8Array([
     0x00, 0x61, 0x73, 0x6d, 0x01, 0x00, 0x00, 0x00, 0x01, 0x04, 0x01, 0x60, 0x00, 0x00, 0x03, 0x02,
@@ -55,105 +56,12 @@ function minimalGuest(): Uint8Array {
   ])
 }
 
-function resolveAvailableWasiLibcArchiveDir(): string {
-  const sdkArchives = resolve(REPO_ROOT, ".waffle-cache", "sdk", "archives")
-  if (existsSync(sdkArchives)) return sdkArchives
-  return resolve(REPO_ROOT, ".waffle-cache", "wasi-libc", "archives")
-}
-
-function publicFilename(family: string, relPath: string): string {
-  const base = basename(relPath)
-  if (base === "THIRD_PARTY_NOTICES.txt" || base.endsWith(".NOTICES.txt")) {
-    return `${family}-NOTICES.txt`
-  }
-  return base
-}
-
-function buildPublicAndSpdxForAdmitted(
-  family: string,
-  root: string,
-  admittedFiles: readonly string[],
-): { readonly publicArtifacts: PublicArtifactSummary[]; readonly spdx: PackageSpdxClosure } {
-  const publicFiles = admittedFiles.filter((relPath) => !EVIDENCE_JSON_PATTERN.test(relPath))
-  const publicArtifacts: PublicArtifactSummary[] = publicFiles.map((relPath) => {
-    const filename = publicFilename(family, relPath)
-    const bytes = readFileSync(resolve(root, relPath))
-    const mediaType = expectedMediaTypeForFilename(filename)
-    assert.ok(mediaType, `Unexpected public filename ${filename}`)
-    return {
-      path: filename,
-      filename,
-      bytes: bytes.byteLength,
-      sha256: sha256Hex(bytes),
-      mediaType,
-    }
-  })
-  const spdx: PackageSpdxClosure = {
-    schema: "waffle-spdx-closure/1",
-    policy: LICENSE_POLICY.PERMISSIVE,
-    inBaseClosure: false,
-    declaredSpdx: "MIT",
-    selectedBranches: ["MIT"],
-    effectiveSpdx: "MIT",
-    category: LICENSE_CATEGORY.PERMISSIVE,
-    licenseTexts: [{ path: "LICENSE", bytes: 4, sha256: sha256Hex(Buffer.from("MIT\n")) }],
-    components: [
-      {
-        name: family,
-        version: "0.0.0",
-        role: "package",
-        declaredSpdx: "MIT",
-        selectedBranches: ["MIT"],
-        effectiveSpdx: "MIT",
-        category: LICENSE_CATEGORY.PERMISSIVE,
-        licenseTexts: [{ path: "LICENSE", sha256: sha256Hex(Buffer.from("MIT\n")) }],
-      },
-    ],
-    artifacts: publicArtifacts.map((item) => ({
-      path: item.path,
-      bytes: item.bytes,
-      sha256: item.sha256,
-      effectiveSpdx: "MIT",
-      selectedBranches: ["MIT"],
-      category: LICENSE_CATEGORY.PERMISSIVE,
-      componentCount: 1,
-    })),
-  }
-  return { publicArtifacts, spdx }
-}
-
-function stageFixtureWithNode(rawWasmPath: string, destWasmPath: string): void {
-  const nodeExec = execFileSync("which", ["node"], { encoding: "utf8" }).trim()
-  const replayScript = resolve(REPO_ROOT, "tools", "offline", "replay-stage-program.ts")
-  const runtimeDir = resolve(REPO_ROOT, "node_modules", "@waffle-os", "runtime")
-  const specPath = `${destWasmPath}.spec.json`
-  writeFileSync(
-    specPath,
-    JSON.stringify({
-      runtimeDir,
-      programs: [
-        {
-          rawWasmPath,
-          destWasmPath,
-          verification: {},
-          emitSymbols: false,
-        },
-      ],
-    }),
-  )
-  try {
-    execFileSync(nodeExec, [replayScript, specPath], { cwd: REPO_ROOT, stdio: "inherit" })
-  } finally {
-    rmSync(specPath, { force: true })
-  }
-}
-
 async function assertArchiveAndCiFailuresClosed(params: {
   readonly scratch: string
   readonly rawWasm: string
   readonly emptyArchiveDir: string
   readonly emptyLibcDir: string
-  readonly commit: string
+  readonly repository: ReturnType<typeof createSourceRepository>
   readonly lock: WaffleSdkLock
   readonly sdk: VerifiedInstalledSdk
   readonly spdx: PackageSpdxClosure
@@ -163,10 +71,10 @@ async function assertArchiveAndCiFailuresClosed(params: {
   for (const family of UPSTREAM_ARCHIVE_FAMILIES) {
     await assert.rejects(
       verifyFamilyOfflineProof({
-        repoRoot: REPO_ROOT,
+        repoRoot: params.repository.root,
         family,
         packageRoot: params.scratch,
-        sourceCommit: params.commit,
+        sourceCommit: params.repository.firstCommit,
         lock: params.lock,
         sdk: params.sdk,
         spdx: params.spdx,
@@ -180,10 +88,10 @@ async function assertArchiveAndCiFailuresClosed(params: {
     )
     await assert.rejects(
       verifyFamilyOfflineProof({
-        repoRoot: REPO_ROOT,
+        repoRoot: params.repository.root,
         family,
         packageRoot: params.scratch,
-        sourceCommit: params.commit,
+        sourceCommit: params.repository.firstCommit,
         lock: params.lock,
         sdk: params.sdk,
         spdx: params.spdx,
@@ -200,16 +108,17 @@ async function assertArchiveAndCiFailuresClosed(params: {
   // Token-free CI must still fail closed when wasi-libc cache is missing on non-archive families.
   await assert.rejects(
     verifyFamilyOfflineProof({
-      repoRoot: REPO_ROOT,
+      repoRoot: params.repository.root,
       family: FAMILY.AWK,
       packageRoot: params.scratch,
-      sourceCommit: params.commit,
+      sourceCommit: params.repository.firstCommit,
       lock: params.lock,
       sdk: params.sdk,
       spdx: params.spdx,
       publicArtifacts: params.publicArtifacts,
       admitted: params.admitted,
       rawRoutes: [{ routeId: "awk-onetrueawk-c", wasmPath: params.rawWasm }],
+      sdkCacheDir: defaultSdkCacheDir(REPO_ROOT),
       wasiLibcArchiveDir: params.emptyLibcDir,
     }),
     /Missing pre-cached wasi-libc archive/,
@@ -245,12 +154,9 @@ async function runUpstreamArchiveFailureCheck(): Promise<void> {
   const sdk = await verifyAndLoadInstalledSdk(REPO_ROOT, lock, {
     cacheDir: defaultSdkCacheDir(REPO_ROOT),
   })
-  const commit = execFileSync("git", ["rev-parse", "HEAD"], {
-    cwd: REPO_ROOT,
-    encoding: "utf8",
-  }).trim()
   const scratch = mkdtempSync(join(tmpdir(), "waffle-offline-proof-upstream-"))
   try {
+    const repository = createSourceRepository(scratch)
     const emptyArchiveDir = join(scratch, "empty-archives")
     const emptyLibcDir = join(scratch, "empty-libc")
     mkdirSync(emptyArchiveDir, { recursive: true })
@@ -277,7 +183,7 @@ async function runUpstreamArchiveFailureCheck(): Promise<void> {
         rawWasm,
         emptyArchiveDir,
         emptyLibcDir,
-        commit,
+        repository,
         lock,
         sdk,
         spdx,
@@ -295,13 +201,10 @@ async function runExactParityAndDriftChecks(): Promise<void> {
   const sdk = await verifyAndLoadInstalledSdk(REPO_ROOT, lock, {
     cacheDir: defaultSdkCacheDir(REPO_ROOT),
   })
-  const commit = execFileSync("git", ["rev-parse", "HEAD"], {
-    cwd: REPO_ROOT,
-    encoding: "utf8",
-  }).trim()
   const wasiLibcArchiveDir = resolveAvailableWasiLibcArchiveDir()
   const scratch = mkdtempSync(join(tmpdir(), "waffle-offline-proof-parity-"))
   try {
+    const repository = createSourceRepository(scratch)
     const rawWasm = join(scratch, "awk.wasm")
     writeFileSync(rawWasm, minimalGuest())
     const distDir = join(scratch, "dist")
@@ -336,10 +239,10 @@ async function runExactParityAndDriftChecks(): Promise<void> {
       admitted.files,
     )
     const baseOptions = {
-      repoRoot: REPO_ROOT,
+      repoRoot: repository.root,
       family: FAMILY.AWK,
       packageRoot: scratch,
-      sourceCommit: commit,
+      sourceCommit: repository.firstCommit,
       lock,
       sdk,
       spdx,
@@ -347,6 +250,7 @@ async function runExactParityAndDriftChecks(): Promise<void> {
       admitted,
       rawRoutes: [{ routeId: "awk-onetrueawk-c", wasmPath: rawWasm }],
       evidenceDir,
+      sdkCacheDir: defaultSdkCacheDir(REPO_ROOT),
       wasiLibcArchiveDir,
       verificationOverride: {},
     }
@@ -674,13 +578,10 @@ async function runOfflineRawRebuildChecks(): Promise<void> {
   const sdk = await verifyAndLoadInstalledSdk(REPO_ROOT, lock, {
     cacheDir: defaultSdkCacheDir(REPO_ROOT),
   })
-  const commit = execFileSync("git", ["rev-parse", "HEAD"], {
-    cwd: REPO_ROOT,
-    encoding: "utf8",
-  }).trim()
   const wasiLibcArchiveDir = resolveAvailableWasiLibcArchiveDir()
   const scratch = mkdtempSync(join(tmpdir(), "waffle-offline-proof-rebuild-"))
   try {
+    const repository = createSourceRepository(scratch)
     const rawBytes = minimalGuest()
     const expectedRawSha = sha256Hex(rawBytes)
     const rawWasm = join(scratch, "checkout-awk.wasm")
@@ -724,16 +625,17 @@ async function runOfflineRawRebuildChecks(): Promise<void> {
       admitted.files,
     )
     const baseOptions = {
-      repoRoot: REPO_ROOT,
+      repoRoot: repository.root,
       family: FAMILY.AWK,
       packageRoot: scratch,
-      sourceCommit: commit,
+      sourceCommit: repository.firstCommit,
       lock,
       sdk,
       spdx,
       publicArtifacts,
       admitted,
       evidenceDir,
+      sdkCacheDir: defaultSdkCacheDir(REPO_ROOT),
       wasiLibcArchiveDir,
       verificationOverride: {},
     }

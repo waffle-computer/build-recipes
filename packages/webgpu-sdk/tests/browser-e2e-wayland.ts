@@ -3,8 +3,10 @@ import type {
   DisplayGpuClient,
   DisplaySurface,
   LocalSocketEvent,
+  LocalSocketRequest,
   RuntimeLocalListener,
 } from "@waffle-os/runtime"
+import { liveClientErrors, type DeferredRevocation } from "./client-end.ts"
 
 const WL = {
   DISPLAY_ID: 1,
@@ -64,6 +66,11 @@ const WL_RECV_CHUNK_BYTES = 16384
 const WL_COMPOSITOR_VER = 4
 const WL_SINGLE_VER = 1
 const WASI_ECONNRESET = 15
+const SOCKET = { SEND: "send", RECEIVE: "receive", ACCEPTED: "accepted", REPLY: "reply" } as const
+type Reply = Extract<LocalSocketEvent, { op: typeof SOCKET.REPLY }>
+type Request =
+  | Omit<Extract<LocalSocketRequest, { op: typeof SOCKET.SEND }>, "id">
+  | Omit<Extract<LocalSocketRequest, { op: typeof SOCKET.RECEIVE }>, "id">
 const BINDING_UNAVAILABLE_ERR = "GPU binding or frame unavailable"
 const BINDING_REVOKED_ERR = "GPU binding revoked"
 
@@ -235,6 +242,7 @@ export function startMiniWaylandCompositor(
   listener: RuntimeLocalListener,
   displaySurface: DisplaySurface | readonly DisplaySurface[],
   waitGpuClient: () => Promise<DisplayGpuClient>,
+  clientEndWaitMs?: number,
 ): MiniWaylandCompositor {
   const surfaces: readonly DisplaySurface[] = Array.isArray(displaySurface)
     ? displaySurface
@@ -254,12 +262,9 @@ export function startMiniWaylandCompositor(
   let nextResizeGen = 1
   let closing = false
   let fatalError: unknown = null
-  const pendingReplies = new Map<number, (ev: Extract<LocalSocketEvent, { op: "reply" }>) => void>()
+  const pendingReplies = new Map<number, (ev: Reply) => void>()
   const pendingDisposals = new Set<Promise<void>>()
-  const pendingTeardownRevocations: Array<{
-    readonly client: DisplayGpuClient
-    readonly error: unknown
-  }> = []
+  const pendingTeardownRevocations: DeferredRevocation[] = []
   const recvLoops = new Set<Promise<void>>()
   let pumpChain = Promise.resolve()
   let sendChain = Promise.resolve()
@@ -323,9 +328,7 @@ export function startMiniWaylandCompositor(
     return slot
   }
 
-  const rpc = (
-    payload: Record<string, unknown>,
-  ): Promise<Extract<LocalSocketEvent, { op: "reply" }>> => {
+  const rpc = (payload: Request): Promise<Reply> => {
     const id = reqId++
     return new Promise((resolve) => {
       pendingReplies.set(id, resolve)
@@ -339,7 +342,7 @@ export function startMiniWaylandCompositor(
     sendChain = sendChain
       .then(async () => {
         if (activeClient !== client || closing) return
-        await rpc({ op: "send", client, data: bytes })
+        await rpc({ op: SOCKET.SEND, client, data: bytes })
       })
       .catch((error: unknown) => {
         if (!closing) recordFatalError(error)
@@ -625,7 +628,7 @@ export function startMiniWaylandCompositor(
   const runRecvLoop = async (client: number): Promise<void> => {
     while (activeClient === client && !closing) {
       const reply = await rpc({
-        op: "receive",
+        op: SOCKET.RECEIVE,
         client,
         length: WL_RECV_CHUNK_BYTES,
         capacity: 0,
@@ -663,7 +666,7 @@ export function startMiniWaylandCompositor(
   }
 
   listener.port.onmessage = ({ data }: MessageEvent<LocalSocketEvent>) => {
-    if (data.op === "accepted") {
+    if (data.op === SOCKET.ACCEPTED) {
       activeClient = data.client
       startRecvLoop(data.client)
       return
@@ -693,7 +696,7 @@ export function startMiniWaylandCompositor(
       )
       sendChain = sendChain.then(async () => {
         if (activeClient !== client) return
-        const reply = await rpc({ op: "send", client, data: bytes })
+        const reply = await rpc({ op: SOCKET.SEND, client, data: bytes })
         if (reply.errno === 0) slot.closeSent = true
       })
     },
@@ -725,9 +728,9 @@ export function startMiniWaylandCompositor(
       activeClient = -1
       for (const [id, resolve] of pendingReplies) {
         pendingReplies.delete(id)
-        resolve({ op: "reply", id, errno: -1 })
+        resolve({ op: SOCKET.REPLY, id, errno: -1 })
       }
-      await listener.close()
+      await listener.close().finally(() => listener.port.close())
       const inFlight: Promise<unknown>[] = initialDisposals.concat(
         Array.from(recvLoops),
         [pumpChain, sendChain],
@@ -740,12 +743,9 @@ export function startMiniWaylandCompositor(
         lateDisposals.push(disposeSlotBinding(slot, true))
       }
       await collectSettledErrors(lateDisposals.concat(Array.from(pendingDisposals)))
-      for (const entry of pendingTeardownRevocations) {
-        if (!entry.client.signal.aborted) {
-          recordFatalError(entry.error)
-        }
-      }
-      pendingTeardownRevocations.length = 0
+      const revocations = pendingTeardownRevocations.splice(0)
+      const errors = await liveClientErrors(revocations, clientEndWaitMs)
+      for (const error of errors) recordFatalError(error)
       if (fatalError !== null) {
         const err = fatalError
         fatalError = null

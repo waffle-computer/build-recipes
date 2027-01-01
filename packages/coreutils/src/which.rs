@@ -1,4 +1,4 @@
-//! Lookup of Waffle-registered programs, without loading or running candidates.
+//! Lookup of executable files, without loading or running candidates.
 use std::io::Write;
 
 struct Options {

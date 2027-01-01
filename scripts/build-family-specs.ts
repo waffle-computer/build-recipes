@@ -3,7 +3,7 @@ import { join, resolve } from "node:path"
 import { WASI_THREADS_TARGET, wasiTarget, type WasiTarget } from "@waffle-os/runtime/tooling"
 import type { OfflineRawRebuildCallback } from "../tools/offline/family-offline-proof.ts"
 import type { OnboardedFamily } from "../tools/family-spec.ts"
-import { LINKED_ARTIFACTS } from "../tools/linked-artifacts.ts"
+import { findLinkedRoute, LINKED_ARTIFACTS } from "../tools/linked-artifacts.ts"
 import { BLENDER_LINKED_ROUTE_ID, FAMILY, type KnownFamily } from "../tools/release-schema.ts"
 
 export const REPO_ROOT = resolve(import.meta.dirname, "..")
@@ -12,7 +12,8 @@ export interface GateCommand {
   readonly command: string
   readonly args: readonly string[]
   readonly cwd: string
-  readonly env?: Readonly<Record<string, string>>
+  /** An undefined value takes a variable of the build away from the command. */
+  readonly env?: Readonly<NodeJS.ProcessEnv>
   /**
    * Kill the command when it runs longer. A test's own timeout needs its event loop, which a hung
    * runtime can block.
@@ -84,10 +85,14 @@ function offlineRawRebuild(
   }
 }
 
-function btopProducerSpec(): FamilyProducerSpec {
-  const family = FAMILY.BTOP
+function singleProgramSpec(
+  family: typeof FAMILY.BTOP | typeof FAMILY.FASTFETCH,
+  target: WasiTarget,
+): FamilyProducerSpec {
   const cwd = pkgDir(family)
-  const routeId = "btop-upstream-cxx"
+  const route = findLinkedRoute(family, family, target)
+  assert(route, `No ${target} route for ${family}`)
+  const routeId = route.id
   const gate = (script: string, name = script): GateCommand => ({
     name: `${family}:${name}`,
     command: "bun",
@@ -102,8 +107,8 @@ function btopProducerSpec(): FamilyProducerSpec {
     buildSteps: [prepare, gate("build"), notices],
     postRestoreBuildSteps: [prepare, notices],
     verifySteps: [gate("test:source"), gate("test:wasi"), gate("typecheck")],
-    rawRoutes: [{ routeId, wasmPath: resolve(cwd, ".build/btop.wasm") }],
-    rebuildRaw: offlineRawRebuild(family, routeId, WASI_THREADS_TARGET),
+    rawRoutes: [{ routeId, wasmPath: resolve(cwd, `.build/${family}.wasm`) }],
+    rebuildRaw: offlineRawRebuild(family, routeId, target),
   }
 }
 
@@ -229,7 +234,8 @@ export function buildFamilySpecs(): Readonly<Record<OnboardedFamily, FamilyProdu
       ],
       rebuildRaw: offlineRawRebuild(FAMILY.BASH, "bash-gnu-c"),
     },
-    [FAMILY.BTOP]: btopProducerSpec(),
+    [FAMILY.BTOP]: singleProgramSpec(FAMILY.BTOP, WASI_THREADS_TARGET),
+    [FAMILY.FASTFETCH]: singleProgramSpec(FAMILY.FASTFETCH, wasiTarget),
     coreutils: {
       family: "coreutils",
       prepareSteps: [
@@ -360,6 +366,12 @@ export function buildFamilySpecs(): Readonly<Record<OnboardedFamily, FamilyProdu
           name: "coreutils:test:utilities:wasi",
           command: "bun",
           args: ["run", "test:utilities:wasi"],
+          cwd: pkgDir("coreutils"),
+        },
+        {
+          name: "coreutils:test:unmodified:wasi",
+          command: "bun",
+          args: ["run", "test:unmodified:wasi"],
           cwd: pkgDir("coreutils"),
         },
         {
@@ -704,6 +716,12 @@ export function buildFamilySpecs(): Readonly<Record<OnboardedFamily, FamilyProdu
           args: ["run", "test:wasi:fetch-stress"],
           cwd: pkgDir("git-wasi"),
           env: { GIT_WASI_CHECK_ARTIFACTS: "1" },
+        },
+        {
+          name: "git-wasi:test:wasi:usual-forks",
+          command: "bun",
+          args: ["run", "test:wasi:usual-forks"],
+          cwd: pkgDir("git-wasi"),
         },
       ],
       rawRoutes: [

@@ -4,7 +4,6 @@ import { resolve, sep } from "node:path"
 import { describePayloadArchive } from "./archive.ts"
 import {
   FAMILY,
-  PYTHON_CONTRACT,
   PYTHON_STDLIB_PAYLOAD,
   payloadFilename,
   type ReleasePayloadDescriptor,
@@ -13,10 +12,9 @@ import {
 /** The Python producer receipt's stdlib descriptor: the payload descriptor plus CPython identity. */
 export type PythonStdlibDescriptor = ReleasePayloadDescriptor & {
   readonly revision: string
-  readonly argv0: string
 }
 
-export const PYTHON_PRODUCER_SCHEMA = "waffle-python-build/1"
+export const PYTHON_PRODUCER_SCHEMA = "waffle-python-build/2"
 export const PYTHON_PRODUCER_FILENAME = "python-build.json"
 export const PYTHON_STDLIB_FILENAME = payloadFilename(FAMILY.PYTHON, PYTHON_STDLIB_PAYLOAD)
 export const PYTHON_REQUIRED_ASSETS = [
@@ -26,7 +24,6 @@ export const PYTHON_REQUIRED_ASSETS = [
   PYTHON_STDLIB_FILENAME,
 ] as const
 export const PYTHON_RETIRED_PAYLOAD_PATTERN = /(?:^|\/)python-(?:files(?:\/|$)|stdlib\.json$)/
-export const PYTHON_CANONICAL_ARGV0 = PYTHON_CONTRACT.argv0
 export const PYTHON_UPSTREAM_ARCHIVE = Object.freeze({
   url: "https://www.python.org/ftp/python/3.15.2/Python-3.15.2.tar.xz",
   sha256: "8b5536d280142ecf6cdfe15d12a21ba1c65e300bbf7b28a8d0cdb849575797de",
@@ -37,7 +34,6 @@ export const PYTHON_UPSTREAM_ARCHIVE = Object.freeze({
 export type PythonProducerReceipt = {
   readonly schema: typeof PYTHON_PRODUCER_SCHEMA
   readonly revision: string
-  readonly argv0: string
   readonly stdlib: PythonStdlibDescriptor
 }
 
@@ -73,7 +69,6 @@ export function parsePythonStdlibDescriptor(raw: unknown): PythonStdlibDescripto
     typeof raw.revision === "string" && HEX_40.test(raw.revision),
     "Python stdlib revision must be a 40-char lowercase git sha",
   )
-  assert.equal(raw.argv0, PYTHON_CANONICAL_ARGV0, `Python argv0 must be ${PYTHON_CANONICAL_ARGV0}`)
   const compressedBytes = positiveSafeInt(raw.compressedBytes, "stdlib.compressedBytes")
   assert.ok(
     typeof raw.compressedSha256 === "string" && HEX_64.test(raw.compressedSha256),
@@ -84,7 +79,6 @@ export function parsePythonStdlibDescriptor(raw: unknown): PythonStdlibDescripto
   const payloadBytes = positiveSafeInt(raw.payloadBytes, "stdlib.payloadBytes")
   return {
     revision: raw.revision,
-    argv0: raw.argv0,
     compressedBytes,
     compressedSha256: raw.compressedSha256,
     tarBytes,
@@ -132,7 +126,6 @@ export function verifyPythonProducerReceipt(
     typeof parsed.revision === "string" && HEX_40.test(parsed.revision),
     "python-build.json revision must be a 40-char lowercase git sha",
   )
-  assert.equal(parsed.argv0, PYTHON_CANONICAL_ARGV0, "python-build.json argv0 mismatch")
   const descriptor = parsePythonStdlibDescriptor(parsed.stdlib)
   assert.equal(
     descriptor.revision,
@@ -145,7 +138,6 @@ export function verifyPythonProducerReceipt(
     receipt: {
       schema: PYTHON_PRODUCER_SCHEMA,
       revision: parsed.revision,
-      argv0: parsed.argv0,
       stdlib: descriptor,
     },
     descriptor,

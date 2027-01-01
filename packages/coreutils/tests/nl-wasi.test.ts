@@ -1,36 +1,26 @@
 import assert from "node:assert/strict"
 import { test } from "bun:test"
 import { createRuntime } from "@waffle-os/runtime"
-import type { ProgramPackage } from "@waffle-os/runtime/programs"
-import { RUNTIME_WORKER, runtimeWorkerUrl } from "../../../tools/family-runtime-helpers.ts"
 import { loadCoreutilsPrograms } from "./helpers/staged-coreutils.ts"
+import { launcherPackage } from "../../../tools/acceptance/launcher.ts"
 import {
   runFamilyAcceptance,
   type FamilyAcceptanceSession,
-} from "../../../tools/family-acceptance.ts"
+} from "../../../tools/acceptance/session.ts"
 
-async function execute(
+function execute(
   session: FamilyAcceptanceSession,
   args: string[],
   input: string | Uint8Array = "",
   executable = "/usr/bin/nl",
 ) {
-  const stdin = session.filledPipe(input)
-  try {
-    return await session.exec({
-      executable,
-      argv: ["nl"].concat(args),
-      cwd: "/work",
-      env: { PATH: "/usr/bin:/bin", PWD: "/work", LC_ALL: "C" },
-      fds: [
-        { child: 0, parent: stdin },
-        { child: 1, parent: 1 },
-        { child: 2, parent: 2 },
-      ],
-    })
-  } finally {
-    session.descriptors.close(stdin)
-  }
+  return session.exec({
+    stdin: input,
+    executable,
+    argv: ["nl"].concat(args),
+    cwd: "/work",
+    env: { PATH: "/usr/bin:/bin", PWD: "/work", LC_ALL: "C" },
+  })
 }
 
 async function selectedNl(session: FamilyAcceptanceSession) {
@@ -65,7 +55,6 @@ async function selectedNl(session: FamilyAcceptanceSession) {
   assert.equal(missing.exit.status, 1)
   assert.equal(missing.stdout.length, 0)
   assert.ok(missing.stderr.length > 0)
-  assert.deepEqual(session.descriptors.inheritable(), [0, 1, 2])
   await handle.remove()
   assert.equal(handle.state.kind, "removed")
   assert.equal(runtime.programs.get("nl"), undefined)
@@ -76,19 +65,14 @@ async function selectedNl(session: FamilyAcceptanceSession) {
 test("the selectable nl catalog runs real file and stdin guests on one runtime", async () => {
   const coreutils = loadCoreutilsPrograms({ only: ["nl"] })
   const runtime = createRuntime({
-    workers: { fs: runtimeWorkerUrl(RUNTIME_WORKER.FS) },
-    filesystem: {
-      storage: "memory",
-    },
     programs: { onDemand: [coreutils.pick("nl")] },
   })
-  const empty: ProgramPackage = { name: "empty-session", programs: [] }
   try {
     await runtime.programs.ready
     await runFamilyAcceptance({
       runtime,
-      workerUrl: runtimeWorkerUrl(RUNTIME_WORKER.PREVIEW1),
-      assets: { coreutils: empty, findutils: empty, grep: empty, sed: empty, ripgrep: empty },
+      packages: [],
+      launcher: launcherPackage(),
       cases: [{ name: "selected nl", family: "coreutils", run: selectedNl }],
     })
   } finally {

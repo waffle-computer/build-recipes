@@ -56,6 +56,8 @@ const JOB_INPUTS: readonly string[] = [
   "tools/staged-cache/snapshot.ts",
   "tools/staged-cache/static-library-key.ts",
   "tools/static-libraries.ts",
+  "tools/threads/function-names.ts",
+  "tools/threads/usual-forks.ts",
   "tools/wafflify-cli.ts",
   "bun.lock",
   "bunfig.toml",
@@ -68,7 +70,7 @@ const JOB_INPUTS: readonly string[] = [
  * Tables for every program, which the Blender job also reads. Most changes to them are about
  * another program, and nothing of them is compiled into Blender. Its allowed imports have a file of
  * their own, which is an input of the job. The names and install paths in release-schema.ts are
- * checked by the tools job, and used whole by the weekly Blender run.
+ * checked by the tools job, and used whole by a Blender run started by hand.
  */
 export const SHARED_TABLES: readonly string[] = [
   "tools/linked-imports/programs.ts",

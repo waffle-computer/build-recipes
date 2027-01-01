@@ -6,22 +6,18 @@ import { resolve } from "node:path"
 import { test } from "bun:test"
 import { createRuntime } from "@waffle-os/runtime"
 import { wasiCommandPath } from "@waffle-os/runtime/tooling"
+import { launcherPackage } from "../../../tools/acceptance/launcher.ts"
 import {
   withProgramAcceptance,
   type FamilyAcceptanceSession,
-} from "../../../tools/family-acceptance.ts"
-import {
-  loadStagedProgramPackage,
-  RUNTIME_WORKER,
-  runtimeWorkerUrl,
-} from "../../../tools/family-runtime-helpers.ts"
+} from "../../../tools/acceptance/session.ts"
+import { loadStagedProgramPackage } from "../../../tools/family-runtime-helpers.ts"
 import { admitProgramArtifacts } from "../../../tools/program-admission.ts"
 import { DELIMITER_CASES } from "./replacement-delimiter-cases.ts"
 
 const root = resolve(import.meta.dirname, "../../..")
 const packageRoot = resolve(root, "packages/sed")
 const harness = wasiCommandPath()
-const workerUrl = runtimeWorkerUrl(RUNTIME_WORKER.PREVIEW1)
 const decoder = new TextDecoder()
 
 function scratchBase(): string {
@@ -57,29 +53,20 @@ function runNativeHarness(
   return result
 }
 
-async function execSed(
+function execSed(
   session: FamilyAcceptanceSession,
   argv: string[],
   cwd: string,
   env: Record<string, string>,
   input = "",
 ) {
-  const stdin = session.filledPipe(input)
-  try {
-    return await session.exec({
-      executable: "/usr/bin/sed",
-      argv,
-      cwd,
-      env,
-      fds: [
-        { child: 0, parent: stdin },
-        { child: 1, parent: 1 },
-        { child: 2, parent: 2 },
-      ],
-    })
-  } finally {
-    session.descriptors.close(stdin)
-  }
+  return session.exec({
+    executable: "/usr/bin/sed",
+    argv,
+    cwd,
+    env,
+    stdin: input,
+  })
 }
 
 test("sed native WASI harness resolves relative files and scripts via runtime_fs.getcwd regardless of PWD", () => {
@@ -209,15 +196,10 @@ test("admitted sed performs relative worker reads, scripts and writes with absen
     distDir: resolve(packageRoot, "dist"),
     programs: [{ id: "sed", path: "/usr/bin/sed", aliases: ["/bin/sed"] }],
   })
-  const runtime = createRuntime({
-    workers: { fs: runtimeWorkerUrl(RUNTIME_WORKER.FS) },
-    filesystem: {
-      storage: "memory",
-    },
-  })
+  const runtime = createRuntime()
   try {
     await withProgramAcceptance(
-      { runtime, workerUrl, packages: [sedPackage] },
+      { runtime, packages: [sedPackage], launcher: launcherPackage() },
       verifyAdmittedSedCases,
     )
   } finally {

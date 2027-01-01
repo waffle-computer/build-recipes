@@ -1,16 +1,14 @@
 import assert from "node:assert/strict"
 import { afterAll, beforeAll, describe, setDefaultTimeout, test } from "bun:test"
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
-import { tmpdir } from "node:os"
-import { join, resolve } from "node:path"
-import { fileURLToPath } from "node:url"
+import { readFileSync, writeFileSync } from "node:fs"
+import { join } from "node:path"
+import { serveGpuPage } from "../../webgpu-sdk/tests/browser-e2e-server.ts"
 import {
   WEBGPU_ADAPTER_MODE,
   openWebGpuChromium,
   verifyWebGpuAdapter,
   webGpuAdapterLabel,
   webGpuAdapterMode,
-  webGpuE2eServerPort,
   type PageWebGpuAdapter,
 } from "../../webgpu-sdk/tests/chromium-webgpu-adapter.ts"
 import { sha256Bytes } from "../../wink/scripts/common.ts"
@@ -32,95 +30,25 @@ const BLENDER_EXTENSIONS = ["GL_ARB_clip_control", "GL_ARB_shader_draw_parameter
 const STABILITY_RUNS = 3
 const TEST_TIMEOUT_MS = 240_000
 const RECEIPT_SCHEMA = "waffle-epoxy-wink-receipt/1"
-const SHELL_HTML = `<!doctype html><html><body><script type="module" src="/app.js"></script></body></html>`
-const ISOLATION_HEADERS = {
-  "Cross-Origin-Opener-Policy": "same-origin",
-  "Cross-Origin-Embedder-Policy": "require-corp",
-  "Cross-Origin-Resource-Policy": "same-origin",
-  "Cache-Control": "no-store",
-} as const
-
 setDefaultTimeout(TEST_TIMEOUT_MS)
 
 const adapterMode = webGpuAdapterMode()
 let built: BuiltEpoxyTest
-let scratchDir: string | undefined
-let server: ReturnType<typeof Bun.serve> | undefined
-let baseUrl: string
-
-async function bundleBrowserEntry(outdir: string, entry: string): Promise<Blob> {
-  const result = await Bun.build({ entrypoints: [entry], target: "browser", outdir })
-  assert.ok(result.success, `Failed to bundle ${entry}: ${JSON.stringify(result.logs)}`)
-  const js = result.outputs.find((output) => output.kind === "entry-point")
-  assert.ok(js, `Missing entry output for ${entry}`)
-  return js
-}
-
-type RouteBody = { readonly body: Blob | string; readonly type: string }
-type Route = readonly [string, RouteBody]
-
-const WORKER_ROUTES = [
-  ["fs", "@waffle-os/runtime/workers/fs"],
-  ["process-owner", "@waffle-os/runtime/workers/process-owner"],
-  ["preview1", "@waffle-os/runtime/workers/preview1"],
-  ["notification", "@waffle-os/runtime/workers/notification"],
-  ["display", "@waffle-os/runtime/workers/display"],
-] as const
+let server: Awaited<ReturnType<typeof serveGpuPage>> | undefined
 
 beforeAll(async () => {
   const prebuiltDir = process.env.EPOXY_WINK_PREBUILT_DIR
   built = prebuiltDir ? loadPrebuiltEpoxyTest(prebuiltDir) : await buildEpoxyTest()
-  scratchDir = mkdtempSync(join(process.env.WASI_LIBC_SCRATCH_ROOT ?? tmpdir(), "epoxy-wink-e2e-"))
-  const outRoot = scratchDir
-  const appJs = await bundleBrowserEntry(
-    join(outRoot, "app"),
-    resolve(import.meta.dirname, "browser-e2e-page.ts"),
-  )
-  const workers = await Promise.all(
-    WORKER_ROUTES.map(async ([routeName, specifier]) => {
-      const js = await bundleBrowserEntry(
-        join(outRoot, routeName),
-        fileURLToPath(import.meta.resolve(specifier)),
-      )
-      return [
-        `/workers/${routeName}.js`,
-        { body: js, type: "text/javascript; charset=utf-8" },
-      ] as const
+  server = await serveGpuPage(import.meta.dirname, {
+    "/wasm/epoxy-wink-test.wasm": Bun.file(built.preparedWasmPath),
+    "/wasm/epoxy-wink-test.receipt.json": new Blob([JSON.stringify(built.receipt)], {
+      type: "application/json",
     }),
-  )
-  const staticRoutes: readonly Route[] = [
-    ["/", { body: SHELL_HTML, type: "text/html; charset=utf-8" }],
-    ["/app.js", { body: appJs, type: "text/javascript; charset=utf-8" }],
-    [
-      "/wasm/epoxy-wink-test.wasm",
-      { body: Bun.file(built.preparedWasmPath), type: "application/wasm" },
-    ],
-    [
-      "/wasm/epoxy-wink-test.receipt.json",
-      { body: JSON.stringify(built.receipt), type: "application/json; charset=utf-8" },
-    ],
-  ]
-  const routes = new Map<string, RouteBody>(staticRoutes.concat(workers))
-  server = Bun.serve({
-    hostname: "127.0.0.1",
-    port: webGpuE2eServerPort(),
-    fetch(request) {
-      const entry = routes.get(new URL(request.url).pathname)
-      if (!entry) return new Response("Not Found", { status: 404 })
-      return new Response(entry.body, {
-        headers: { ...ISOLATION_HEADERS, "Content-Type": entry.type },
-      })
-    },
   })
-  baseUrl = `http://127.0.0.1:${server.port}`
 })
 
 afterAll(async () => {
-  try {
-    if (server) await server.stop(true)
-  } finally {
-    if (scratchDir) rmSync(scratchDir, { recursive: true, force: true })
-  }
+  await server?.close()
 })
 
 export interface EpoxyReport {
@@ -263,7 +191,8 @@ async function runPass(run: number): Promise<void> {
     page.on("console", (msg) => {
       if (msg.type() === "error") consoleErrors.push(msg.text())
     })
-    await page.goto(baseUrl, { waitUntil: "load" })
+    assert.ok(server)
+    await page.goto(server.url, { waitUntil: "load" })
     const pageAdapter = await verifyWebGpuAdapter(adapterMode, page)
     const output = await page.evaluate(async () => {
       const fn = (globalThis as { __runEpoxyE2e?: () => Promise<EpoxyE2eOutput> }).__runEpoxyE2e

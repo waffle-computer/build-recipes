@@ -3,8 +3,7 @@ import { mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { describe, test } from "bun:test"
-import type { Runtime } from "@waffle-os/runtime"
-import { programThreadRuntime } from "../../../tools/family-runtime-helpers.ts"
+import { createRuntime, type Runtime } from "@waffle-os/runtime"
 import {
   isStaticLibrary,
   NATIVE_TARGET,
@@ -153,7 +152,7 @@ async function runLibraryTests(
   libraryTest: LibraryTest,
 ) {
   const { testsDir, closure } = await libraryUnderTest(library, target)
-  const runtime = programThreadRuntime()
+  const runtime = createRuntime()
   const directory = guestTestDirectory(library)
   try {
     await runtime.filesystem.mkdirp(directory)

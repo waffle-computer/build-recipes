@@ -10,17 +10,20 @@ Reproducible WebAssembly program build recipes, SPDX license closure, correspond
 
 ## Runtime version
 
-Programs from `programs-v0.0.43` on need `@waffle-os/runtime` 0.0.209 or later, with host interface 10 and Wafflify revision 7. Those runtimes refuse programs from `programs-v0.0.42` and earlier, which were prepared with revision 5.
+Programs from `programs-v0.0.44` on need `@waffle-os/runtime` 0.0.213 or later, with host interface 11 and Wafflify revision 8. Those runtimes refuse programs from `programs-v0.0.43` and earlier, which were prepared with an older revision.
+
+Programs in `programs-v0.0.43` run on `@waffle-os/runtime` 0.0.209 to 0.0.212.
 
 Programs in `programs-v0.0.41` and `programs-v0.0.42` run on `@waffle-os/runtime` 0.0.203 to 0.0.208. 0.0.201 and 0.0.202 load them, but overwrite 4 bytes of a program's stack when it handles a signal. Programs from earlier releases have the same problem on those two versions.
 
 Programs that draw in a window with [Wink](packages/wink/README.md#swapping-frames) need 0.0.206 or later.
 
-For those releases, checking `waffleHostInterface` does not catch a runtime that is too old. It is 8 in 0.0.200 as well, but that version lacks `prlimit`, which the programs import, and `ppoll`, which some of them import. They then fail to load with `unsupported import`.
+For programs from `programs-v0.0.41` and `programs-v0.0.42`, checking `waffleHostInterface` does not catch a runtime that is too old. It is 8 in 0.0.200 as well, but that version lacks `prlimit`, which the programs import, and `ppoll`, which some of them import. They then fail to load with `unsupported import`.
 
 ## Design
 
-- Recipes publish raw `.wasm` (plus `.wasm.gz` / `.wasm.br` companions), declared payload archives (`<family>-<payload>.tgz`, such as `python-stdlib.tgz`), notices, corresponding-source tarballs, and a `waffle-program-release/5` catalog straight to `packages.waffleos.dev`. Each catalog family lists its payloads (name, filename, mount path, and archive descriptor) and any payloads it `requires` from other families.
+- Recipes publish raw `.wasm` (plus `.wasm.gz` / `.wasm.br` companions), declared payload archives (`<family>-<payload>.tgz`, such as `python-stdlib.tgz`), notices, corresponding-source tarballs, and a `waffle-program-release/6` catalog straight to `packages.waffleos.dev`. Every program is packed: the build has already done what a page would do before its first start and first `fork`. Large programs that fork have the copies for it in files of their own (`bash.fork.wasm` and `bash.fork-rest.wasm`), which the catalog lists in the program's `copies`, the usual ones first. Each catalog family lists its payloads (name, filename, mount path, and archive descriptor) and any payloads it `requires` from other families.
+- [Fastfetch](packages/fastfetch/README.md) installs at `/usr/bin/fastfetch`. Its `config` payload supplies the bitten pixel waffle and guest information layout under `/etc/xdg/fastfetch`.
 - The optional [btop recipe](packages/btop/README.md) installs `/usr/bin/btop`. Its `home-defaults` archive carries one stock configuration file under `/etc/skel`. The OS decides when to seed a new home.
 - Releases from `programs-v0.0.41` on carry the copyright and license notices of the code compiled into their programs. Earlier releases lack some of them.
 - No npm JavaScript program wrapper packages are published from this repository.

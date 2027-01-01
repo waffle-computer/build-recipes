@@ -14,14 +14,7 @@ use std::{
     task::{Context, Poll, Waker},
 };
 
-#[cfg(all(target_os = "wasi", feature = "cooperative-wasi"))]
-mod wasi;
-#[cfg(all(target_os = "wasi", feature = "cooperative-wasi"))]
-pub use wasi::WasiAbi;
-
 const AGAIN: i32 = 6;
-#[cfg(all(target_os = "wasi", feature = "cooperative-wasi"))]
-const SIGNAL_DISPOSITION_HANDLE: i32 = 2;
 
 /// Decode runtime_proc's append-only descriptor categories, not Preview1 types.
 pub fn decode_descriptor_kind(kind: u32) -> DescriptorKind {
@@ -79,14 +72,6 @@ pub fn decode_permissions(metadata: &mut FileMetadata, bytes: &[u8; 16]) {
     metadata.readable = allowed(4);
     metadata.writable = allowed(2);
     metadata.executable = allowed(1);
-}
-
-#[cfg(all(target_os = "wasi", feature = "cooperative-wasi"))]
-fn register_interrupt_handler(signal: impl FnOnce(i32, i32) -> i32) -> Result<(), i32> {
-    match signal(2, SIGNAL_DISPOSITION_HANDLE) {
-        result if result < 0 => Err(-result),
-        _ => Ok(()),
-    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -671,42 +656,6 @@ pub fn io_error(errno: i32) -> IoError {
     }
 }
 
-/// The root occupies a free slot after at most one slot per launch binding.
-#[cfg(any(test, all(target_os = "wasi", feature = "cooperative-wasi")))]
-fn find_root_preopen(
-    inherited_count: usize,
-    mut is_root: impl FnMut(u32) -> bool,
-) -> Result<u32, i32> {
-    let count = u32::try_from(inherited_count).map_err(|_| 28)?;
-    let last = 3u32.checked_add(count).ok_or(28)?;
-    (3..=last).find(|&fd| is_root(fd)).ok_or(44)
-}
-
-#[cfg(test)]
-mod tests {
-    use super::find_root_preopen;
-
-    #[test]
-    fn inherited_root_scan_is_bounded_by_binding_count_not_sparse_fd() {
-        let inherited = [0, 3, 1_000_000];
-        let mut scanned = Vec::new();
-        assert_eq!(
-            find_root_preopen(inherited.len(), |fd| {
-                scanned.push(fd);
-                fd == 6
-            }),
-            Ok(6)
-        );
-        assert_eq!(scanned, [3, 4, 5, 6]);
-        assert_eq!(find_root_preopen(0, |fd| fd == 3), Ok(3));
-        assert_eq!(find_root_preopen(300, |fd| fd == 303), Ok(303));
-        assert_eq!(find_root_preopen(1, |_| false), Err(44));
-        assert_eq!(
-            find_root_preopen(usize::MAX, |_| panic!("must not scan overflow")),
-            Err(28)
-        );
-    }
-}
 #[cfg(test)]
 mod timer_readiness_tests {
     use super::*;

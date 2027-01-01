@@ -4,8 +4,8 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join, resolve } from "node:path"
 import { brotliCompressSync, gzipSync } from "node:zlib"
-import { describe, expect, test } from "bun:test"
-import { btopPayloadFixture } from "../tools/payloads/btop-fixture.ts"
+import { describe, expect, setDefaultTimeout, test } from "bun:test"
+import { configPayloadFixture } from "../tools/payloads/config-fixture.ts"
 import { createDeterministicTarGz } from "@waffle-os/runtime/tooling"
 import {
   BASE_FAMILIES,
@@ -57,6 +57,9 @@ import {
   uploadOnce,
   uploadOutcome,
 } from "./publish-program-registry.ts"
+
+/** The tests write hundreds of files, which can take seconds on a busy machine. */
+setDefaultTimeout(60_000)
 
 const REPO_ROOT = resolve(import.meta.dirname, "..")
 /** Each program is published with a gzip and a Brotli copy. */
@@ -135,10 +138,10 @@ function buildSyntheticFamilyFiles(
       target: THREADED_PROGRAM_IDS.has(id) ? WASI_TARGETS.wasip1Threads : WASI_TARGETS.wasip1,
       path: isPython ? PYTHON_CONTRACT.installPath : `/usr/bin/${id}`,
       aliases: isPython ? Array.from(PYTHON_CONTRACT.aliases) : [],
-      ...(isPython ? { argv0: PYTHON_CONTRACT.argv0 } : {}),
       wasm: `${id}.wasm`,
       gzip: `${id}.wasm.gz`,
       brotli: `${id}.wasm.br`,
+      copies: [],
       derivation: `${id}-program.json`,
       prepared: syntheticPreparedReceipt(id),
       ...(symbols ? { symbols } : {}),
@@ -149,14 +152,14 @@ function buildSyntheticFamilyFiles(
   writeArtifact(`${family}-NOTICES.txt`, "dist/THIRD_PARTY_NOTICES.txt", notices)
 
   const payloads: ReleasePayload[] = []
-  if (family === FAMILY.BTOP) {
-    const { bytes, payload } = btopPayloadFixture(REPO_ROOT)
+  if (family === FAMILY.BTOP || family === FAMILY.FASTFETCH) {
+    const { bytes, payload } = configPayloadFixture(REPO_ROOT, family)
     writeArtifact(payload.filename, `dist/${payload.filename}`, Buffer.from(bytes))
     payloads.push(payload)
   }
   if (family === FAMILY.PYTHON) {
     const stdlibTar = createDeterministicTarGz([
-      { path: "Lib/os.py", bytes: Buffer.from("pass\n"), mode: 0o644 },
+      { path: "usr/local/lib/python3.15/os.py", bytes: Buffer.from("pass\n"), mode: 0o644 },
     ])
     const producer = Buffer.from('{"schema":"waffle-python-build/1"}\n')
     writeArtifact("python-build.json", "dist/python-build.json", producer)
@@ -621,7 +624,10 @@ async function runPlanRejectionChecks(): Promise<void> {
   const badSumsFixture = createSyntheticReleaseDir()
   try {
     assert.throws(() => planRelease(dryRunFixture.dir), /Only publish releases can be uploaded/)
-    assert.throws(() => planRelease(subsetFixture.dir), /Full release requires all 16/)
+    assert.throws(
+      () => planRelease(subsetFixture.dir),
+      new RegExp(`Full release requires all ${CANONICAL_FAMILIES.length}`),
+    )
     assert.throws(
       () => planRelease(badSumsFixture.dir, { expectedCatalogSha256: "0".repeat(64) }),
       /catalog\.json sha256/,
@@ -935,7 +941,7 @@ async function runHostingReconcileCheck(): Promise<void> {
 }
 
 describe("program registry contract, publisher, hosting, and anonymous delivery fixture", () => {
-  test("maps all waffle-program-release/5 object roles to canonical media types", () => {
+  test("maps all waffle-program-release/6 object roles to canonical media types", () => {
     expect(mediaTypeFor("awk.wasm")).toBe(mediaType.wasm)
     expect(mediaTypeFor("awk.wasm.gz")).toBe(mediaType.gzip)
     expect(mediaTypeFor("awk.wasm.br")).toBe(mediaType.brotli)

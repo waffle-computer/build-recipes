@@ -1,16 +1,13 @@
 import assert from "node:assert/strict"
 import { test } from "bun:test"
 import { createRuntime } from "@waffle-os/runtime"
+import type { LaunchRequest } from "../../../tools/acceptance/launch.ts"
+import { launcherPackage } from "../../../tools/acceptance/launcher.ts"
 import {
   runFamilyAcceptance,
   type FamilyAcceptanceSession,
-  type LaunchRequest,
-} from "../../../tools/family-acceptance.ts"
-import {
-  loadStagedProgramPackage,
-  RUNTIME_WORKER,
-  runtimeWorkerUrl,
-} from "../../../tools/family-runtime-helpers.ts"
+} from "../../../tools/acceptance/session.ts"
+import { loadStagedProgramPackage } from "../../../tools/family-runtime-helpers.ts"
 
 const diffutils = loadStagedProgramPackage({
   name: "diffutils",
@@ -24,29 +21,15 @@ import { diffutilsCases, fixtureFiles, type DiffutilsCase } from "./cases.ts"
 import { readOracle } from "./oracle.ts"
 
 const decoder = new TextDecoder()
-const empty = (name: string) => ({ name, programs: [] })
 
-function request(session: FamilyAcceptanceSession, fixture: DiffutilsCase): LaunchRequest {
+function request(fixture: DiffutilsCase): LaunchRequest {
   const program: string = fixture.program
   return {
     executable: `/usr/bin/${fixture.program}`,
     argv: [program].concat(fixture.args),
     cwd: "/",
     env: { PATH: "/usr/bin:/bin", PWD: "/", LC_ALL: "C", TZ: "UTC" },
-    fds: [
-      { child: 0, parent: session.filledPipe(fixture.stdin ?? "") },
-      { child: 1, parent: 1 },
-      { child: 2, parent: 2 },
-    ],
-  }
-}
-
-async function execute(session: FamilyAcceptanceSession, fixture: DiffutilsCase) {
-  const launched = request(session, fixture)
-  try {
-    return await session.exec(launched)
-  } finally {
-    session.descriptors.close(launched.fds[0]!.parent)
+    stdin: fixture.stdin ?? "",
   }
 }
 
@@ -70,7 +53,7 @@ async function proveDiffutils(session: FamilyAcceptanceSession) {
   for (const fixture of diffutilsCases) {
     const expected = oracle.cases[fixture.name]
     assert.ok(expected, fixture.name)
-    const result = await execute(session, fixture)
+    const result = await session.exec(request(fixture))
     const stderr = decoder.decode(result.stderr)
     assert.equal(result.exit.kind === "exited" && result.exit.code, expected.exit, fixture.name)
     assert.equal(
@@ -122,32 +105,22 @@ async function runCwdVariantChecks(
   variant: { readonly label: string; readonly env: Readonly<Record<string, string>> },
 ): Promise<void> {
   for (const check of cwdCommandChecks) {
-    const stdinFd = session.filledPipe("")
-    try {
-      const result = await session.exec({
-        executable: check.executable,
-        argv: Array.from(check.argv),
-        cwd: dir,
-        env: { ...variant.env },
-        fds: [
-          { child: 0, parent: stdinFd },
-          { child: 1, parent: 1 },
-          { child: 2, parent: 2 },
-        ],
-      })
-      const label = `${dir} (${variant.label}) ${check.argv.join(" ")}`
-      assert.equal(
-        result.exit.kind === "exited" && result.exit.code,
-        check.exit,
-        `${label}: stderr=${decoder.decode(result.stderr)}`,
-      )
-      assert.equal(decoder.decode(result.stderr), "", label)
-      const stdout = decoder.decode(result.stdout)
-      if (check.expectedContains === "") assert.equal(stdout, "", label)
-      else assert.ok(stdout.includes(check.expectedContains), `${label}: got ${stdout}`)
-    } finally {
-      session.descriptors.close(stdinFd)
-    }
+    const result = await session.exec({
+      executable: check.executable,
+      argv: Array.from(check.argv),
+      cwd: dir,
+      env: { ...variant.env },
+    })
+    const label = `${dir} (${variant.label}) ${check.argv.join(" ")}`
+    assert.equal(
+      result.exit.kind === "exited" && result.exit.code,
+      check.exit,
+      `${label}: stderr=${decoder.decode(result.stderr)}`,
+    )
+    assert.equal(decoder.decode(result.stderr), "", label)
+    const stdout = decoder.decode(result.stdout)
+    if (check.expectedContains === "") assert.equal(stdout, "", label)
+    else assert.ok(stdout.includes(check.expectedContains), `${label}: got ${stdout}`)
   }
 }
 
@@ -188,10 +161,6 @@ test("picking by name or alias selects the canonical program paths", () => {
 
 test("optional GNU diffutils catalog loads lazily and runs through Waffle", async () => {
   const runtime = createRuntime({
-    workers: { fs: runtimeWorkerUrl(RUNTIME_WORKER.FS) },
-    filesystem: {
-      storage: "memory",
-    },
     programs: { onDemand: [diffutils] },
   })
   try {
@@ -200,14 +169,8 @@ test("optional GNU diffutils catalog loads lazily and runs through Waffle", asyn
     assert.equal(runtime.programs.get("cmp")?.state.kind, "registered")
     await runFamilyAcceptance({
       runtime,
-      workerUrl: runtimeWorkerUrl(RUNTIME_WORKER.PREVIEW1),
-      assets: {
-        coreutils: empty("coreutils"),
-        findutils: empty("findutils"),
-        grep: empty("grep"),
-        sed: empty("sed"),
-        ripgrep: empty("ripgrep"),
-      },
+      packages: [],
+      launcher: launcherPackage(),
       cases: [
         { name: "real GNU diffutils through onDemand", family: "coreutils", run: proveDiffutils },
         {

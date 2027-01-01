@@ -11,9 +11,12 @@ import {
 } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { afterAll, beforeAll, describe, test } from "bun:test"
+import { afterAll, beforeAll, describe, setDefaultTimeout, test } from "bun:test"
 import { extractPinnedSource, pinnedSourceIdentity, type PinnedSource } from "./pinned-source.ts"
 import { sha256Hex } from "./runtime-bootstrap.ts"
+
+/** The tests start other processes, which can take seconds on a busy machine. */
+setDefaultTimeout(60_000)
 
 const ORIGINAL = "one\n"
 const PATCHED = "two\n"

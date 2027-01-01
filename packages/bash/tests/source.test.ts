@@ -13,7 +13,7 @@ import { verifyLinkedInventoryArtifacts } from "../../../tools/linked-artifacts.
 import {
   createReceiptedWasiRecipe,
   expectedCLinkFlags,
-  expectedSjljCompileFlags,
+  expectedCompileFlags,
 } from "../../../tools/wasi-sjlj-flags-fixture.ts"
 import {
   bashMainEnvpObjectPath,
@@ -143,7 +143,7 @@ test("WASI bash build separates configure LDFLAGS from waffle-main-envp.o and co
   // The compiler optimizes bash for size. Only `wasm-opt` runs at the speed level.
   assert.ok(cflags.includes("-Oz"), cflags)
   assert.ok(cflags.includes("-flto"), cflags)
-  assert.ok(cflags.includes(expectedSjljCompileFlags.join(" ")), cflags)
+  assert.ok(cflags.includes(expectedCompileFlags.join(" ")), cflags)
   assert.doesNotMatch(cflags, /-Dvfork=|-Dwait3=|NO_MAIN_ENV_ARG/)
 
   assert.ok(configureLdflags.includes(expectedCLinkFlags.join(" ")), configureLdflags)

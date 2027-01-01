@@ -13,7 +13,7 @@ import { verifyLinkedInventoryArtifacts } from "../../../tools/linked-artifacts.
 import {
   createReceiptedWasiRecipe,
   expectedCLinkFlags,
-  expectedSjljCompileFlags,
+  expectedCompileFlags,
 } from "../../../tools/wasi-sjlj-flags-fixture.ts"
 import {
   buildWasiDash,
@@ -128,7 +128,7 @@ test("WASI dash build wires continuation fork, exnref SjLj, 8 MiB stack, and zer
   // A size level here would make shell loops slower. Clang uses the last level it is given.
   assert.deepEqual(cflags.match(/(?<=^| )-O\S+/g), ["-O3"], cflags)
   assert.ok(cflags.includes("-flto"), cflags)
-  assert.ok(cflags.includes(expectedSjljCompileFlags.join(" ")), cflags)
+  assert.ok(cflags.includes(expectedCompileFlags.join(" ")), cflags)
   assert.doesNotMatch(cflags, /-Dvfork=|-Dwait3=|HAVE_WAIT3|waffle-fork\.o/)
   assert.ok(ldflags.includes(expectedCLinkFlags.join(" ")), ldflags)
   assert.ok(ldflags.includes(fixture.config.processObject), ldflags)

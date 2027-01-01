@@ -1,5 +1,4 @@
 import assert from "node:assert/strict"
-import { runtimeBuildInputs } from "@waffle-os/runtime/tooling"
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs"
 import { arch, cpus, platform, release, tmpdir } from "node:os"
 import { join, resolve, sep } from "node:path"
@@ -22,7 +21,7 @@ import {
 import { FAMILY, FAMILY_PAYLOAD_REQUIRES, MEDIA_TYPES } from "./release-schema.ts"
 import { FamilyBrowserRoute } from "./browser/family-browser-routes.ts"
 import { navigateTestPage } from "./browser/navigate-test-page.ts"
-import { RUNTIME_WORKER, runtimeWorkerPath } from "./family-runtime-helpers.ts"
+import { buildTestPage } from "./browser/test-page.ts"
 import type { VerifiedFamilyBundle } from "./family-bundle.ts"
 
 const ENGINES = { chromium, firefox, webkit } as const
@@ -59,15 +58,7 @@ async function bounded<T>(operation: Promise<T>, timeoutMs: number, label: strin
   }
 }
 
-async function bundleEntry(outdir: string, entry: string): Promise<Blob> {
-  const built = await Bun.build({ entrypoints: [entry], target: "browser", outdir })
-  assert.ok(built.success, `Failed to bundle ${entry}: ${JSON.stringify(built.logs)}`)
-  const js = built.outputs.find((output) => output.kind === "entry-point")
-  assert.ok(js, `No entry-point bundle emitted for ${entry}`)
-  return js
-}
-
-const BORROWED_PYTHON_STDLIB_MEMBER = "Lib/this.py"
+const BORROWED_PYTHON_STDLIB_MEMBER = "usr/local/lib/python3.15/this.py"
 
 function extractBorrowedPythonStdlibMember(
   stdlibPath: string,
@@ -150,20 +141,25 @@ function buildServedAssetsAndManifest(bundles: readonly VerifiedFamilyBundle[]):
     const programs = bundle.manifest.programs.map((program) => {
       const wasmRecord = publicByName.get(program.wasm)
       assert.ok(wasmRecord, `Missing wasm file record ${program.wasm}`)
-      const urlPath = `/dist/${bundle.manifest.family}/${program.wasm}`
-      routes.set(urlPath, {
-        body: Bun.file(join(bundle.publicDir, program.wasm), { type: "application/wasm" }),
-        contentType: "application/wasm",
-      })
+      const serve = (wasm: string): string => {
+        const url = `/dist/${bundle.manifest.family}/${wasm}`
+        routes.set(url, {
+          body: Bun.file(join(bundle.publicDir, wasm), { type: "application/wasm" }),
+          contentType: "application/wasm",
+        })
+        return url
+      }
       return {
         id: program.id,
         path: program.path,
         aliases: program.aliases,
-        ...(program.argv0 ? { argv0: program.argv0 } : {}),
-        url: urlPath,
+        url: serve(program.wasm),
         bytes: wasmRecord.bytes,
         sha256: wasmRecord.sha256,
-        prepared: program.prepared,
+        prepared: {
+          ...program.prepared,
+          copies: program.copies.map((file) => serve(file.wasm)),
+        },
       }
     })
     const helpers = browserHelpers(bundle.manifest.family).map(
@@ -230,10 +226,6 @@ export interface BrowserQualificationRunResult {
   readonly workers: {
     readonly created: number
     readonly closed: number
-    readonly fs: number
-    readonly opfsIo: number
-    readonly processOwner: number
-    readonly preview1: number
   }
   readonly heapBefore?: unknown
   readonly heapAfter?: unknown
@@ -257,13 +249,9 @@ export async function runQualificationPage(
   readonly pageResult: BrowserQualificationRunResult["pageResult"]
 }> {
   const errors: string[] = []
-  const workers = { created: 0, closed: 0, fs: 0, opfsIo: 0, processOwner: 0, preview1: 0 }
+  const workers = { created: 0, closed: 0 }
   page.on("worker", (worker) => {
     workers.created += 1
-    if (worker.url().endsWith(FamilyBrowserRoute.FS_WORKER)) workers.fs += 1
-    if (worker.url().endsWith(`${FamilyBrowserRoute.FS_WORKER}#opfs-io`)) workers.opfsIo += 1
-    if (worker.url().endsWith(FamilyBrowserRoute.PROCESS_OWNER_WORKER)) workers.processOwner += 1
-    if (worker.url().endsWith(FamilyBrowserRoute.PREVIEW1_WORKER)) workers.preview1 += 1
     worker.once("close", () => {
       workers.closed += 1
     })
@@ -362,30 +350,17 @@ export async function runFamilyBrowserQualification(options: {
     const bundleOut = join(scratch, "bundles")
     mkdirSync(bundleOut, { recursive: true })
     const entryPath = resolve(import.meta.dirname, "family-browser-app.ts")
-    const entries: readonly [string, string][] = [
-      [FamilyBrowserRoute.APP, entryPath],
-      [FamilyBrowserRoute.FS_WORKER, runtimeWorkerPath(RUNTIME_WORKER.FS)],
-      [FamilyBrowserRoute.PROCESS_OWNER_WORKER, runtimeWorkerPath(RUNTIME_WORKER.PROCESS_OWNER)],
-      [FamilyBrowserRoute.PREVIEW1_WORKER, runtimeWorkerPath(RUNTIME_WORKER.PREVIEW1)],
-      [FamilyBrowserRoute.NOTIFICATION_WORKER, runtimeWorkerPath(RUNTIME_WORKER.NOTIFICATION)],
-    ]
-    const bundled = await Promise.all(
-      entries.map(async ([route, path]) => [route, await bundleEntry(bundleOut, path)] as const),
-    )
+    const pageFiles = await buildTestPage(entryPath, bundleOut)
     const { routes, manifest } = buildServedAssetsAndManifest(options.bundles)
-    // The bundled loader resolves this sibling lazily when Git first forks.
-    routes.set(FamilyBrowserRoute.WAFFLIFY, {
-      body: Bun.file(join(runtimeBuildInputs().root, "interrupt", "wafflify.wasm")),
-      contentType: MEDIA_TYPES.wasm,
-    })
+    for (const [route, path] of pageFiles) {
+      const body = Bun.file(path)
+      routes.set(route, { body, contentType: body.type })
+    }
     routes.set("/", { body: SHELL_HTML, contentType: "text/html; charset=utf-8" })
     routes.set(FamilyBrowserRoute.MANIFEST, {
       body: JSON.stringify(manifest),
       contentType: "application/json",
     })
-    for (const [routePath, blob] of bundled) {
-      routes.set(routePath, { body: blob, contentType: "text/javascript; charset=utf-8" })
-    }
 
     server = startIsolationServer(routes)
     const origin = `http://127.0.0.1:${server.port}`

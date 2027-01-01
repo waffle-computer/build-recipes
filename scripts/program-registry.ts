@@ -1,7 +1,7 @@
 /**
  * Shared deployment contract for the static program registry at `packages.waffleos.dev`.
  *
- * One R2 Standard bucket serves immutable `waffle-program-release/5` program releases through
+ * One R2 Standard bucket serves immutable `waffle-program-release/6` program releases through
  * a Cloudflare custom domain. This module is the single versioned source for the bucket,
  * hostname, object metadata, bucket CORS, and zone Cache / Response Header Transform rules.
  */
@@ -34,7 +34,7 @@ export const catalogByteLimit = CATALOG_MAX_BYTES
 export const immutableCacheControl = "public, max-age=31536000, immutable"
 export const errorCacheControl = "no-store"
 
-/** Canonical media types by object role for `waffle-program-release/5`. */
+/** Canonical media types by object role for `waffle-program-release/6`. */
 export const mediaType = MEDIA_TYPES
 
 export const releaseFiles = {
@@ -76,7 +76,7 @@ export function releaseKey(releaseId: string, filename: string): string {
 /**
  * Deterministic sorted `SHA256SUMS` (all public payload artifacts across all families,
  * excluding sums, catalogs, and corresponding-source archives) and `SOURCE-SHA256SUMS`
- * (all corresponding-source archives) for a `waffle-program-release/5` catalog.
+ * (all corresponding-source archives) for a `waffle-program-release/6` catalog.
  */
 export function computeReleaseSums(catalog: ProgramReleaseCatalog): {
   readonly sums: string

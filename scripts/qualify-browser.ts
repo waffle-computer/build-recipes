@@ -314,6 +314,10 @@ function prepareConsumerProbeTarget(
   assetRoutes.set(gzipPath, { bytes: gzipBytes, contentType: "application/gzip" })
   assetRoutes.set(corruptRawPath, { bytes: corruptRawBytes, contentType: "application/wasm" })
   assetRoutes.set(corruptGzipPath, { bytes: corruptGzipBytes, contentType: "application/gzip" })
+  for (const { wasm } of program.copies) {
+    const bytes = toArrayBufferView(readFileSync(join(bundle.publicDir, wasm)))
+    assetRoutes.set(`/assets/${wasm}`, { bytes, contentType: MEDIA_TYPES.wasm })
+  }
 
   return {
     family,
@@ -324,9 +328,9 @@ function prepareConsumerProbeTarget(
       id: program.id,
       path: program.path,
       aliases: program.aliases,
-      ...(program.argv0 ? { argv0: program.argv0 } : {}),
       wasm: program.wasm,
       gzip: program.gzip,
+      copies: program.copies,
       prepared: program.prepared,
     },
     catalogArtifacts: [

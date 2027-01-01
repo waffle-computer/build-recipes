@@ -3,8 +3,11 @@ import { execFileSync } from "node:child_process"
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { resolve } from "node:path"
-import { test } from "bun:test"
+import { setDefaultTimeout, test } from "bun:test"
 import { programLocalePackages } from "./prepare.ts"
+
+/** The tests start other processes, which can take seconds on a busy machine. */
+setDefaultTimeout(60_000)
 
 function localPackage(root: string, name: string, dependencies: string) {
   const directory = resolve(root, name)

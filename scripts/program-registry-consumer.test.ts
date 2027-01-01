@@ -2,7 +2,7 @@ import assert from "node:assert/strict"
 import { createHash } from "node:crypto"
 import { mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
-import { join, resolve } from "node:path"
+import { basename, join, relative, resolve } from "node:path"
 import { gzipSync } from "node:zlib"
 import { describe, expect, test } from "bun:test"
 import { createDeterministicTarGz } from "@waffle-os/runtime/tooling"
@@ -45,6 +45,13 @@ import {
   RUN_EXPECTATION,
   RUN_THREW_EXIT_KIND,
 } from "./qualification-policy.ts"
+
+/** What Vite makes of the runtime's Workers and of its fork tool. */
+const RUNTIME_SITE_FILES = [
+  /^assets\/worker-[\w-]+\.js$/,
+  /^assets\/disk-worker-[\w-]+\.js$/,
+  /^assets\/wafflify-[\w-]+\.wasm$/,
+]
 
 function sha256Hex(bytes: Uint8Array | string): string {
   return createHash("sha256").update(bytes).digest("hex")
@@ -123,13 +130,9 @@ async function runViteConsumerBuildCheck(): Promise<void> {
     const outDir = await buildConsumerViteSite(scratch)
     const files = collectFiles(outDir)
     const jsFiles = files.filter((file) => file.endsWith(".js"))
-    expect(jsFiles.length).toBeGreaterThanOrEqual(5) // main entry + 4 public single-file workers
 
     const source = readFileSync(join(scratch, "main.ts"), "utf8")
-    expect(source).toContain("@waffle-os/runtime/workers/fs")
-    expect(source).toContain("@waffle-os/runtime/workers/preview1")
-    expect(source).toContain("@waffle-os/runtime/workers/notification")
-    expect(source).toContain("@waffle-os/runtime/workers/process-owner")
+    expect(source).not.toContain("@waffle-os/runtime/workers/")
     expect(source).toContain("program-registry-consumer-client.ts")
     expect(source).not.toContain("response.arrayBuffer()")
     expect(source).not.toContain("browser/worker/support")
@@ -138,6 +141,13 @@ async function runViteConsumerBuildCheck(): Promise<void> {
     const bundledJs = jsFiles.map((file) => readFileSync(file, "utf8")).join("\n")
     expect(bundledJs).toContain(ENCODED_SHA256_MISMATCH_PREFIX)
     expect(bundledJs).toContain(HTTP_ERROR_PREFIX)
+    // waffle() builds the runtime's Workers and tools into the site, and the page knows their names.
+    const siteFiles = files.map((file) => relative(outDir, file))
+    for (const built of RUNTIME_SITE_FILES) {
+      const name = siteFiles.find((file) => built.test(file))
+      assert.ok(name, `The site has no ${built}: ${siteFiles.join(" ")}`)
+      expect(bundledJs).toContain(basename(name))
+    }
   } finally {
     rmSync(scratch, { recursive: true, force: true })
   }
@@ -470,7 +480,11 @@ describe("program-registry-consumer Vite build and verification", () => {
       { path: "scripts/startup/bl_ui.py", bytes: encoder.encode("# ui\n"), mode: 0o644 },
     ])
     const stdlibTarGz = createDeterministicTarGz([
-      { path: "Lib/os.py", bytes: encoder.encode("# stdlib os\n"), mode: 0o644 },
+      {
+        path: "usr/local/lib/python3.15/os.py",
+        bytes: encoder.encode("# stdlib os\n"),
+        mode: 0o644,
+      },
     ])
     const resourcesDesc = describePayloadArchive(resourcesTarGz, "jq-resources.tgz").descriptor
     const stdlibDesc = describePayloadArchive(stdlibTarGz, "python-stdlib.tgz").descriptor
@@ -571,11 +585,13 @@ describe("program-registry-consumer Vite build and verification", () => {
         `http://127.0.0.1:${server.port}/assets/python-stdlib.tgz`,
       ])
       expect(written.toSorted()).toEqual([
-        "/Lib/os.py",
+        "/usr/local/lib/python3.15/os.py",
         "/usr/share/blender/5.2/datafiles/colormanagement/config.ocio",
         "/usr/share/blender/5.2/scripts/startup/bl_ui.py",
       ])
-      expect(decoder.decode(mountedFiles.get("/Lib/os.py"))).toBe("# stdlib os\n")
+      expect(decoder.decode(mountedFiles.get("/usr/local/lib/python3.15/os.py"))).toBe(
+        "# stdlib os\n",
+      )
       expect(
         decoder.decode(
           mountedFiles.get("/usr/share/blender/5.2/datafiles/colormanagement/config.ocio"),

@@ -11,7 +11,7 @@ import {
   type FamilyAcceptanceSession,
   type PostDisposeAcceptanceTask,
   type PythonBrowserNetworkContext,
-} from "../family-acceptance.ts"
+} from "../acceptance/session.ts"
 import type { PythonStdlibDescriptor } from "../payloads/python-descriptor.ts"
 import {
   FAMILY,
@@ -24,11 +24,11 @@ export interface BrowserProgramDescriptor {
   readonly id: string
   readonly path: string
   readonly aliases: readonly string[]
-  readonly argv0?: string
   readonly url: string
   readonly bytes: number
   readonly sha256: string
-  readonly prepared?: PreparedReceipt
+  /** The receipt, with the addresses of its files of copies for `fork`, relative to the page. */
+  readonly prepared?: PreparedReceipt & { readonly copies: readonly string[] }
 }
 
 export type BrowserHelper = Omit<BrowserProgramDescriptor, "prepared">
@@ -87,7 +87,6 @@ export interface PythonScopeHooks {
 export interface ExecuteBrowserManifestOptions {
   readonly manifest: BrowserQualificationManifest
   readonly cases: readonly FamilyAcceptanceCase[]
-  readonly workerUrl: URL
   readonly createRuntime: () => Runtime
   readonly fetchWasm: (program: BrowserHelper) => Promise<Uint8Array>
   readonly observedAssetPaths: readonly string[]
@@ -228,6 +227,13 @@ export function resolveBrowserFamilyPayloads(
   return resolved
 }
 
+function withAbsoluteCopies(
+  prepared: NonNullable<BrowserProgramDescriptor["prepared"]>,
+): NonNullable<BrowserProgramDescriptor["prepared"]> {
+  const copies = prepared.copies.map((address) => new URL(address, location.href).href)
+  return { ...prepared, copies }
+}
+
 function buildProgramEntry(
   family: KnownFamily,
   program: BrowserProgramDescriptor,
@@ -255,8 +261,7 @@ function buildProgramEntry(
   return {
     path: program.path,
     aliases: Array.from(program.aliases),
-    ...(program.argv0 ? { argv0: program.argv0 } : {}),
-    ...(program.prepared ? { prepared: program.prepared } : {}),
+    ...(program.prepared ? { prepared: withAbsoluteCopies(program.prepared) } : {}),
     source,
   }
 }
@@ -379,7 +384,6 @@ async function runScopeInRuntime(params: {
     completed = await withProgramAcceptance(
       {
         runtime,
-        workerUrl: options.workerUrl,
         packages,
         scheduleAfterRuntimeDispose: (task) => {
           postDisposeTasks.push(task)

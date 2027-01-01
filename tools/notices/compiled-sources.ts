@@ -82,6 +82,7 @@ const FAMILY_UPSTREAM_NAMES = {
   [FAMILY.COREUTILS]: "ncurses",
   [FAMILY.DASH]: "dash",
   [FAMILY.DIFFUTILS]: "diffutils",
+  [FAMILY.FASTFETCH]: FAMILY.FASTFETCH,
   [FAMILY.GIT_WASI]: "git",
   [FAMILY.GREP]: "freebsd-grep",
   [FAMILY.JQ]: "jq",

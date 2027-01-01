@@ -12,7 +12,7 @@ import {
   expectedRuntimeTarballUrl,
 } from "./sdk-lock.ts"
 
-export const RELEASE_SCHEMA_VERSION = "waffle-program-release/5" as const
+export const RELEASE_SCHEMA_VERSION = "waffle-program-release/6" as const
 export const SOURCE_RECEIPT_SCHEMA = "waffle-corresponding-source/1" as const
 export const CATALOG_MAX_BYTES = 16 * 1024 * 1024
 export const REGISTRY_ORIGIN = "https://packages.waffleos.dev"
@@ -26,6 +26,7 @@ export const FAMILY = {
   COREUTILS: "coreutils",
   DASH: "dash",
   DIFFUTILS: "diffutils",
+  FASTFETCH: "fastfetch",
   FINDUTILS: "findutils",
   GIT_WASI: "git-wasi",
   GREP: "grep",
@@ -47,6 +48,7 @@ export const CANONICAL_FAMILIES = [
   FAMILY.COREUTILS,
   FAMILY.DASH,
   FAMILY.DIFFUTILS,
+  FAMILY.FASTFETCH,
   FAMILY.FINDUTILS,
   FAMILY.GIT_WASI,
   FAMILY.GREP,
@@ -64,7 +66,7 @@ export type CanonicalFamily = (typeof CANONICAL_FAMILIES)[number]
 const releaseFamilies = Object.values(FAMILY)
 releaseFamilies.sort()
 
-/** Every family accepted by the `waffle-program-release/5` schema, in canonical alphabetical order. */
+/** Every family accepted by the `waffle-program-release/6` schema, in canonical alphabetical order. */
 export const RELEASE_FAMILIES: readonly KnownFamily[] = releaseFamilies
 
 export const BLENDER_PROGRAM_ID = FAMILY.BLENDER
@@ -82,22 +84,33 @@ export const CANONICAL_PROGRAMS: Readonly<Record<CanonicalFamily, readonly strin
   [FAMILY.BTOP]: [BTOP_PROGRAM_ID],
   coreutils: [
     "b2sum",
+    "base64",
+    "basename",
     "cat",
     "cksum",
     "clear",
+    "comm",
     "cp",
     "cut",
     "date",
     "dd",
+    "dirname",
     "echo",
     "env",
     "head",
+    "ln",
     "ls",
     "md5sum",
     "mkdir",
     "mv",
     "nl",
+    "nproc",
+    "od",
+    "paste",
+    "readlink",
+    "realpath",
     "rm",
+    "rmdir",
     "seq",
     "sha1sum",
     "sha224sum",
@@ -107,15 +120,19 @@ export const CANONICAL_PROGRAMS: Readonly<Record<CanonicalFamily, readonly strin
     "sleep",
     "sort",
     "sum",
+    "tac",
     "tail",
+    "tee",
     "touch",
     "tr",
+    "truncate",
     "uniq",
     "wc",
     "which",
   ],
   [FAMILY.DASH]: [DASH_PROGRAM_ID],
   diffutils: ["cmp", "diff"],
+  [FAMILY.FASTFETCH]: [FAMILY.FASTFETCH],
   findutils: ["find", "xargs"],
   [FAMILY.GIT_WASI]: [GIT_PROGRAM_ID],
   grep: ["grep"],
@@ -128,7 +145,7 @@ export const CANONICAL_PROGRAMS: Readonly<Record<CanonicalFamily, readonly strin
   tar: ["tar"],
 } as const
 
-export const CANONICAL_PROGRAM_COUNT = 50
+export const CANONICAL_PROGRAM_COUNT = 65
 
 export const RELEASE_PROGRAMS: Readonly<Record<KnownFamily, readonly string[]>> = {
   ...CANONICAL_PROGRAMS,
@@ -214,14 +231,34 @@ export const PYTHON_CONTRACT = {
   programId: "python",
   installPath: "/usr/bin/python",
   aliases: ["/usr/bin/python3", "/bin/python3"],
-  argv0: "/cross-build/wasm32-wasip1/python.wasm",
 } as const
 
 export const PAYLOAD_ARCHIVE_EXTENSION = ".tgz"
 export const BTOP_HOME_DEFAULTS_PAYLOAD = "home-defaults"
 const BTOP_HOME_DEFAULTS = { name: BTOP_HOME_DEFAULTS_PAYLOAD, mountPath: "/etc/skel" } as const
-export const BTOP_CONFIG_BYTES = 88
-export const BTOP_TAR_BYTES = 2048
+export const STOCK_CONFIGS = {
+  [FAMILY.BTOP]: {
+    source: "config/btop.conf",
+    member: ".config/btop/btop.conf",
+    sha256: "f7d0cb94999eeda3b9dda0775b1740d1462ec3d472948dfcb9ccaf1fa65a06eb",
+    bytes: 88,
+    tarBytes: 2048,
+  },
+  [FAMILY.FASTFETCH]: {
+    source: "config/config.jsonc",
+    member: "config.jsonc",
+    sha256: "fa5c0c70bbe0b4a1ccafc08e7ca993757efc2c8968e79c4968808578b8ad2e4b",
+    bytes: 6112,
+    tarBytes: 7680,
+  },
+} as const
+export type ConfigFamily = keyof typeof STOCK_CONFIGS
+
+export function isConfigFamily(family: KnownFamily): family is ConfigFamily {
+  return Object.hasOwn(STOCK_CONFIGS, family)
+}
+
+const FASTFETCH_CONFIG = { name: "config", mountPath: "/etc/xdg/fastfetch" } as const
 export const PYTHON_STDLIB_PAYLOAD = "stdlib"
 
 export type ReleasePayloadSpec = {
@@ -243,6 +280,7 @@ export const FAMILY_PAYLOADS: Readonly<Record<KnownFamily, readonly ReleasePaylo
   coreutils: [],
   [FAMILY.DASH]: [],
   diffutils: [],
+  [FAMILY.FASTFETCH]: [FASTFETCH_CONFIG],
   findutils: [],
   [FAMILY.GIT_WASI]: [],
   grep: [],
@@ -266,6 +304,7 @@ export const FAMILY_PAYLOAD_REQUIRES: Readonly<
   coreutils: [],
   [FAMILY.DASH]: [],
   diffutils: [],
+  [FAMILY.FASTFETCH]: [],
   findutils: [],
   [FAMILY.GIT_WASI]: [],
   grep: [],
@@ -371,15 +410,26 @@ export type ReleaseArtifact = ReleaseFile & {
   readonly path: string
 }
 
+/** A program or a file of its copies, as raw Wasm and compressed. */
+export type ReleaseWasmFile = {
+  readonly wasm: string
+  readonly gzip: string
+  readonly brotli: string
+}
+
 export type ReleaseProgram = {
   readonly id: string
   readonly target: WasiTargetName
   readonly path: string
   readonly aliases: readonly string[]
-  readonly argv0?: string
   readonly wasm: string
   readonly gzip: string
   readonly brotli: string
+  /**
+   * Copies of the functions that a process goes on in after `fork`, the usual ones first. Empty when
+   * the program has them inside or never forks. A page gets their addresses in `prepared.copies`.
+   */
+  readonly copies: readonly ReleaseWasmFile[]
   readonly derivation: string
   readonly prepared: Readonly<Record<string, unknown>>
   readonly symbols?: string
@@ -468,14 +518,15 @@ const PROGRAM_KEYS = [
   "target",
   "path",
   "aliases",
-  "argv0",
   "wasm",
   "gzip",
   "brotli",
+  "copies",
   "derivation",
   "prepared",
   "symbols",
 ] as const
+const WASM_FILE_KEYS = ["wasm", "gzip", "brotli"] as const
 const SOURCE_RECEIPT_KEYS = [
   "schema",
   "filename",
@@ -735,25 +786,15 @@ export function assertPreparedProfile(
   }
 }
 
-export function assertBtopCommand(
-  program: Pick<ReleaseProgram, "path" | "aliases" | "argv0">,
-): void {
-  if (program.path !== "/usr/bin/btop" || program.aliases.length || program.argv0 !== undefined) {
-    throw new Error("btop must install at /usr/bin/btop without aliases or argv0 override")
+export function assertBtopCommand(program: Pick<ReleaseProgram, "path" | "aliases">): void {
+  if (program.path !== "/usr/bin/btop" || program.aliases.length) {
+    throw new Error("btop must install at /usr/bin/btop without aliases")
   }
 }
 
-export function assertBlenderCommand(
-  program: Pick<ReleaseProgram, "path" | "aliases" | "argv0">,
-): void {
-  if (
-    program.path !== BLENDER_CONTRACT.installPath ||
-    program.aliases.length ||
-    program.argv0 !== undefined
-  ) {
-    throw new Error(
-      `blender must install at ${BLENDER_CONTRACT.installPath} without aliases or argv0 override`,
-    )
+export function assertBlenderCommand(program: Pick<ReleaseProgram, "path" | "aliases">): void {
+  if (program.path !== BLENDER_CONTRACT.installPath || program.aliases.length) {
+    throw new Error(`blender must install at ${BLENDER_CONTRACT.installPath} without aliases`)
   }
 }
 
@@ -774,15 +815,62 @@ function assertProgramRoleContract(program: ReleaseProgram, label: string): void
   if (program.path !== PYTHON_CONTRACT.installPath) {
     throw new Error(`${label}.path must equal "${PYTHON_CONTRACT.installPath}"`)
   }
-  if (program.argv0 !== PYTHON_CONTRACT.argv0) {
-    throw new Error(`${label}.argv0 must equal "${PYTHON_CONTRACT.argv0}"`)
-  }
   if (
     program.aliases.length !== PYTHON_CONTRACT.aliases.length ||
     program.aliases[0] !== PYTHON_CONTRACT.aliases[0] ||
     program.aliases[1] !== PYTHON_CONTRACT.aliases[1]
   ) {
     throw new Error(`${label}.aliases must equal ${JSON.stringify(PYTHON_CONTRACT.aliases)}`)
+  }
+}
+
+/** What follows a program's ID in the names of its files of copies: the usual ones or all, and the rest. */
+export const PROGRAM_COPIES_SUFFIXES = [".fork.wasm", ".fork-rest.wasm"] as const
+
+export function isProgramCopiesFile(path: string): boolean {
+  return PROGRAM_COPIES_SUFFIXES.some((suffix) => path.endsWith(suffix))
+}
+
+/** The names of a Wasm file and of its compressed forms. */
+export function releaseWasmFile(wasm: string): ReleaseWasmFile {
+  return { wasm, gzip: `${wasm}.gz`, brotli: `${wasm}.br` }
+}
+
+export function parseProgramCopies(
+  value: unknown,
+  programId: string,
+  label: string,
+): readonly ReleaseWasmFile[] {
+  if (!Array.isArray(value)) throw new Error(`${label} must be an array`)
+  if (value.length > PROGRAM_COPIES_SUFFIXES.length) {
+    throw new Error(`${label} must have at most ${PROGRAM_COPIES_SUFFIXES.length} files`)
+  }
+  return value.map((entry: unknown, index) => {
+    const record = assertPlainObject(entry, `${label}[${index}]`, WASM_FILE_KEYS)
+    const expected = releaseWasmFile(`${programId}${PROGRAM_COPIES_SUFFIXES[index]}`)
+    for (const key of WASM_FILE_KEYS) {
+      if (record[key] !== expected[key]) {
+        throw new Error(`${label}[${index}].${key} must equal "${expected[key]}"`)
+      }
+    }
+    return expected
+  })
+}
+
+function assertWasmFileRefs(
+  file: ReleaseWasmFile,
+  label: string,
+  artifactsByFilename: ReadonlyMap<string, ReleaseArtifact>,
+  boundFilenames: Set<string>,
+): void {
+  for (const key of WASM_FILE_KEYS) {
+    assertArtifactRef(
+      artifactsByFilename,
+      boundFilenames,
+      file[key],
+      MEDIA_TYPES[key],
+      `${label}.${key}`,
+    )
   }
 }
 
@@ -811,15 +899,11 @@ function parseReleaseProgram(
   if (derivation !== `${id}-program.json`) {
     throw new Error(`${label}.derivation must equal "${id}-program.json"`)
   }
-  assertArtifactRef(artifactsByFilename, boundFilenames, wasm, MEDIA_TYPES.wasm, `${label}.wasm`)
-  assertArtifactRef(artifactsByFilename, boundFilenames, gzip, MEDIA_TYPES.gzip, `${label}.gzip`)
-  assertArtifactRef(
-    artifactsByFilename,
-    boundFilenames,
-    brotli,
-    MEDIA_TYPES.brotli,
-    `${label}.brotli`,
-  )
+  assertWasmFileRefs({ wasm, gzip, brotli }, label, artifactsByFilename, boundFilenames)
+  const copies = parseProgramCopies(record.copies, id, `${label}.copies`)
+  for (const [index, file] of copies.entries()) {
+    assertWasmFileRefs(file, `${label}.copies[${index}]`, artifactsByFilename, boundFilenames)
+  }
   assertArtifactRef(
     artifactsByFilename,
     boundFilenames,
@@ -848,17 +932,15 @@ function parseReleaseProgram(
       `${label}.symbols`,
     )
   }
-  const argv0 =
-    record.argv0 === undefined ? undefined : assertNonEmptyString(record.argv0, `${label}.argv0`)
   const program: ReleaseProgram = {
     id,
     target: target as WasiTargetName,
     path: installPath,
     aliases,
-    ...(argv0 === undefined ? {} : { argv0 }),
     wasm,
     gzip,
     brotli,
+    copies,
     derivation,
     prepared: record.prepared as Readonly<Record<string, unknown>>,
     ...(symbols === undefined ? {} : { symbols }),
@@ -1085,21 +1167,24 @@ function assertBlenderPayloads(
   }
 }
 
-function assertBtopPayloads(
+function assertConfigPayload(
+  family: ConfigFamily,
   payloads: readonly ReleasePayload[],
   requires: readonly ReleasePayloadRequirement[],
 ): void {
   const [payload] = payloads
+  const spec = FAMILY_PAYLOADS[family][0]!
+  const { bytes, tarBytes } = STOCK_CONFIGS[family]
   if (
     requires.length ||
     payloads.length !== 1 ||
-    payload?.name !== BTOP_HOME_DEFAULTS.name ||
-    payload.mountPath !== BTOP_HOME_DEFAULTS.mountPath ||
+    payload?.name !== spec.name ||
+    payload.mountPath !== spec.mountPath ||
     payload.descriptor.payloadCount !== 1 ||
-    payload.descriptor.payloadBytes !== BTOP_CONFIG_BYTES ||
-    payload.descriptor.tarBytes !== BTOP_TAR_BYTES
+    payload.descriptor.payloadBytes !== bytes ||
+    payload.descriptor.tarBytes !== tarBytes
   ) {
-    throw new Error("btop requires only the stock home-defaults payload at /etc/skel")
+    throw new Error(`${family} requires only the stock ${spec.name} payload at ${spec.mountPath}`)
   }
 }
 
@@ -1166,7 +1251,7 @@ export function validateReleaseFamily(value: unknown, label = "family"): Release
     boundFilenames,
   )
   const requires = parsePayloadRequirements(record.requires, familyName, `${label}.requires`)
-  if (familyName === FAMILY.BTOP) assertBtopPayloads(payloads, requires)
+  if (isConfigFamily(familyName)) assertConfigPayload(familyName, payloads, requires)
   if (familyName === FAMILY.BLENDER) assertBlenderPayloads(payloads, requires)
   assertAllArtifactsBound(familyName, artifacts, boundFilenames, label)
   return {

@@ -5,6 +5,7 @@ import type {
   LocalSocketEvent,
   RuntimeLocalListener,
 } from "@waffle-os/runtime"
+import { liveClientErrors, type DeferredRevocation } from "../../webgpu-sdk/tests/client-end.ts"
 
 const WL = {
   DISPLAY_ID: 1,
@@ -104,11 +105,6 @@ interface RedeemedBuffer {
   readonly width: number
   readonly height: number
   readonly binding: DisplayGpuBinding
-}
-
-interface DeferredRevocation {
-  readonly client: DisplayGpuClient
-  readonly error: unknown
 }
 
 type SocketReply = Extract<LocalSocketEvent, { op: "reply" }>
@@ -761,12 +757,9 @@ async function collectSettledErrors(
   }
 }
 
-function flushRemainingTeardownRevocations(state: CompositorState): void {
-  for (const entry of state.pendingTeardownRevocations) {
-    if (entry.client.signal.aborted) continue
-    recordFatalError(state, entry.error)
-  }
-  state.pendingTeardownRevocations.length = 0
+async function flushRemainingTeardownRevocations(state: CompositorState): Promise<void> {
+  const revocations = state.pendingTeardownRevocations.splice(0)
+  for (const error of await liveClientErrors(revocations)) recordFatalError(state, error)
 }
 
 async function closeCompositor(state: CompositorState): Promise<void> {
@@ -794,7 +787,7 @@ async function closeCompositor(state: CompositorState): Promise<void> {
   await collectSettledErrors(state, inFlight)
   const lateDisposal = disposeActiveBinding(state, true)
   await collectSettledErrors(state, [lateDisposal].concat(Array.from(state.pendingDisposals)))
-  flushRemainingTeardownRevocations(state)
+  await flushRemainingTeardownRevocations(state)
   if (state.fatalError === null) return
   const err = state.fatalError
   state.fatalError = null

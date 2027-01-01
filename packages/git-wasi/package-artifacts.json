@@ -4,6 +4,12 @@
     "dist/git-program.json",
     "dist/git.wasm.gz",
     "dist/git.wasm.br",
+    "dist/git.fork.wasm",
+    "dist/git.fork.wasm.gz",
+    "dist/git.fork.wasm.br",
+    "dist/git.fork-rest.wasm",
+    "dist/git.fork-rest.wasm.gz",
+    "dist/git.fork-rest.wasm.br",
     "dist/git.sizes.json",
     "dist/git.source.json",
     "dist/THIRD_PARTY_NOTICES.txt"

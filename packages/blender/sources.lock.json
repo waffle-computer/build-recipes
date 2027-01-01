@@ -143,7 +143,7 @@
     }
   },
   "graphicsArchiveBytes": {
-    "mesaWink": 135774276,
+    "mesaWink": 135780108,
     "dawn": 26491538,
     "abseilCpp": 2228364,
     "spirvTools": 3340706,
@@ -270,7 +270,7 @@
     },
     {
       "path": "patches/python/0003-wasi-default-python-search-paths.patch",
-      "sha256": "96b330fddbe811fffd966d4a9b50ebb6feca177b43778f7446eb58a1f6c69373"
+      "sha256": "8bec07dbf6655b9681cdf25ba61db6dbc8aa74f563c1390715d94a33ce038047"
     },
     {
       "path": "patches/blendfile/0004-light-linking-sdna-in-4-0-files.patch",
@@ -278,7 +278,7 @@
     }
   ],
   "wasiLibc": {
-    "tag": "waffle-v0.4.34",
+    "tag": "waffle-v0.4.35",
     "spdx": "Apache-2.0 WITH LLVM-exception AND Apache-2.0 AND MIT AND BSD-2-Clause AND BSD-3-Clause AND ISC AND SunPro AND CC0-1.0"
   },
   "spdxClosure": "Apache-2.0 AND Apache-2.0 WITH LLVM-exception AND BSD-2-Clause AND BSD-3-Clause AND BSL-1.0 AND Bitstream-Vera AND Boehm-GC AND CC0-1.0 AND FTL AND GPL-2.0-or-later AND GPL-3.0-or-later AND HPND AND HPND-Markus-Kuhn AND HPND-Pbmplus AND HPND-sell-variant AND IJG AND ISC AND LicenseRef-ACES-Components AND LicenseRef-Arev-Fonts AND LicenseRef-COLAMD AND LicenseRef-Giesen-Half AND LicenseRef-ICC-Software-License-0.2 AND LicenseRef-Intel-Matrix-Library AND LicenseRef-TOST-1.0 AND MIT AND MIT-Modern-Variant AND MIT-open-group AND MPL-2.0 AND Minpack AND NCSA AND OFL-1.1 AND PSF-2.0 AND SGI-B-2.0 AND SunPro AND Unlicense AND X11 AND Zlib AND blessing AND bzip2-1.0.6 AND libpng-2.0 AND libtiff",

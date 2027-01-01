@@ -15,7 +15,11 @@ import { tmpdir } from "node:os"
 import { dirname, resolve } from "node:path"
 import { test } from "node:test"
 import { brotliCompressSync } from "node:zlib"
-import { loadWafflifyPreparation, stageProgram } from "@waffle-os/runtime/tooling"
+import {
+  loadProgramPacking,
+  loadWafflifyPreparation,
+  stageProgram,
+} from "@waffle-os/runtime/tooling"
 import { sha256, sourceIdentity } from "../../../tools/program-locales/patch.ts"
 import { programLocaleImplementation } from "../../../tools/program-locales/prepare.ts"
 import { selectCatalogs } from "../../../tools/program-locales/selection.ts"
@@ -29,7 +33,8 @@ import {
   type CoreutilsSnapshotOptions,
 } from "./staged-cache.ts"
 
-const prepare = await loadWafflifyPreparation()
+const preparation = await loadWafflifyPreparation()
+const packing = await loadProgramPacking()
 
 function buildLocaleProof(
   program: string,
@@ -140,7 +145,7 @@ function setupFixtureWorkspace(scratch: string) {
   stageProgram(rawEcho, resolve(pkgRoot, "dist/echo.wasm"), {}, undefined, {
     emitSymbols: true,
     emitReferences: false,
-    prepare,
+    prepare: packing(preparation, { id: "echo" }),
   })
   for (const [raw, name] of [
     [rawClear, "clear"],
@@ -149,7 +154,7 @@ function setupFixtureWorkspace(scratch: string) {
   ] as const) {
     stageProgram(raw, resolve(pkgRoot, `dist/${name}.wasm`), {}, undefined, {
       emitReferences: false,
-      prepare,
+      prepare: packing(preparation, { id: name }),
     })
   }
   writeFileSync(resolve(pkgRoot, "dist/THIRD_PARTY_NOTICES.txt"), "fresh notices\n")

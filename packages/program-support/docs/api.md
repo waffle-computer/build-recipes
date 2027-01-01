@@ -97,11 +97,6 @@ operations. Directory readers retain one bounded page of `MAX_PATH_BYTES + 24`
 bytes, preserve opaque cookies, retry partial page tails, reject stalled or
 incomplete first records, and close the descriptor when their last owner drops.
 
-On WASI with `cooperative-wasi`, `runtime::WasiAbi::new()` queries the generic launch
-list. `with_inherited_fds(Vec<u32>)` uses a list supplied by the embedding instead.
-Both scan only fd 3 through `3 + binding_count` for the root preopen. Sparse high
-bindings do not expand the scan. The supplied list excludes private preopens.
-
 `runtime::{decode_descriptor_kind, decode_filestat, decode_permissions}` expose the
 neutral wire decoders. Unsupported metadata stays unknown. `runtime::io_error`
 converts positive WASI errnos without adding command-specific error handling.

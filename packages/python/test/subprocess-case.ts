@@ -157,10 +157,7 @@ def pipeline():
 def session():
     who = child("import os; print(os.getsid(0) == os.getpid(), os.getpgid(0) == os.getpid())")
     for options in ({}, {"start_new_session": True}, {"process_group": 0}):
-        try:
-            print("session:", options, subprocess.check_output(who, **options).decode().strip())
-        except NotImplementedError as error:
-            print("session:", options, error)
+        print("session:", options, subprocess.check_output(who, **options).decode().strip())
 
 def descriptors():
     kept, other = os.pipe()
@@ -199,8 +196,6 @@ def umask():
 `
 
 const NO_OWNER = "user, group and extra_groups are not supported on WASI platforms"
-const NO_SESSION =
-  "start_new_session and process_group are not supported by this C library's posix_spawn()"
 
 const NO_WAITING =
   "asyncio needs pidfd_open() or threads to wait for a subprocess, and Python on WASI has neither"
@@ -265,13 +260,12 @@ export const subprocessCases: {
     { mode: "ends", stdout: ["alive: b'up\\n' None", "signal: True"] },
     { mode: "pipeline", stdout: ["pipeline: b'3\\n' 0 0"] },
     {
-      // Waffle's C library 0.4.34 refuses both flags of posix_spawn. With one that passes them on, a new session
-      // prints "True True" and a new process group "False True".
+      // Whether the child leads a session, and whether it leads a process group.
       mode: "session",
       stdout: [
         "session: {} False False",
-        `session: {'start_new_session': True} ${NO_SESSION}`,
-        `session: {'process_group': 0} ${NO_SESSION}`,
+        "session: {'start_new_session': True} True True",
+        "session: {'process_group': 0} False True",
       ],
     },
     {

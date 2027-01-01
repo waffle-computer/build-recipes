@@ -31,7 +31,7 @@ answers that are wrong for Waffle's C library, so `configure` looks for `AF_UNIX
 these calls returns an error. The standalone Node WASI runner does so for `chmod`: `os.chmod` and
 `shutil.copymode` raise `OSError` there, and `shutil.copy` raises after it has copied the bytes. Before,
 CPython skipped the call and reported success. The verifier checks the retained imports,
-including `runtime_proc.process_id`, `runtime_fs.cwd_route`, `runtime_fs.fd_lock`,
+including `runtime_proc.process_id`, `runtime_fs.getcwd`, `runtime_fs.fd_lock`,
 `runtime_fs.sysinfo`, `runtime_net.socket`, and `runtime_net.sendto`.
 
 The interpreter build applies the patches under `appliedPatches` in
@@ -47,8 +47,8 @@ left in WAL mode, and fails with "file is not a database" although the file is h
 `PRAGMA journal_mode=DELETE` on it with the other SQLite first.
 
 The payload contains 631 selected upstream `Lib` files (2,643 pristine `Lib` files minus 2,012
-files under the excluded `Lib/test`, `Lib/idlelib`, `Lib/tkinter`, and `Lib/turtledemo` subtrees),
-`pybuilddir.txt`, and four generated files, totaling 636 entries. Those four are
+files under the excluded `Lib/test`, `Lib/idlelib`, `Lib/tkinter`, and `Lib/turtledemo` subtrees)
+and four generated files, totaling 635 entries. Those four, in `lib-dynload`, are
 `_missing_stdlib_info.py`, the sysconfig module and JSON file, and `build-details.json`.
 CPython records its configure and compiler command lines in the two sysconfig files. The build
 replaces its own folders there with names such as `<cpython>`, `<sysroot>` and `<wasi-sdk>`, and

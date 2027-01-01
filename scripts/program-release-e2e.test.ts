@@ -5,9 +5,9 @@ import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSy
 import { tmpdir } from "node:os"
 import { join, resolve } from "node:path"
 import { gunzipSync } from "node:zlib"
-import { describe, expect, test } from "bun:test"
+import { describe, expect, setDefaultTimeout, test } from "bun:test"
 import { notices as btopNotices } from "../packages/btop/scripts/notices.ts"
-import { btopPayloadFixture } from "../tools/payloads/btop-fixture.ts"
+import { configPayloadFixture } from "../tools/payloads/config-fixture.ts"
 import type { PreparedReceipt } from "@waffle-os/runtime/programs"
 import {
   createDeterministicTarGz,
@@ -54,7 +54,6 @@ import {
   requiredSourceInputsForFamily,
 } from "../tools/staged-cache/program-key.ts"
 import {
-  PYTHON_CANONICAL_ARGV0,
   PYTHON_PRODUCER_FILENAME,
   PYTHON_PRODUCER_SCHEMA,
   PYTHON_STDLIB_FILENAME,
@@ -77,7 +76,7 @@ import { readCommittedSdkLock } from "../tools/runtime-bootstrap.ts"
 import {
   defaultSdkCacheDir,
   verifyAndLoadInstalledSdk,
-  withPinnedWafflifyPreparation,
+  withPinnedProgramPreparation,
 } from "../tools/wafflify-cli.ts"
 import {
   BROWSER_RECEIPT_SCHEMA,
@@ -97,6 +96,9 @@ import { runFixture } from "./program-registry-fixture.ts"
 import { assembleProgramRelease } from "./program-release.ts"
 import { runReleasePreflight } from "./program-release-preflight.ts"
 import { publishRelease, uploadOutcome } from "./publish-program-registry.ts"
+
+/** The tests start other processes, which can take seconds on a busy machine. */
+setDefaultTimeout(60_000)
 
 const REPO_ROOT = resolve(import.meta.dirname, "..")
 /** Each program is published with a gzip and a Brotli copy. */
@@ -161,7 +163,8 @@ function parseGithubOutputText(raw: string): Record<string, string> {
   return result
 }
 
-const SYNTHETIC_FLAMEGRAPH_PATH = "Lib/profiling/sampling/_flamegraph_assets/flamegraph.js"
+const SYNTHETIC_FLAMEGRAPH_PATH =
+  "usr/local/lib/python3.15/profiling/sampling/_flamegraph_assets/flamegraph.js"
 const SYNTHETIC_FLAMEGRAPH_BYTES = Buffer.from(
   "const data = {{FLAMEGRAPH_DATA}};\nconsole.log(data);\n",
 )
@@ -194,7 +197,6 @@ function createSyntheticPythonAssets(
   const payloadBytes = stdlibEntries.reduce((sum, entry) => sum + entry.bytes.byteLength, 0)
   const descriptor = {
     revision: "a".repeat(40),
-    argv0: PYTHON_CANONICAL_ARGV0,
     compressedBytes: stdlibTarGz.byteLength,
     compressedSha256: sha256Hex(stdlibTarGz),
     tarBytes: tarSize,
@@ -205,7 +207,6 @@ function createSyntheticPythonAssets(
     JSON.stringify({
       schema: PYTHON_PRODUCER_SCHEMA,
       revision: descriptor.revision,
-      argv0: PYTHON_CANONICAL_ARGV0,
       interpreterBytes: rawWasmBytes.byteLength,
       assets: { "python.wasm": sha256Hex(rawWasmBytes) },
       stdlib: descriptor,
@@ -292,6 +293,7 @@ function populateFamilyPrograms(params: {
   readonly plainTemplate: StagedTemplate
   readonly symbolsTemplate: StagedTemplate
   readonly pythonAssets: ReturnType<typeof createSyntheticPythonAssets>
+  readonly fastfetch: ReturnType<typeof configPayloadFixture>
   readonly btopPayload: ReleasePayload
 }): {
   readonly publicList: [string, string][]
@@ -324,14 +326,19 @@ function populateFamilyPrograms(params: {
       target: inventory.target,
       path: inventory.path,
       aliases: inventory.aliases,
-      ...(inventory.argv0 ? { argv0: inventory.argv0 } : {}),
       wasm: `${family}.wasm`,
       gzip: `${family}.wasm.gz`,
       brotli: `${family}.wasm.br`,
+      copies: [],
       derivation: `${family}-program.json`,
       prepared: admitted.programs[0]!.prepared,
     })
     return { publicList, programRecords }
+  }
+  if (family === FAMILY.FASTFETCH) {
+    const { filename } = params.fastfetch.payload
+    writeFileSync(join(params.publicDir, filename), params.fastfetch.bytes)
+    publicList.push([`dist/${filename}`, filename])
   }
   for (const prog of params.inventory.programs) {
     const hasSymbols = Boolean(prog.symbols)
@@ -342,10 +349,10 @@ function populateFamilyPrograms(params: {
       target: prog.target,
       path: prog.path,
       aliases: prog.aliases,
-      ...(prog.argv0 ? { argv0: prog.argv0 } : {}),
       wasm: `${prog.id}.wasm`,
       gzip: `${prog.id}.wasm.gz`,
       brotli: `${prog.id}.wasm.br`,
+      copies: [],
       derivation: `${prog.id}-program.json`,
       prepared: tpl.prepared,
       ...(hasSymbols ? { symbols: `${prog.id}-symbols.json` } : {}),
@@ -625,30 +632,41 @@ async function runFullFamilyPipelineEndToEnd(): Promise<void> {
     mkdirSync(bundlesDir, { recursive: true })
     mkdirSync(browsersDir, { recursive: true })
 
-    const btop = btopPayloadFixture(testRepo)
+    const btop = configPayloadFixture(testRepo, FAMILY.BTOP)
+    const fastfetch = configPayloadFixture(testRepo, FAMILY.FASTFETCH)
     const btopDir = join(bundlesDir, FAMILY.BTOP, "public")
     mkdirSync(btopDir, { recursive: true })
     writeFileSync(join(btopDir, btop.payload.filename), btop.bytes)
-    await withPinnedWafflifyPreparation((prepare) => {
-      stageThreadedFixture(join(scratch, "btop-raw.wasm"), join(btopDir, "btop.wasm"), prepare)
-      stageThreadedForkFixture(gitRaw, join(gitTplDir, "git.wasm"), prepare)
-      stageOrdinaryContinuationFixture(shellRaw, join(shellTplDir, "dash.wasm"), prepare)
+    await withPinnedProgramPreparation((prepare) => {
+      stageThreadedFixture(
+        join(scratch, "btop-raw.wasm"),
+        join(btopDir, "btop.wasm"),
+        prepare("btop"),
+      )
+      stageThreadedForkFixture(gitRaw, join(gitTplDir, "git.wasm"), prepare("git", []))
+      stageOrdinaryContinuationFixture(shellRaw, join(shellTplDir, "dash.wasm"), prepare("dash"))
       stageProgram(rawWasmPath, join(plainTplDir, "awk.wasm"), {}, undefined, {
-        prepare,
+        prepare: prepare("awk"),
         emitReferences: false,
       })
       stageProgram(rawNamedWasmPath, join(symTplDir, "echo.wasm"), {}, undefined, {
-        prepare,
+        prepare: prepare("echo"),
         emitReferences: false,
         emitSymbols: true,
       })
       const pyPublicDir = join(bundlesDir, FAMILY.PYTHON, "public")
       mkdirSync(pyPublicDir, { recursive: true })
-      pythonAssets = createSyntheticPythonAssets(pyPublicDir, rawWasmPath, rawBytes, prepare)
+      pythonAssets = createSyntheticPythonAssets(
+        pyPublicDir,
+        rawWasmPath,
+        rawBytes,
+        prepare("python"),
+      )
     })
 
     const payloads = new Map<string, ReleasePayload[]>([
       [FAMILY.BTOP, [btop.payload]],
+      [FAMILY.FASTFETCH, [fastfetch.payload]],
       [FAMILY.PYTHON, [pythonAssets!.payload]],
     ])
     const gitAdmitted = admitProgramArtifacts(gitTplDir, {
@@ -734,6 +752,7 @@ async function runFullFamilyPipelineEndToEnd(): Promise<void> {
         plainTemplate,
         symbolsTemplate,
         pythonAssets: pythonAssets!,
+        fastfetch,
         btopPayload: btop.payload,
       })
 
@@ -1132,9 +1151,9 @@ async function runFullFamilyPipelineEndToEnd(): Promise<void> {
   }
 }
 
-describe("end-to-end 16-family release pipeline (preflight -> assemble -> publish -> readback)", () => {
+describe("end-to-end 17-family release pipeline (preflight -> assemble -> publish -> readback)", () => {
   test(
-    "pipes actual preflight outputs through full 16-family assembly, write-once R2 publish, and anonymous edge readback",
+    "pipes actual preflight outputs through full 17-family assembly, write-once R2 publish, and anonymous edge readback",
     runFullFamilyPipelineEndToEnd,
     60_000,
   )

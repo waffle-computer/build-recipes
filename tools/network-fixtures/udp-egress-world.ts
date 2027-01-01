@@ -1,11 +1,13 @@
 // The peers and the datagram egress `libc-udp-egress.c` talks to. Guests address the peers at
 // 198.51.100.7; the egress maps each virtual port to a peer endpoint of a transport, which is
 // real host UDP (`node:dgram`) under Bun and an in-page switch in browsers.
-import { NetConnectError, type NetworkEgress, type PeerAddr } from "@waffle-os/runtime/adapter/net"
+import type { NetworkEgress } from "./dns-world.ts"
 
 type NetDatagramEgress = NonNullable<NetworkEgress["datagram"]>
 type NetDatagramAssociation = Awaited<ReturnType<NetDatagramEgress["open"]>>
 type NetDatagramTarget = Parameters<NetDatagramAssociation["trySend"]>[0]
+type DatagramHandler = Parameters<NetDatagramAssociation["onDatagram"]>[0]
+type CloseReason = Awaited<NetDatagramAssociation["closed"]>
 const IpFamily = { V4: "IPv4", V6: "IPv6" } as const
 
 const PEER_HOST = "198.51.100.7"
@@ -131,7 +133,7 @@ export class UdpEgressWorld {
   egress(tag: string): NetworkEgress {
     const datagram: NetDatagramEgress = {
       open: async (family, signal) => {
-        if (signal.aborted) throw new NetConnectError("ECONNRESET", "aborted")
+        signal.throwIfAborted()
         const entry: OpenedAssociation = { tag, family, closed: false }
         const association = new WorldAssociation(this, entry)
         await association.start()
@@ -221,15 +223,15 @@ export class UdpEgressWorld {
 
 class WorldAssociation implements NetDatagramAssociation {
   private socket: TransportSocket | undefined
-  private handler: ((from: PeerAddr, bytes: Uint8Array) => void) | undefined
-  private readonly ended = Promise.withResolvers<NetConnectError | undefined>()
+  private handler: DatagramHandler | undefined
+  private readonly ended = Promise.withResolvers<CloseReason>()
 
   constructor(
     private readonly world: UdpEgressWorld,
     private readonly entry: OpenedAssociation,
   ) {}
 
-  get closed(): Promise<NetConnectError | undefined> {
+  get closed(): Promise<CloseReason> {
     return this.ended.promise
   }
 
@@ -249,7 +251,7 @@ class WorldAssociation implements NetDatagramAssociation {
     await this.world.waitOpen()
   }
 
-  onDatagram(handler: (from: PeerAddr, bytes: Uint8Array) => void): void {
+  onDatagram(handler: DatagramHandler): void {
     this.handler = handler
   }
 

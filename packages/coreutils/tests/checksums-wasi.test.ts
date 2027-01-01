@@ -4,15 +4,16 @@ import { resolve } from "node:path"
 import { pathToFileURL } from "node:url"
 import { test } from "bun:test"
 import { createRuntime, type Runtime } from "@waffle-os/runtime"
-import { PipeErrno, type PipeEndpoint } from "@waffle-os/runtime/adapter/host"
 import type { ProgramPackage } from "@waffle-os/runtime/programs"
+import { Signal, type LaunchRequest } from "../../../tools/acceptance/launch.ts"
+import { launcherPackage } from "../../../tools/acceptance/launcher.ts"
 import {
+  openInput,
   runFamilyAcceptance,
+  type Execution,
   type FamilyAcceptanceSession,
-  type LaunchRequest,
   type RunningProgram,
-} from "../../../tools/family-acceptance.ts"
-import { RUNTIME_WORKER, runtimeWorkerUrl } from "../../../tools/family-runtime-helpers.ts"
+} from "../../../tools/acceptance/session.ts"
 import { checksumNames } from "../scripts/programs.ts"
 import { loadCoreutilsPrograms } from "./helpers/staged-coreutils.ts"
 import {
@@ -30,7 +31,6 @@ import { checksumRegressions } from "./helpers/checksum-regressions.ts"
 // Defaults to the package's staged guests; set this to read back a retained artifact directory.
 const artifactDirectory = process.env.CHECKSUM_ARTIFACTS
 const decoder = new TextDecoder()
-const empty: ProgramPackage = { name: "empty", programs: [] }
 
 function guestUrl(name: string, packaged: URL | undefined) {
   if (artifactDirectory) return pathToFileURL(resolve(artifactDirectory, `${name}.wasm`))
@@ -63,17 +63,16 @@ function checksumPackage(loaded: string[]): ProgramPackage {
   }
 }
 
-function request(args: readonly [string, ...string[]], stdin: number): LaunchRequest {
+function request(
+  args: readonly [string, ...string[]],
+  stdin: LaunchRequest["stdin"],
+): LaunchRequest {
   return {
     executable: `/usr/bin/${args[0]}`,
     argv: args.slice(),
     cwd: "/work",
     env: { PATH: "/usr/bin:/bin", PWD: "/work", HOME: "/tmp/spec", LC_ALL: "C", TZ: "UTC" },
-    fds: [
-      { child: 0, parent: stdin },
-      { child: 1, parent: 1 },
-      { child: 2, parent: 2 },
-    ],
+    stdin,
   }
 }
 
@@ -84,71 +83,30 @@ async function assertFixtureCase(session: FamilyAcceptanceSession, entry: Checks
       Buffer.from(file.contentBase64, "base64"),
     )
   }
-  const stdin = session.filledPipe(Buffer.from(entry.inputBase64, "base64"))
-  try {
-    const result = await session.exec(request(entry.args, stdin))
-    assert.equal(result.exit.kind, "exited", entry.name)
-    assert.equal(result.exit.code, entry.status, `${entry.name}: ${decoder.decode(result.stderr)}`)
-    assert.deepEqual(
-      result.stdout,
-      new Uint8Array(Buffer.from(entry.stdoutBase64, "base64")),
-      entry.name,
-    )
-    assert.equal(result.stderr.length > 0, entry.stderrPresent, `${entry.name}: stderr presence`)
-  } finally {
-    session.descriptors.close(stdin)
-  }
+  const input = Buffer.from(entry.inputBase64, "base64")
+  const result = await session.exec(request(entry.args, input))
+  assert.equal(result.exit.kind, "exited", entry.name)
+  assert.equal(result.exit.code, entry.status, `${entry.name}: ${decoder.decode(result.stderr)}`)
+  assert.deepEqual(
+    result.stdout,
+    new Uint8Array(Buffer.from(entry.stdoutBase64, "base64")),
+    entry.name,
+  )
+  assert.equal(result.stderr.length > 0, entry.stderrPresent, `${entry.name}: stderr presence`)
 }
 
-async function writeChunk(writer: PipeEndpoint, chunk: Uint8Array) {
-  let offset = 0
-  while (offset < chunk.length) {
-    const count = writer.tryWrite([chunk.subarray(offset)])
-    if (count === -PipeErrno.AGAIN) {
-      await writer.waitWritable()
-      continue
-    }
-    assert.ok(count > 0, `Checksum stream write failed: ${count}`)
-    offset += count
-  }
-}
-
-async function streamInput(writer: PipeEndpoint) {
-  for (let index = 0; index < streamingInput.repetitions; index++) {
-    await writeChunk(writer, streamingInput.chunk)
-  }
-}
-
-const STDIN_PIPE_RIGHTS = (1n << 1n) | (1n << 21n) | (1n << 27n)
+type OpenInput = ReturnType<typeof openInput>
 
 async function runPipedProgram(
   session: FamilyAcceptanceSession,
   args: readonly [string, ...string[]],
-  feed: (writer: PipeEndpoint, running: RunningProgram) => Promise<void>,
-): Promise<number> {
-  session.resetOutput()
-  const [reader, writer] = session.pipe()
-  const stdin = session.descriptors.open(reader, STDIN_PIPE_RIGHTS, 0n)
-  let running: RunningProgram | undefined
-  let exited = false
-  const deadline = setTimeout(() => {
-    void running?.interrupt()
-  }, 10_000)
-  try {
-    running = await session.spawn(request(args, stdin))
-    await feed(writer, running)
-    const exit = await running.exit
-    exited = true
-    return exit.status
-  } finally {
-    clearTimeout(deadline)
-    writer.close()
-    if (running && !exited) {
-      await running.interrupt()
-      await running.exit
-    }
-    session.descriptors.close(stdin)
-  }
+  feed: (input: OpenInput, running: RunningProgram) => Promise<void>,
+): Promise<Execution> {
+  const input = openInput()
+  const running = session.spawn(request(args, input.stdin))
+  await feed(input, running)
+  const exit = await running.exit
+  return { exit, ...running.output() }
 }
 
 async function assertStreaming(
@@ -156,13 +114,15 @@ async function assertStreaming(
   expected: ChecksumFixture["stream"],
   cancel: boolean,
 ) {
-  const status = await runPipedProgram(session, ["sha256sum"], async (writer, running) => {
-    await streamInput(writer)
-    if (cancel) await running.interrupt()
-    else writer.close()
+  const result = await runPipedProgram(session, ["sha256sum"], async (input, running) => {
+    for (let index = 0; index < streamingInput.repetitions; index++)
+      await input.write(streamingInput.chunk)
+    if (cancel) await running.signal(Signal.SIGINT)
+    else await input.close()
   })
-  assert.equal(status, cancel ? 130 : expected.status)
-  if (!cancel) await session.waitForOutput(Buffer.from(expected.stdoutBase64, "base64").toString())
+  assert.equal(result.exit.status, cancel ? 130 : expected.status)
+  if (!cancel)
+    assert.deepEqual(Buffer.from(result.stdout).toString("base64"), expected.stdoutBase64)
 }
 
 async function assertFragmentedCksumStreaming(
@@ -182,21 +142,21 @@ async function assertFragmentedCksumStreaming(
   assert.equal(expected.signal, null)
   assert.equal(expected.status, 0)
 
-  const status = await runPipedProgram(
+  const result = await runPipedProgram(
     session,
     ["cksum", `--algorithm=${algorithm}`],
-    async (writer) => {
+    async (input) => {
       let offset = 0
       for (const size of chunkSizes) {
-        await writeChunk(writer, payload.subarray(offset, offset + size))
+        await input.write(payload.subarray(offset, offset + size))
         offset += size
         await new Promise((resolveDelay) => setTimeout(resolveDelay, 1))
       }
-      writer.close()
+      await input.close()
     },
   )
-  assert.equal(status, 0)
-  await session.waitForOutput(expected.stdout.toString("utf8"))
+  assert.equal(result.exit.status, 0)
+  assert.equal(decoder.decode(result.stdout), expected.stdout.toString("utf8"))
 }
 
 async function observations(
@@ -223,9 +183,6 @@ async function observations(
   await assertStreaming(session, fixture.stream, true)
   await assertFragmentedCksumStreaming(session, "crc")
   await assertFragmentedCksumStreaming(session, "crc32b")
-  assert.deepEqual(session.descriptors.inheritable(), [0, 1, 2])
-  const supervisor = await (await session.runtime.processes()).ready()
-  assert.ok(Array.from(supervisor.table.values()).every((record) => record.image.request === null))
 }
 
 async function assertRemoved(runtime: Runtime, name: string) {
@@ -238,10 +195,6 @@ test("pinned checksum guests stream through Waffle with lazy fetch and disposal"
   const fixture = verifyFixture(readFixture())
   const loaded: string[] = []
   const runtime = createRuntime({
-    workers: { fs: runtimeWorkerUrl(RUNTIME_WORKER.FS) },
-    filesystem: {
-      storage: "memory",
-    },
     programs: { onDemand: [checksumPackage(loaded)] },
   })
   try {
@@ -250,8 +203,8 @@ test("pinned checksum guests stream through Waffle with lazy fetch and disposal"
     assert.ok(runtime.programs.status().every((handle) => handle.state.kind === "registered"))
     await runFamilyAcceptance({
       runtime,
-      workerUrl: runtimeWorkerUrl(RUNTIME_WORKER.PREVIEW1),
-      assets: { coreutils: empty, findutils: empty, grep: empty, sed: empty, ripgrep: empty },
+      packages: [],
+      launcher: launcherPackage(),
       cases: [
         {
           name: "checksum family observations, chunked input and interruption",

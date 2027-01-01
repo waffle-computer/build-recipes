@@ -1,8 +1,9 @@
 import { createRuntime, type Runtime } from "@waffle-os/runtime"
 import { createPythonPayload } from "../packages/python/src/python-payload.ts"
 import type { PythonStdlib } from "../packages/python/src/stdlib-tar.ts"
-import { acceptanceCasesForFamilies, type FamilyAcceptanceSession } from "./family-acceptance.ts"
-import { errorText } from "./browser/error-text.ts"
+import type { FamilyAcceptanceSession } from "./acceptance/session.ts"
+import { acceptanceCasesForFamilies } from "./family-acceptance.ts"
+import { errorText } from "./acceptance/error-text.ts"
 import { FamilyBrowserRoute } from "./browser/family-browser-routes.ts"
 import {
   executeBrowserQualificationManifest,
@@ -36,7 +37,7 @@ export type {
   BrowserQualificationManifest,
 }
 
-const OWNED_PYTHON_PROBE_PATH = "/Lib/os.py"
+const OWNED_PYTHON_PROBE_PATH = "/usr/local/lib/python3.15/os.py"
 const PYTHON_WASM_ROUTE = "/dist/python/python.wasm"
 const HTTP_OK = 200
 
@@ -107,7 +108,6 @@ async function fetchVerifiedWasm(program: BrowserHelper): Promise<Uint8Array> {
 function toPythonStdlib(descriptor: PythonStdlibDescriptor): PythonStdlib {
   return {
     cpython: descriptor.revision,
-    argv0: descriptor.argv0,
     sha256: descriptor.compressedSha256,
     compressedBytes: descriptor.compressedBytes,
     tarBytes: descriptor.tarBytes,
@@ -233,19 +233,6 @@ async function hydrateBrowserPayloads(
   await hydrateMountedPayloads(runtime.filesystem, mounted)
 }
 
-function createBrowserRuntime(): Runtime {
-  return createRuntime({
-    workers: {
-      fs: new URL(FamilyBrowserRoute.FS_WORKER, location.href),
-      preview1: new URL(FamilyBrowserRoute.PREVIEW1_WORKER, location.href),
-      notification: new URL(FamilyBrowserRoute.NOTIFICATION_WORKER, location.href),
-      processOwner: new URL(FamilyBrowserRoute.PROCESS_OWNER_WORKER, location.href),
-    },
-    filesystem: { storage: "memory" },
-    observeOperations: true,
-  })
-}
-
 async function main(): Promise<void> {
   const observer = installAssetFetchObserver()
   let disposed = false
@@ -262,8 +249,7 @@ async function main(): Promise<void> {
     const outcome = await executeBrowserQualificationManifest({
       manifest,
       cases,
-      workerUrl: new URL(FamilyBrowserRoute.PREVIEW1_WORKER, location.href),
-      createRuntime: createBrowserRuntime,
+      createRuntime: () => createRuntime({ filesystem: { storage: "memory" } }),
       fetchWasm: fetchVerifiedWasm,
       observedAssetPaths: observer.observedAssetPaths,
       setupPython: setupBrowserPython,

@@ -24,12 +24,7 @@ import { FAMILY } from "../../../tools/release-schema.ts"
 import { readPinnedUpstreamArchive } from "../../../tools/runtime-bootstrap.ts"
 import { staticLibraryNotices } from "../../../tools/static-libraries.ts"
 import { applySourcePatches, PATCH_LIST, sourcePatches } from "./source-patches.ts"
-import {
-  CPYTHON,
-  isPrunedLibPath,
-  PRUNED_STDLIB_SUBTREES,
-  PYTHON_ARGV0,
-} from "../src/stdlib-tar.ts"
+import { CPYTHON, isPrunedLibPath, PRUNED_STDLIB_SUBTREES } from "../src/stdlib-tar.ts"
 
 const repositoryRoot = resolve(import.meta.dirname, "../../..")
 
@@ -41,7 +36,6 @@ export const pythonSource = Object.freeze({
   archiveUrl: PYTHON_UPSTREAM_ARCHIVE.url,
   archiveSha256: PYTHON_UPSTREAM_ARCHIVE.sha256,
   archiveBytes: PYTHON_UPSTREAM_ARCHIVE.bytes,
-  argv0: PYTHON_ARGV0,
 })
 
 export const SOURCE_RECEIPT_FILE = ".waffle-source"

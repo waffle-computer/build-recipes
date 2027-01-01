@@ -33,17 +33,17 @@ import {
 import { verifyLinkedInventoryArtifacts } from "../../../tools/linked-artifacts.ts"
 import { PYTHON_REQUIRED_IMPORTS } from "../../../tools/linked-imports/programs.ts"
 import { PYTHON_PRODUCER_SCHEMA } from "../../../tools/payloads/python-descriptor.ts"
+import { PYTHON_CONTRACT } from "../../../tools/release-schema.ts"
 import { hashTrackedInputs } from "../../../tools/staged-cache/primitives.ts"
 import {
   readStaticLibraryLock,
   STATIC_LIBRARY,
   staticLibraryDirectory,
 } from "../../../tools/static-libraries.ts"
-import { withPinnedWafflifyPreparation } from "../../../tools/wafflify-cli.ts"
+import { withPinnedProgramPreparation } from "../../../tools/wafflify-cli.ts"
 import { createPythonPayload } from "../src/python-payload.ts"
 import { BUILD_PREFIX as buildPrefix } from "../src/stdlib-tar.ts"
 import { loadAverageCase, selectedStdlibProbeCase } from "../test/cases.ts"
-import { installNodeWorkers, liveNodeWorkers, stopNodeWorkers } from "../test/node-worker-host.ts"
 import { configSiteArgument, installConfigSite } from "./configure-site.ts"
 import {
   combinedPythonNotices,
@@ -335,14 +335,14 @@ export async function stagePythonArtifact(source: string, output: string, sdk?: 
   for (const name of [archiveName, "python-build.json"]) {
     copyFileSync(resolve(source, name), resolve(output, name))
   }
-  await withPinnedWafflifyPreparation((prepare) => {
+  await withPinnedProgramPreparation((prepare) => {
     stageProgram(
       wasmPath,
       resolve(output, "python.wasm"),
       verification,
       resolve(source, "python-build.json"),
       {
-        prepare,
+        prepare: prepare("python"),
         emitReferences: false,
       },
     )
@@ -446,7 +446,7 @@ function pythonUsageCases(): readonly PythonUsageCase[] {
         "alpha",
       ],
       status: 0,
-      stdout: `3.15.2\n{"ok": true}\n/\nNone\n3.15\nwasm32-unknown-wasip1\nwasi\n${pythonSource.argv0}\n['-c', 'alpha']\n`,
+      stdout: `3.15.2\n{"ok": true}\n/\nNone\n3.15\nwasm32-unknown-wasip1\nwasi\n${PYTHON_CONTRACT.installPath}\n['-c', 'alpha']\n`,
     },
     {
       args: [
@@ -511,20 +511,6 @@ function pythonUsageCases(): readonly PythonUsageCase[] {
   ]
 }
 
-function runtimeWorkerUrls(): {
-  readonly fs: URL
-  readonly preview1: URL
-  readonly notification: URL
-  readonly processOwner: URL
-} {
-  return {
-    fs: new URL(import.meta.resolve("@waffle-os/runtime/workers/fs")),
-    preview1: new URL(import.meta.resolve("@waffle-os/runtime/workers/preview1")),
-    notification: new URL(import.meta.resolve("@waffle-os/runtime/workers/notification")),
-    processOwner: new URL(import.meta.resolve("@waffle-os/runtime/workers/process-owner")),
-  }
-}
-
 function assertRawPythonModule(wasmBytes: Buffer) {
   const module = new WebAssembly.Module(new Uint8Array(wasmBytes))
   const imports = WebAssembly.Module.imports(module)
@@ -544,8 +530,7 @@ function assertRawPythonModule(wasmBytes: Buffer) {
 
 /**
  * Audit the raw CPython artifact against the real installed `@waffle-os/runtime` using public
- * exports and Node/Bun workers, verifying imports, stdlib hydration, streams, cwd, sockets,
- * VFS writes, and complete worker teardown.
+ * exports, verifying imports, stdlib hydration, streams, cwd, sockets and VFS writes.
  */
 export async function auditWaffle(
   output: string,
@@ -556,17 +541,11 @@ export async function auditWaffle(
   const { descriptor } = validatePythonPayload(output)
   const archiveBytes = new Uint8Array(readFileSync(resolve(output, archiveName)))
 
-  const prepared = await withPinnedWafflifyPreparation((prepare) =>
-    prepare.prepare(stripWasmNames(rawBytes)),
+  const prepared = await withPinnedProgramPreparation((prepare) =>
+    prepare("python").prepare(stripWasmNames(rawBytes)),
   )
 
-  const usingNodeWorkers = typeof Bun === "undefined"
-  if (usingNodeWorkers) installNodeWorkers()
-  const workers = runtimeWorkerUrls()
-  const runtime = createRuntime({
-    workers,
-    filesystem: { storage: "memory" },
-  })
+  const runtime = createRuntime()
   const payload = createPythonPayload(runtime, descriptor, { archive: archiveBytes })
   let installation: Awaited<ReturnType<typeof installPrograms>> | undefined
   const decoder = new TextDecoder()
@@ -583,7 +562,6 @@ export async function auditWaffle(
         {
           path: "/usr/bin/python",
           aliases: ["/usr/bin/python3", "/bin/python3"],
-          argv0: pythonSource.argv0,
           prepared: prepared.operation.receipt,
           source: () => payload.load(async () => new Uint8Array(prepared.bytes)),
         },
@@ -627,10 +605,6 @@ export async function auditWaffle(
     await installation?.dispose()
     await payload.dispose()
     await runtime.dispose()
-    if (usingNodeWorkers) {
-      await stopNodeWorkers()
-      assert.equal(liveNodeWorkers(), 0)
-    }
   }
 }
 
@@ -655,7 +629,7 @@ function qualifyPythonCommand(output: string, nodeRunner: NodeRunnerInfo = resol
         "--cwd",
         cwd,
         "--argv0",
-        pythonSource.argv0,
+        PYTHON_CONTRACT.installPath,
         "--dir",
         `/=${scratch}`,
       ].concat(envArgs, ["--", resolve(output, "python.wasm")], fixture.args)
@@ -840,7 +814,6 @@ export function buildPythonProducerReceiptObject(inputs: PythonProducerReceiptIn
   return {
     schema: PYTHON_PRODUCER_SCHEMA,
     revision: pythonSource.revision,
-    argv0: pythonSource.argv0,
     stdlib: inputs.releaseDescriptor,
     cpython: pythonSource.revision,
     source: pythonSource,

@@ -3,7 +3,7 @@ import { execFileSync } from "node:child_process"
 import { createHash } from "node:crypto"
 import { mkdirSync } from "node:fs"
 import { mkdir, readFile, rm, writeFile } from "node:fs/promises"
-import { resolve } from "node:path"
+import { basename, resolve } from "node:path"
 import { pathToFileURL } from "node:url"
 import {
   programReleaseEnvironment,
@@ -17,7 +17,7 @@ import {
   type WasiTarget,
 } from "@waffle-os/runtime/tooling"
 import { withRustPathMaps } from "../../../tools/offline/build-paths.ts"
-import { withPinnedWafflifyPreparation } from "../../../tools/wafflify-cli.ts"
+import { withPinnedProgramPreparation } from "../../../tools/wafflify-cli.ts"
 import { familyRecipe, packageRoot, targetDirectory, targetRoot } from "./build-config.ts"
 import { ripgrepNotices } from "./rg-notices.ts"
 import { patchRipgrepSource } from "./rg-source.ts"
@@ -134,9 +134,9 @@ async function stageRipgrep(target: WasiTarget) {
   const filename = target === WASI_THREADS_TARGET ? "rg-threads.wasm" : "rg.wasm"
   const destination = resolve(packageRoot, "dist", filename)
   mkdirSync(resolve(destination, ".."), { recursive: true })
-  await withPinnedWafflifyPreparation((prepare) =>
+  await withPinnedProgramPreparation((prepare) =>
     stageProgram(guest, destination, verification, undefined, {
-      prepare,
+      prepare: prepare(basename(filename, ".wasm")),
       emitReferences: false,
     }),
   )

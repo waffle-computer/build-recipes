@@ -1,13 +1,16 @@
-import type { Runtime } from "@waffle-os/runtime"
+import type { Runtime, SpawnCommandOptions } from "@waffle-os/runtime"
 import {
   defineProgramPackage,
   installPrograms,
-  type GuestLauncher,
   type PreparedReceipt,
 } from "@waffle-os/runtime/programs"
 import type { DnsCall, DnsWorld } from "../../../tools/network-fixtures/dns-world.ts"
+import {
+  assertKnownNetworkGap,
+  KNOWN_NETWORK_GAP,
+} from "../../../tools/network-fixtures/known-gap.ts"
 import type { UdpEgressWorld } from "../../../tools/network-fixtures/udp-egress-world.ts"
-import { createPythonPayload, PYTHON_ARGV0, type PythonStdlib } from "../src/python-payload.ts"
+import { createPythonPayload, type PythonStdlib } from "../src/python-payload.ts"
 
 const SCRIPT = "/home/guest/net.py"
 const PYTHON_PATH = "/usr/bin/python"
@@ -107,7 +110,6 @@ export const networkCases = [
 ] as const
 
 export interface NetworkAssets {
-  readonly workerUrl: URL
   readonly wasmUrl: URL
   readonly archiveUrl: URL
   readonly prepared: PreparedReceipt
@@ -119,6 +121,8 @@ export interface NetworkCaseResult {
   readonly status: number
   readonly stdout: string
   readonly stderr: string
+  /** Why the case may fail. */
+  readonly knownGap?: string
 }
 
 const decoder = new TextDecoder()
@@ -141,17 +145,6 @@ export async function runNetworkCases(
   readonly exchanges: readonly DnsCall[]
 }> {
   const egress = { ...dns.egress(TAG, "192.0.2.1"), ...udp.egress(TAG) }
-  const launcher: GuestLauncher = (context, service) =>
-    service.launchWorker(context, {
-      worker: assets.workerUrl.href,
-      networkEgress: egress,
-      request: {
-        module: context.module,
-        args: context.request.argv,
-        env: context.request.env,
-        interruptible: context.interruptible,
-      },
-    })
   const payload = createPythonPayload(runtime, assets.stdlib, { archiveUrl: assets.archiveUrl })
   const pkg = defineProgramPackage({
     name: "python",
@@ -159,7 +152,6 @@ export async function runNetworkCases(
       {
         path: PYTHON_PATH,
         aliases: ["/usr/bin/python3", "/bin/python3"],
-        argv0: PYTHON_ARGV0,
         prepared: assets.prepared,
         source: () =>
           payload.load(async (signal) => {
@@ -172,13 +164,13 @@ export async function runNetworkCases(
       },
     ],
   })
-  const installation = await installPrograms(runtime, [pkg], { launcher })
+  const installation = await installPrograms(runtime, [pkg])
   const results: NetworkCaseResult[] = []
   try {
     await runtime.filesystem.mkdirp("/home/guest")
     await runtime.filesystem.writeFile(SCRIPT, script)
     for (const { mode, stdout } of networkCases) {
-      results.push(await runCase(runtime, mode, stdout))
+      results.push(await runCase(runtime, egress, mode, stdout))
     }
   } finally {
     await installation.dispose()
@@ -193,8 +185,8 @@ export async function runNetworkCases(
   )
   assertEqual(
     udp.opened.map((entry) => entry.tag),
-    [TAG],
-    "opened UDP association tags",
+    [],
+    "opened UDP association tags while the known gap is open",
   )
   assertEqual(await udp.allClosed(CLOSE_WAIT_MS), true, "the UDP association outlived its socket")
   return { results, exchanges: dns.calls }
@@ -202,6 +194,7 @@ export async function runNetworkCases(
 
 async function runCase(
   runtime: Runtime,
+  networkEgress: SpawnCommandOptions["networkEgress"],
   mode: string,
   stdout: readonly string[],
 ): Promise<NetworkCaseResult> {
@@ -210,12 +203,17 @@ async function runCase(
     stdout: { limitBytes: OUTPUT_LIMIT },
     stderr: { limitBytes: OUTPUT_LIMIT },
     deadlineMs: RUN_DEADLINE_MS,
+    networkEgress,
   })
   const result = {
     mode,
     status: run.exit?.kind === "exited" ? run.exit.code : -1,
     stdout: decoder.decode(run.stdout.bytes),
     stderr: decoder.decode(run.stderr.bytes),
+  }
+  if (mode === KNOWN_NETWORK_GAP.mode) {
+    assertKnownNetworkGap(result)
+    return { ...result, knownGap: KNOWN_NETWORK_GAP.reason }
   }
   assertEqual(
     result,

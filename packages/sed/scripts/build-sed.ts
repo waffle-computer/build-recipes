@@ -15,7 +15,7 @@ import {
   prepareProgramLocales,
   programLocaleCargoCommand,
 } from "../../../tools/program-locales/prepare.ts"
-import { withPinnedWafflifyPreparation } from "../../../tools/wafflify-cli.ts"
+import { withPinnedProgramPreparation } from "../../../tools/wafflify-cli.ts"
 import {
   familyRecipe,
   packageRoot,
@@ -82,9 +82,9 @@ export async function stageSed() {
   const guest = resolve(releaseDirectory, "sed.wasm")
   const destination = resolve(packageRoot, "dist/sed.wasm")
   mkdirSync(resolve(destination, ".."), { recursive: true })
-  return withPinnedWafflifyPreparation((prepare) =>
+  return withPinnedProgramPreparation((prepare) =>
     stageProgram(guest, destination, { profile: "shared" }, undefined, {
-      prepare,
+      prepare: prepare("sed"),
       emitReferences: false,
     }),
   )

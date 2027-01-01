@@ -11,16 +11,17 @@ import {
   type WasiGuestVerification,
   type WasiTarget,
 } from "@waffle-os/runtime/tooling"
-import { readFamilyInventory } from "../family-spec.ts"
+import { FAMILY_LICENSE_METADATA, readFamilyInventory } from "../family-spec.ts"
 import { guestVerification, findLinkedRoute, type LinkedRoute } from "../linked-artifacts.ts"
 import { PYTHON_REQUIRED_IMPORTS } from "../linked-imports/programs.ts"
 import type { AdmittedFamilyResult } from "../program-admission.ts"
 import type { PackageSpdxClosure } from "../program-license-closure.ts"
-import { BTOP_LICENSE_METADATA, verifyBtopCxxLicenses, verifyBtopNotices } from "../notices/btop.ts"
+import { verifyBtopCxxLicenses, verifyBtopNotices } from "../notices/btop.ts"
 import { wasiLibcNoticePaths } from "../notices/library-notices.ts"
 import { noticeFile } from "../program-notices.ts"
 import {
   buildCorrespondingSourceArchive,
+  filesUnlikeCommit,
   prepareExtractedOfflineBuild,
   requiredTargetsForFamily,
   verifyReconstructedPathSet,
@@ -28,7 +29,7 @@ import {
   type HydratedOfflineBuild,
   type PublicArtifactSummary,
 } from "../program-source-archive.ts"
-import { prepareBtopPayloadReplay, type SingleFilePayloadReplay } from "./btop-payload.ts"
+import { prepareConfigReplay, type SingleFilePayloadReplay } from "./config-payload.ts"
 import { requiresCxxSysroot } from "./sysroot-archives.ts"
 import { requiredSourceInputsForFamily } from "../staged-cache/program-key.ts"
 import { describePayloadArchive } from "../payloads/archive.ts"
@@ -37,7 +38,7 @@ import {
   PYTHON_STDLIB_FILENAME,
   verifyPythonProducerReceipt,
 } from "../payloads/python-descriptor.ts"
-import { FAMILY, type KnownFamily } from "../release-schema.ts"
+import { FAMILY, isConfigFamily, type KnownFamily } from "../release-schema.ts"
 import {
   readCacheFileSafe,
   readPinnedUpstreamArchive,
@@ -62,6 +63,7 @@ import {
   upstreamArchiveEntryPath,
   type PinnedUpstreamArchive,
 } from "./upstream-archives.ts"
+import { usualForks } from "../threads/usual-forks.ts"
 import { defaultSdkCacheDir, type VerifiedInstalledSdk } from "../wafflify-cli.ts"
 
 export {
@@ -86,7 +88,8 @@ const BUN_BUILT_FAMILIES = new Set<KnownFamily>([
   FAMILY.FINDUTILS,
 ])
 const EVIDENCE_JSON_PATTERN = /\.(?:sizes|source)\.json$/
-const REPLAY_SCRIPT_PATH = resolve(import.meta.dirname, "replay-stage-program.ts")
+/** Below the root of the archived source. */
+const REPLAY_SCRIPT = "tools/offline/replay-stage-program.ts"
 
 export interface FamilyOfflineProofOptions {
   readonly repoRoot: string
@@ -162,7 +165,7 @@ async function readVerifiedLibcArchive(
   return bytes
 }
 
-function resolveTrackedPathsForFamily(repoRoot: string, family: KnownFamily): string[] {
+function sourcePathsForFamily(family: KnownFamily): string[] {
   const { requiredFiles, requiredTrees, requiredTrackedPrefixes } =
     requiredSourceInputsForFamily(family)
   const paths = new Set<string>([`packages/${family}`])
@@ -171,9 +174,31 @@ function resolveTrackedPathsForFamily(repoRoot: string, family: KnownFamily): st
   for (const prefix of requiredTrackedPrefixes) {
     paths.add(prefix.endsWith("/") ? prefix.slice(0, -1) : prefix)
   }
-  const tracked = Array.from(paths).filter((entry) => existsSync(resolve(repoRoot, entry)))
-  tracked.sort()
-  return tracked
+  return Array.from(paths)
+}
+
+/**
+ * Refuses a checkout whose sources of the family are not exactly those of `sourceCommit`. The proof's
+ * own code, its tables and its pins are among them, so after this the checkout is the archived source.
+ */
+export function assertFamilySourcesCommitted(
+  repoRoot: string,
+  family: KnownFamily,
+  sourceCommit: string,
+): void {
+  const head = execFileSync("git", ["rev-parse", "--verify", "HEAD"], {
+    cwd: repoRoot,
+    encoding: "utf8",
+  }).trim()
+  assert.ok(
+    head === sourceCommit,
+    `The proof of ${family} is for commit ${sourceCommit}, but the checkout is at ${head}`,
+  )
+  const differing = filesUnlikeCommit(repoRoot, sourceCommit, sourcePathsForFamily(family))
+  assert.ok(
+    differing.length === 0,
+    `The proof of ${family} needs its sources as commit ${sourceCommit} has them. Commit or remove:\n${differing.join("\n")}`,
+  )
 }
 
 function readCachedSdkDependencyBytes(
@@ -269,6 +294,9 @@ function expectedReplayedPathsForProgram(
     program.wasmPath,
     program.derivationPath,
     ...program.companions.map((companion) => companion.path),
+    ...program.copies.flatMap((file) =>
+      [file.wasmPath].concat(file.companions.map((companion) => companion.path)),
+    ),
   ]
   if (!program.symbolsPath) return paths
   paths.push(program.symbolsPath)
@@ -317,14 +345,13 @@ function runArchivedStageProgramReplay(params: {
   readonly options: FamilyOfflineProofOptions
   readonly targetByProgram: ReadonlyMap<string, WasiTarget>
   readonly rawWasmPathByProgram: ReadonlyMap<string, string>
-  readonly runtimeDir: string
+  readonly hydrated: HydratedOfflineBuild
   readonly replayDir: string
   readonly payload?: SingleFilePayloadReplay
   readonly specDir: string
-  readonly cwd: string
   readonly env: NodeJS.ProcessEnv
 }): void {
-  const { options, targetByProgram, rawWasmPathByProgram, runtimeDir, replayDir, specDir } = params
+  const { options, targetByProgram, rawWasmPathByProgram, hydrated, replayDir, specDir } = params
   const programs = options.admitted.programs.map((program) => {
     const target = targetByProgram.get(program.id) ?? wasiTarget
     const rawWasmPath = rawWasmPathByProgram.get(program.id)
@@ -335,6 +362,8 @@ function runArchivedStageProgramReplay(params: {
         : undefined
     const route = routeForProgram(options.family, program.id, target)
     return {
+      id: program.id,
+      usualForks: usualForks(program.id, hydrated.root),
       rawWasmPath,
       destWasmPath: join(replayDir, program.wasmPath),
       verification: options.verificationOverride ?? verificationForProgram(options.family, route),
@@ -344,12 +373,15 @@ function runArchivedStageProgramReplay(params: {
     }
   })
   const specPath = join(specDir, "replay-spec.json")
+  const { runtimeDir } = hydrated
   writeFileSync(specPath, JSON.stringify({ runtimeDir, programs, payload: params.payload }))
   const runnerKind = options.replayRunner ?? defaultReplayRunnerForFamily(options.family)
   const executable = resolveExecutableForRunner(runnerKind)
-  execFileSync(executable, [REPLAY_SCRIPT_PATH, specPath], {
-    cwd: params.cwd,
-    env: params.env,
+  // The build has already kept its program with names there, and a second one is refused.
+  const env = { ...params.env, WAFFLE_NAMED_PROGRAMS_DIR: undefined }
+  execFileSync(executable, [join(hydrated.root, REPLAY_SCRIPT), specPath], {
+    cwd: hydrated.root,
+    env,
     stdio: "inherit",
     maxBuffer: 32 * 1024 * 1024,
   })
@@ -541,26 +573,29 @@ function verifyCompleteInventoryAgainstAdmitted(
   return totalVerified
 }
 
-function verifyBtopInputsForReplay(
+function verifyConfigInputsForReplay(
   options: FamilyOfflineProofOptions,
   hydrated: HydratedOfflineBuild,
   replayDir: string,
   expectedReplayedFiles: Map<string, Uint8Array>,
 ): SingleFilePayloadReplay | undefined {
-  if (options.family !== FAMILY.BTOP) return
-  const sysroot = hydrated.sysroots.get(WASI_THREADS_TARGET)
-  assert.ok(sysroot, "btop requires the threads sysroot")
+  if (!isConfigFamily(options.family)) return
   const archivedPackage = join(hydrated.root, "packages", options.family)
-  verifyBtopCxxLicenses(archivedPackage, sysroot)
+  if (options.family === FAMILY.BTOP) {
+    const sysroot = hydrated.sysroots.get(WASI_THREADS_TARGET)
+    assert.ok(sysroot, "btop requires the threads sysroot")
+    verifyBtopCxxLicenses(archivedPackage, sysroot)
+  }
   const publicByFilename = new Map(
     hydrated.manifest.publicArtifacts.map((item) => [item.filename, item]),
   )
-  const { packageLicenseFiles, extraLicenseFiles } = BTOP_LICENSE_METADATA
+  const { packageLicenseFiles, extraLicenseFiles } = FAMILY_LICENSE_METADATA[options.family]
   for (const copy of packageLicenseFiles.concat(extraLicenseFiles)) {
     const bytes = readFileSync(join(archivedPackage, copy.sourceRelative))
     assertPublicArtifactBinding(options.family, copy.publicFilename, bytes, publicByFilename)
   }
-  return prepareBtopPayloadReplay(
+  return prepareConfigReplay(
+    options.family,
     options.packageRoot,
     options.admitted,
     archivedPackage,
@@ -585,15 +620,19 @@ function verifyBtopInputsForReplay(
 export async function verifyFamilyOfflineProof(
   options: FamilyOfflineProofOptions,
 ): Promise<FamilyOfflineProofResult> {
-  // Validate pinned upstream archives FIRST so missing offline inputs fail immediately.
+  assertFamilySourcesCommitted(options.repoRoot, options.family, options.sourceCommit)
+  // Validate pinned upstream archives before anything else is read, so missing ones fail immediately.
   const { archives: upstreamArchives, entries: extraEntries } = buildUpstreamArchiveExtraEntries(
     options.repoRoot,
     options.family,
     options.upstreamArchiveDir,
   )
 
-  if (options.family === FAMILY.BTOP) {
-    assert.ok(options.rebuildRaw, "btop requires an offline raw rebuild from corresponding source")
+  if (isConfigFamily(options.family)) {
+    assert.ok(
+      options.rebuildRaw,
+      `${options.family} requires an offline raw rebuild from corresponding source`,
+    )
   }
   const sdkCacheDir = options.sdkCacheDir ?? defaultSdkCacheDir(options.repoRoot)
   const sdkArchivesDir = join(sdkCacheDir, "archives")
@@ -650,7 +689,7 @@ export async function verifyFamilyOfflineProof(
       encoding: "utf8",
     },
   ).trim()
-  const trackedPaths = resolveTrackedPathsForFamily(options.repoRoot, options.family)
+  const trackedPaths = sourcePathsForFamily(options.family)
   const built = buildCorrespondingSourceArchive({
     repoRoot: options.repoRoot,
     family: options.family,
@@ -680,17 +719,16 @@ export async function verifyFamilyOfflineProof(
   try {
     verifyHydratedUpstreamArchives(hydrated.root, upstreamArchives)
 
-    const inventory = readFamilyInventory(options.repoRoot, options.family)
+    const inventory = readFamilyInventory(hydrated.root, options.family)
     const targetByProgram = new Map<string, WasiTarget>(
       inventory.programs.map((entry) => [entry.id, entry.target]),
     )
     const { expectedReplayedFiles, replayedPrograms } = collectExpectedReplayedFiles(options)
 
-    const payload = verifyBtopInputsForReplay(options, hydrated, replayDir, expectedReplayedFiles)
+    const payload = verifyConfigInputsForReplay(options, hydrated, replayDir, expectedReplayedFiles)
 
     let rawWasmPathByProgram: ReadonlyMap<string, string>
     let rebuiltRawPrograms: readonly RebuiltRawArtifactSummary[] = []
-    let replayCwd = options.repoRoot
     let replayEnv = stripTokens(process.env)
 
     if (options.rebuildRaw) {
@@ -717,7 +755,6 @@ export async function verifyFamilyOfflineProof(
       })
       rawWasmPathByProgram = rebuilt.rawWasmPathByProgram
       rebuiltRawPrograms = rebuilt.rebuiltRawPrograms
-      replayCwd = hydrated.root
       replayEnv = rebuilt.offlineEnv
     } else {
       rawWasmPathByProgram = resolveCheckoutRawWasmPaths(options, targetByProgram)
@@ -727,11 +764,10 @@ export async function verifyFamilyOfflineProof(
       options,
       targetByProgram,
       rawWasmPathByProgram,
-      runtimeDir: hydrated.runtimeDir,
+      hydrated,
       replayDir,
       payload,
       specDir: replayScratch,
-      cwd: replayCwd,
       env: replayEnv,
     })
     const verifiedOutputCount = verifyCompleteInventoryAgainstAdmitted(

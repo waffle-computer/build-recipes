@@ -1,8 +1,10 @@
 // The `resolve` egress the libc DNS rows run with. Each record answers from its own lab zone
 // over a transport: real host UDP to a lab DNS server under Bun, or the lab in the page itself
 // in browsers. Every exchange is recorded with the tag of the record that made it.
-import type { NetworkEgress } from "@waffle-os/runtime/adapter/net"
+import type { SpawnCommandOptions } from "@waffle-os/runtime"
 import { answer, libcZone, questionOf, type Zone } from "./dns-lab.ts"
+
+export type NetworkEgress = NonNullable<SpawnCommandOptions["networkEgress"]>
 
 /** One exchange the forwarder asked a record's `resolve` for. */
 export interface DnsCall {

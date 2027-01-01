@@ -43,7 +43,10 @@ import {
   isCompiledFamily,
 } from "../tools/notices/compiled-sources.ts"
 import { withCargoHome } from "../tools/offline/build-paths.ts"
-import { verifyFamilyOfflineProof } from "../tools/offline/family-offline-proof.ts"
+import {
+  assertFamilySourcesCommitted,
+  verifyFamilyOfflineProof,
+} from "../tools/offline/family-offline-proof.ts"
 import {
   browserHelpers,
   deriveUpstreamsFromSourceLock,
@@ -73,6 +76,7 @@ import {
   expectedMediaTypeForFilename,
   FAMILY,
   RELEASE_FAMILIES,
+  releaseWasmFile,
   type KnownFamily,
 } from "../tools/release-schema.ts"
 import { assertNoSymlinkPath, readCommittedSdkLock } from "../tools/runtime-bootstrap.ts"
@@ -245,6 +249,7 @@ export function cargoGraphsForFamily(family: KnownFamily): readonly CargoGraphIn
           "waffle-echo",
           "waffle-date",
           "waffle-sleep",
+          "waffle-coreutils-unmodified",
         ],
         targets: [wasiTarget],
       },
@@ -439,7 +444,12 @@ async function verifyFamily(spec: FamilyProducerSpec, gates: FamilyBundleGateRes
       : undefined
   try {
     for (const step of spec.verifySteps) {
-      const env = fixtures ? { ...step.env, GIT_WASI_FIXTURES: fixtures.root } : step.env
+      const env = {
+        ...step.env,
+        ...(fixtures ? { GIT_WASI_FIXTURES: fixtures.root } : {}),
+        // The build has kept its programs with names there. A test that builds one again must not.
+        WAFFLE_NAMED_PROGRAMS_DIR: undefined,
+      }
       await runGate({ ...step, env }, gates)
     }
     if (!fixtures) return evidence
@@ -497,6 +507,10 @@ async function main(): Promise<void> {
 
   const targetBundleDir = args.bundleDir ?? resolve(REPO_ROOT, ".build", "bundles", args.family)
   assertSafeBundleTargetDirectory(targetBundleDir)
+
+  const { sourceCommit, releaseTag } = resolveReleaseMetadata()
+  // The offline proof refuses such a checkout too, but only after the whole build.
+  if (!args.skipBuild) assertFamilySourcesCommitted(REPO_ROOT, args.family, sourceCommit)
 
   const lockBytes = readFileSync(join(REPO_ROOT, "waffle-sdk.lock.json"))
   const sdkLockSha256 = sha256Hex(lockBytes)
@@ -591,7 +605,7 @@ async function main(): Promise<void> {
         repoRoot: REPO_ROOT,
         family: args.family,
         packageRoot,
-        sourceCommit: gitRevParse("HEAD"),
+        sourceCommit,
         lock,
         sdk,
         spdx,
@@ -637,10 +651,8 @@ async function main(): Promise<void> {
         target: program.target,
         path: program.path,
         aliases: program.aliases,
-        ...(program.argv0 ? { argv0: program.argv0 } : {}),
-        wasm: `${program.id}.wasm`,
-        gzip: `${program.id}.wasm.gz`,
-        brotli: `${program.id}.wasm.br`,
+        ...releaseWasmFile(`${program.id}.wasm`),
+        copies: admittedEntry.copies.map((file) => releaseWasmFile(basename(file.wasmPath))),
         derivation: `${program.id}-program.json`,
         prepared: admittedEntry.prepared,
         ...(admittedEntry.symbolsPath ? { symbols: basename(admittedEntry.symbolsPath) } : {}),
@@ -654,7 +666,6 @@ async function main(): Promise<void> {
     } else if (restoredFromStagedCache) {
       qualificationMode = QUALIFICATION_MODE.STAGED_CACHE_RESTORE
     }
-    const { sourceCommit, releaseTag } = resolveReleaseMetadata()
     const inputDigest = computeFamilyInputDigest(REPO_ROOT, args.family, sourceCommit)
     const evidenceFiles = collectEvidenceInventory(stagingDir)
     const manifest: FamilyBundleManifest = {
@@ -663,7 +674,7 @@ async function main(): Promise<void> {
       family: args.family,
       sourceDirectory: `packages/${args.family}`,
       sourceCommit,
-      sourceTree: gitRevParse(`HEAD:packages/${args.family}`),
+      sourceTree: gitRevParse(`${sourceCommit}:packages/${args.family}`),
       inputDigest,
       ...(releaseTag ? { releaseTag } : {}),
       runId: process.env.GITHUB_RUN_ID ?? "local",

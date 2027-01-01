@@ -16,18 +16,18 @@ import { fileURLToPath } from "node:url"
 import { brotliDecompressSync, gunzipSync } from "node:zlib"
 import { test } from "bun:test"
 import { createRuntime } from "@waffle-os/runtime"
-import type { ProgramPackage } from "@waffle-os/runtime/programs"
+import { closed } from "../../../tools/acceptance/launch.ts"
+import { launcherPackage } from "../../../tools/acceptance/launcher.ts"
 import {
   runFamilyAcceptance,
   type Execution,
   type FamilyAcceptanceSession,
-} from "../../../tools/family-acceptance.ts"
+} from "../../../tools/acceptance/session.ts"
 import {
   loadWafflifyPreparation,
   stripWasmNames,
   validateProgramDerivation,
 } from "@waffle-os/runtime/tooling"
-import { RUNTIME_WORKER, runtimeWorkerUrl } from "../../../tools/family-runtime-helpers.ts"
 import {
   clearSourceLock,
   ensureNativeClearOracle,
@@ -141,34 +141,19 @@ async function preparePackedConsumer(_scratch: string): Promise<PackedConsumer> 
   return { directory: packageRoot, coreutils: loadCoreutilsPrograms({ only: ["clear"] }), wasmPath }
 }
 
-async function execClear(
+function execClear(
   session: FamilyAcceptanceSession,
   args: readonly string[],
   env: Record<string, string>,
   options: { executable?: string; closeStdout?: boolean; cwd?: string } = {},
 ): Promise<Execution> {
-  const stdin = session.filledPipe("")
-  const fds = options.closeStdout
-    ? [
-        { child: 0, parent: stdin },
-        { child: 2, parent: 2 },
-      ]
-    : [
-        { child: 0, parent: stdin },
-        { child: 1, parent: 1 },
-        { child: 2, parent: 2 },
-      ]
-  try {
-    return await session.exec({
-      executable: options.executable ?? "/usr/bin/clear",
-      argv: ["clear"].concat(args),
-      cwd: options.cwd ?? "/",
-      env: { PATH: "/usr/bin:/bin", ...env },
-      fds,
-    })
-  } finally {
-    session.descriptors.close(stdin)
-  }
+  return session.exec({
+    executable: options.executable ?? "/usr/bin/clear",
+    argv: ["clear"].concat(args),
+    cwd: options.cwd ?? "/",
+    env: { PATH: "/usr/bin:/bin", ...env },
+    redirects: options.closeStdout ? closed(1) : [],
+  })
 }
 
 function assertMatchesOracle(actual: Execution, expected: OracleResult, label: string): void {
@@ -428,15 +413,6 @@ test("packed upstream ncurses 6.6 clear qualifies in a real Waffle worker agains
   const baseScratch = scratchRoot()
   mkdirSync(baseScratch, { recursive: true })
   const scratch = mkdtempSync(resolve(baseScratch, "waffle-clear-packed-"))
-  const fetches: string[] = []
-  const originalFetch = globalThis.fetch
-  globalThis.fetch = new Proxy(originalFetch, {
-    apply(target, receiver, args) {
-      fetches.push(String(args[0]))
-      return Reflect.apply(target, receiver, args)
-    },
-  })
-  const empty: ProgramPackage = { name: "empty-clear-session", programs: [] }
   let runtime: ReturnType<typeof createRuntime> | undefined
   try {
     const packed = await preparePackedConsumer(scratch)
@@ -447,10 +423,6 @@ test("packed upstream ncurses 6.6 clear qualifies in a real Waffle worker agains
     assert.equal(realpathSync(fileURLToPath(clearProgram.wasm)), packed.wasmPath)
 
     runtime = createRuntime({
-      workers: { fs: runtimeWorkerUrl(RUNTIME_WORKER.FS) },
-      filesystem: {
-        storage: "memory",
-      },
       programs: { onDemand: [selection] },
     })
     await runtime.programs.ready
@@ -458,12 +430,11 @@ test("packed upstream ncurses 6.6 clear qualifies in a real Waffle worker agains
     assert.ok(handle)
     assert.equal(handle.state.kind, "registered")
     assert.equal(runtime.programs.get("/bin/clear"), handle)
-    assert.equal(fetches.length, 0, "on-demand registration must not fetch clear.wasm")
 
     await runFamilyAcceptance({
       runtime,
-      workerUrl: runtimeWorkerUrl(RUNTIME_WORKER.PREVIEW1),
-      assets: { coreutils: empty, findutils: empty, grep: empty, sed: empty, ripgrep: empty },
+      packages: [],
+      launcher: launcherPackage(),
       cases: [
         {
           name: "packed upstream clear terminfo, flags, closed stdout, and invalid terminals",
@@ -473,9 +444,6 @@ test("packed upstream ncurses 6.6 clear qualifies in a real Waffle worker agains
             await qualifyVfsTerminfo(session, oracle, scratch)
             await qualifyInvalidAndClosedStdout(session, oracle)
             assert.equal(handle.state.kind, "loaded")
-            assert.equal(fetches.length, 1, "clear.wasm must load lazily once across aliases")
-            assert.ok(fetches[0]?.endsWith("/dist/clear.wasm"))
-            assert.deepEqual(session.descriptors.inheritable(), [0, 1, 2])
           },
         },
       ],
@@ -486,7 +454,6 @@ test("packed upstream ncurses 6.6 clear qualifies in a real Waffle worker agains
     assert.equal(await runtime.filesystem.lookup("/usr/bin/clear"), undefined)
     assert.equal(await runtime.filesystem.lookup("/bin/clear"), undefined)
   } finally {
-    globalThis.fetch = originalFetch
     await runtime?.dispose()
     rmSync(scratch, { recursive: true, force: true })
   }

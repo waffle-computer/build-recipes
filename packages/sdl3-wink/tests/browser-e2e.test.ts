@@ -1,16 +1,13 @@
 import assert from "node:assert/strict"
 import { afterAll, beforeAll, describe, setDefaultTimeout, test } from "bun:test"
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs"
-import { tmpdir } from "node:os"
-import { join, resolve } from "node:path"
-import { fileURLToPath } from "node:url"
+import { writeFileSync } from "node:fs"
+import { serveGpuPage } from "../../webgpu-sdk/tests/browser-e2e-server.ts"
 import {
   openWebGpuChromium,
   type PageWebGpuAdapter,
   webGpuAdapterLabel,
   webGpuAdapterMode,
   verifyWebGpuAdapter,
-  webGpuE2eServerPort,
 } from "../../webgpu-sdk/tests/chromium-webgpu-adapter.ts"
 import {
   buildSdl3ContractTestWasm,
@@ -25,13 +22,6 @@ const ADAPTER_LABEL = webGpuAdapterLabel(ADAPTER_MODE)
 /* The studio asks for 3.2 Core; a core context of any later version satisfies it. */
 const STUDIO_REQUESTED_GL_VERSION = 32
 const GL_VERSION_SCALE = 10
-
-const ISOLATION_HEADERS = {
-  "Cross-Origin-Opener-Policy": "same-origin",
-  "Cross-Origin-Embedder-Policy": "require-corp",
-  "Cross-Origin-Resource-Policy": "same-origin",
-  "Cache-Control": "no-store",
-} as const
 
 const STABILITY_RUNS = 3
 const TEST_TIMEOUT_MS = 240_000
@@ -48,97 +38,23 @@ const MIN_CONTRACT_REINIT_LIT_PIXELS = 1000
 const WATCH_MAGENTA_MIN_R = 200
 const WATCH_MAGENTA_MAX_G = 60
 const WATCH_MAGENTA_MIN_B = 190
-const SHELL_HTML = `<!doctype html><html><body><script type="module" src="/app.js"></script></body></html>`
 
 setDefaultTimeout(TEST_TIMEOUT_MS)
 
-async function bundleBrowserEntry(outdir: string, entry: string): Promise<Blob> {
-  const built = await Bun.build({ entrypoints: [entry], target: "browser", outdir })
-  assert.ok(built.success, `Failed to bundle ${entry}: ${JSON.stringify(built.logs)}`)
-  const js = built.outputs.find((output) => output.kind === "entry-point")
-  assert.ok(js, `Missing entry output for ${entry}`)
-  return js
-}
-
-function resolveWorkerEntry(specifier: string): string {
-  return fileURLToPath(import.meta.resolve(specifier))
-}
-
 let demo: BuiltSdl3Demo
-let scratchDir: string | undefined
-let server: ReturnType<typeof Bun.serve> | undefined
-let baseUrl: string
+let server: Awaited<ReturnType<typeof serveGpuPage>> | undefined
 
 beforeAll(async () => {
   demo = await buildSdl3Demo()
   const contractWasm = buildSdl3ContractTestWasm(demo)
-  const scratchRoot = process.env.WASI_LIBC_SCRATCH_ROOT ?? tmpdir()
-  scratchDir = mkdtempSync(join(scratchRoot, "w4a-sdl3-e2e-"))
-
-  const [appJs, fsJs, procOwnerJs, preview1Js, notificationJs, displayJs] = await Promise.all([
-    bundleBrowserEntry(
-      join(scratchDir, "app"),
-      resolve(import.meta.dirname, "browser-e2e-page.ts"),
-    ),
-    bundleBrowserEntry(join(scratchDir, "fs"), resolveWorkerEntry("@waffle-os/runtime/workers/fs")),
-    bundleBrowserEntry(
-      join(scratchDir, "proc"),
-      resolveWorkerEntry("@waffle-os/runtime/workers/process-owner"),
-    ),
-    bundleBrowserEntry(
-      join(scratchDir, "p1"),
-      resolveWorkerEntry("@waffle-os/runtime/workers/preview1"),
-    ),
-    bundleBrowserEntry(
-      join(scratchDir, "notif"),
-      resolveWorkerEntry("@waffle-os/runtime/workers/notification"),
-    ),
-    bundleBrowserEntry(
-      join(scratchDir, "disp"),
-      resolveWorkerEntry("@waffle-os/runtime/workers/display"),
-    ),
-  ])
-
-  const routes = new Map<string, { body: Blob | string; type: string }>([
-    ["/", { body: SHELL_HTML, type: "text/html; charset=utf-8" }],
-    ["/app.js", { body: appJs, type: "text/javascript; charset=utf-8" }],
-    ["/workers/fs.js", { body: fsJs, type: "text/javascript; charset=utf-8" }],
-    ["/workers/process-owner.js", { body: procOwnerJs, type: "text/javascript; charset=utf-8" }],
-    ["/workers/preview1.js", { body: preview1Js, type: "text/javascript; charset=utf-8" }],
-    ["/workers/notification.js", { body: notificationJs, type: "text/javascript; charset=utf-8" }],
-    ["/workers/display.js", { body: displayJs, type: "text/javascript; charset=utf-8" }],
-    ["/wasm/sdl3-gl-studio.wasm", { body: Bun.file(demo.studioWasm), type: "application/wasm" }],
-    [
-      "/wasm/sdl3-gl-contract-test.wasm",
-      { body: Bun.file(contractWasm), type: "application/wasm" },
-    ],
-  ])
-
-  server = Bun.serve({
-    hostname: "127.0.0.1",
-    port: webGpuE2eServerPort(),
-    fetch(request) {
-      const path = new URL(request.url).pathname
-      const entry = routes.get(path)
-      if (!entry) return new Response("Not Found", { status: 404 })
-      return new Response(entry.body, {
-        headers: { ...ISOLATION_HEADERS, "Content-Type": entry.type },
-      })
-    },
+  server = await serveGpuPage(import.meta.dirname, {
+    "/wasm/sdl3-gl-studio.wasm": Bun.file(demo.studioWasm),
+    "/wasm/sdl3-gl-contract-test.wasm": Bun.file(contractWasm),
   })
-  baseUrl = `http://127.0.0.1:${server.port}`
 })
 
 afterAll(async () => {
-  try {
-    if (server) {
-      await server.stop(true)
-    }
-  } finally {
-    if (scratchDir) {
-      rmSync(scratchDir, { recursive: true, force: true })
-    }
-  }
+  await server?.close()
 })
 
 function assertStudioOutput(out: Sdl3E2eOutput): void {
@@ -323,7 +239,8 @@ async function runSingleBrowserPass(): Promise<{
       if (msg.type() === "error") consoleErrors.push(msg.text())
     })
 
-    await page.goto(baseUrl, { waitUntil: "load" })
+    assert.ok(server)
+    await page.goto(server.url, { waitUntil: "load" })
     const adapter = await verifyWebGpuAdapter(ADAPTER_MODE, page)
     const output = await page.evaluate(async () => {
       const fn = (globalThis as { __runSdl3StudioE2e?: () => Promise<Sdl3E2eOutput> })

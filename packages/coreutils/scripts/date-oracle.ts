@@ -8,12 +8,7 @@ import { createHash } from "node:crypto"
 import { mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from "node:fs"
 import { resolve } from "node:path"
 import { fileURLToPath } from "node:url"
-import { WASI } from "node:wasi"
-import {
-  commandProcessImports,
-  stockRuntimeFs,
-  type StockPreview1,
-} from "../../../tools/program-wasi-command.ts"
+import { wasiCommandPath } from "@waffle-os/runtime/tooling"
 import { currentDateCases, dateCases, fixedTime, type DateCase } from "../fixtures/date-cases.ts"
 import source from "../provenance/date.source.json" with { type: "json" }
 
@@ -41,47 +36,37 @@ function runGnuDate(
   return spawnSync(path, args, { ...options, argv0: "date" })
 }
 
-async function runGuest(path: string, args: string[]) {
-  const wasi = new WASI({
-    version: "preview1",
-    args: ["date"].concat(args),
-    env: { ...environment, TZ: process.env.TZ ?? "UTC0" },
-    preopens: { "/": process.cwd() },
-    returnOnExit: true,
-  })
-  let memory: WebAssembly.Memory | undefined
-  let reads = 0
-  const imports = {
-    ...wasi.wasiImport,
-    clock_time_get(id: number, precision: bigint, pointer: number) {
-      if (id !== 0) return wasi.wasiImport.clock_time_get(id, precision, pointer)
-      assert.ok(memory)
-      new DataView(memory.buffer).setBigUint64(pointer, fixedTime.nanoseconds, true)
-      reads++
-      return 0
-    },
-  }
-  const runtimeProc = commandProcessImports(() => {
-    assert.ok(memory)
-    return memory
-  })
-  const module = await WebAssembly.compile(readFileSync(path))
-  const instance = await WebAssembly.instantiate(module, {
-    wasi_snapshot_preview1: imports,
-    runtime_proc: runtimeProc,
-    runtime_fs: stockRuntimeFs(
-      () => imports as unknown as StockPreview1,
-      () => {
-        assert.ok(memory)
-        return memory
-      },
+/** Runs `date` in the SDK's command runner, with the fixture's fixed clock. */
+function runGuest(
+  wasm: string,
+  args: readonly string[],
+  options: SpawnSyncOptionsWithBufferEncoding & { readonly cwd: string },
+  timezone = "UTC0",
+) {
+  const guestEnvironment = Object.entries({ ...source.oracle.environment, TZ: timezone })
+  const isMetadata = args.includes("--help") || args.includes("--version")
+  return spawnSync(
+    process.execPath,
+    [
+      "--disable-warning=ExperimentalWarning",
+      wasiCommandPath(),
+      "--argv0",
+      "date",
+      "--cwd",
+      "/",
+      "--dir",
+      `/=${options.cwd}`,
+      "--clock-realtime-ns",
+      String(fixedTime.nanoseconds),
+    ].concat(
+      isMetadata ? [] : ["--require-clock-read"],
+      guestEnvironment.flatMap(([name, value]) => ["--env", `${name}=${value}`]),
+      "--",
+      resolve(wasm),
+      args,
     ),
-  })
-  assert.ok(instance.exports.memory instanceof WebAssembly.Memory)
-  memory = instance.exports.memory
-  process.exitCode = wasi.start(instance)
-  if (process.exitCode === 0 && !args.includes("--help") && !args.includes("--version"))
-    assert.ok(reads > 0, "date did not read the declared WASI clock fixture")
+    options,
+  )
 }
 
 function completed(result: SpawnSyncReturns<Buffer>, name: string) {
@@ -135,16 +120,7 @@ export function compareDate(wasm: string, native?: string) {
         fixture.kind === "unsupported"
           ? undefined
           : completed(runGnuDate(oracle.path, fixture.args, options), fixture.name)
-      const actual = completed(
-        spawnSync(
-          process.execPath,
-          ["--disable-warning=ExperimentalWarning", script, "--guest", resolve(wasm)].concat(
-            fixture.args,
-          ),
-          options,
-        ),
-        fixture.name,
-      )
+      const actual = completed(runGuest(wasm, fixture.args, options, fixture.tz), fixture.name)
       compareOutput(fixture, actual, expected)
       if (native && fixture.kind !== "unsupported")
         compareOutput(
@@ -182,16 +158,7 @@ function compareCurrent(wasm: string, cwd: string, gnu: string) {
       runGnuDate(gnu, ["-d", fixedTime.epoch].concat(fixture.args), options),
       fixture.name,
     )
-    const actual = completed(
-      spawnSync(
-        process.execPath,
-        ["--disable-warning=ExperimentalWarning", script, "--guest", resolve(wasm)].concat(
-          fixture.args,
-        ),
-        options,
-      ),
-      fixture.name,
-    )
+    const actual = completed(runGuest(wasm, fixture.args, options), fixture.name)
     compareOutput({ ...fixture, status: 0 }, actual, expected)
     return {
       name: fixture.name,
@@ -204,14 +171,7 @@ function compareCurrent(wasm: string, cwd: string, gnu: string) {
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === script) {
-  const [mode, path, ...args] = process.argv.slice(2)
-  assert.ok(
-    path,
-    "Use --compare /absolute/date.wasm [native-date] or --guest /absolute/date.wasm [arguments]",
-  )
-  if (mode === "--guest") await runGuest(path, args)
-  else {
-    assert.equal(mode, "--compare")
-    console.log(JSON.stringify(compareDate(path, args[0]), null, 2))
-  }
+  const [mode, path, native] = process.argv.slice(2)
+  assert.ok(mode === "--compare" && path, "Use --compare /absolute/date.wasm [native-date]")
+  console.log(JSON.stringify(compareDate(path, native), null, 2))
 }

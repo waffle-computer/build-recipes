@@ -16,7 +16,7 @@ import { validatePreparedProgram, waffleLibcProfileImports } from "@waffle-os/ru
 import { verifyLinkedInventoryArtifacts } from "../../../tools/linked-artifacts.ts"
 import {
   createReceiptedWasiRecipe,
-  expectedSjljCompileFlags,
+  expectedCompileFlags,
   expectedCLinkFlags,
 } from "../../../tools/wasi-sjlj-flags-fixture.ts"
 import { FAMILY } from "../../../tools/release-schema.ts"
@@ -104,7 +104,7 @@ test("WASI build passes shared exnref setjmp flags and command-cwd to libarchive
   assert.ok(libarchiveConfigure.args.includes("-DCMAKE_BUILD_TYPE=MinSizeRel"))
   assert.doesNotMatch(archiveCFlags, /[=\s]-O/)
   assert.ok(archiveLdFlags)
-  assert.ok(archiveCFlags.endsWith(` ${expectedSjljCompileFlags.join(" ")}`), archiveCFlags)
+  assert.ok(archiveCFlags.endsWith(` ${expectedCompileFlags.join(" ")}`), archiveCFlags)
   assert.ok(archiveLdFlags.includes(expectedCLinkFlags.join(" ")), archiveLdFlags)
   assert.ok(archiveLdFlags.includes(fixture.config.processObject), archiveLdFlags)
   assert.match(archiveLdFlags, /-Wl,--max-memory=268435456/)
@@ -212,14 +212,7 @@ test(
       [],
       "tar's runtime_fs imports must all come from the shared libc profile",
     )
-    for (const name of [
-      "cwd_route",
-      "getcwd",
-      "umask",
-      "path_open_mode",
-      "fd_filestat_ext",
-      "fd_filestat_set_mode",
-    ]) {
+    for (const name of ["umask", "path_open_mode", "fd_filestat_ext", "fd_filestat_set_mode"]) {
       assert.ok(runtimeFsImports.includes(name), `tar must import runtime_fs.${name}`)
     }
   },

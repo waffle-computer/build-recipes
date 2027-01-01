@@ -1,11 +1,11 @@
 import assert from "node:assert/strict"
 import { test } from "bun:test"
-import type { FamilyAcceptanceSession } from "../../../tools/family-acceptance.ts"
+import type { FamilyAcceptanceSession } from "../../../tools/acceptance/session.ts"
 import { withPackedFindutils } from "./packed-findutils.ts"
 
 const decoder = new TextDecoder()
 
-async function execInCwd(
+function execInCwd(
   session: FamilyAcceptanceSession,
   executable: string,
   argv: string[],
@@ -13,22 +13,13 @@ async function execInCwd(
   env: Record<string, string>,
   input = "",
 ) {
-  const stdin = session.filledPipe(input)
-  try {
-    return await session.exec({
-      executable,
-      argv,
-      cwd,
-      env,
-      fds: [
-        { child: 0, parent: stdin },
-        { child: 1, parent: 1 },
-        { child: 2, parent: 2 },
-      ],
-    })
-  } finally {
-    session.descriptors.close(stdin)
-  }
+  return session.exec({
+    executable,
+    argv,
+    cwd,
+    env,
+    stdin: input,
+  })
 }
 
 async function verifyCwdCase(
@@ -73,9 +64,6 @@ async function verifyCwdCase(
   assert.equal(xargsRel.exit.code, 0, decoder.decode(xargsRel.stderr))
   assert.equal(decoder.decode(xargsRel.stdout), "sub\nsub/hit.txt\n")
   assert.equal(decoder.decode(xargsRel.stderr), "")
-  assert.equal(xargsRel.launches.length, 2)
-  assert.equal(xargsRel.launches[1]?.cwd, cwd)
-  assert.deepEqual(xargsRel.launches[1]?.env, env)
 }
 
 async function verifyPackedFindutilsCases(session: FamilyAcceptanceSession) {

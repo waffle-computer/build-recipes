@@ -113,7 +113,7 @@ export const BLENDER_WEBGPU_UNAVAILABLE_MARKER =
  */
 export const BLENDER_ALLOWED_BACKGROUND_STDERR: readonly RegExp[] = [
   /^Unable to find the Python binary, the multiprocessing module may not be functional!\r?\n?/gm,
-  /^Traceback \(most recent call last\):\r?\n  File "\/usr\/share\/blender\/5\.2\/scripts\/modules\/addon_utils\.py", line \d+, in enable\r?\n(?:    [^\r\n]+\r?\n)+  File "\/usr\/share\/blender\/5\.2\/scripts\/addons_core\/bl_pkg\/__init__\.py", line \d+, in register\r?\n(?:    [^\r\n]+\r?\n)+(?:  File "\/(?:usr\/share\/blender\/5\.2\/scripts|Lib\/multiprocessing)\/[^\r\n]+\r?\n(?:    [^\r\n]+\r?\n)+)*ModuleNotFoundError: Unsupported platform for standard library module '_multiprocessing'\r?\n?/gm,
+  /^Traceback \(most recent call last\):\r?\n  File "\/usr\/share\/blender\/5\.2\/scripts\/modules\/addon_utils\.py", line \d+, in enable\r?\n(?:    [^\r\n]+\r?\n)+  File "\/usr\/share\/blender\/5\.2\/scripts\/addons_core\/bl_pkg\/__init__\.py", line \d+, in register\r?\n(?:    [^\r\n]+\r?\n)+(?:  File "\/(?:usr\/share\/blender\/5\.2\/scripts|usr\/local\/lib\/python3\.15\/multiprocessing)\/[^\r\n]+\r?\n(?:    [^\r\n]+\r?\n)+)*ModuleNotFoundError: Unsupported platform for standard library module '_multiprocessing'\r?\n?/gm,
 ]
 
 export interface ConsumerCommandSpec {
@@ -251,7 +251,7 @@ export const QUALIFICATION_POLICY_BY_FAMILY: Readonly<
         ],
         env: { HOME: "/tmp", TMPDIR: "/tmp", LANG: "C.UTF-8" },
         expectedStatus: 0,
-        expectedStdoutContains: `consumer-ok 5.2.6 LTS ${BLENDER_CONTRACT.resourcesMountPath} /Lib/os.py ${BLENDER_CONTRACT.resourcesMountPath}/site-packages/requests/__init__.py True`,
+        expectedStdoutContains: `consumer-ok 5.2.6 LTS ${BLENDER_CONTRACT.resourcesMountPath} /usr/local/lib/python3.15/os.py ${BLENDER_CONTRACT.resourcesMountPath}/site-packages/requests/__init__.py True`,
         allowedStderrPatterns: BLENDER_ALLOWED_BACKGROUND_STDERR,
         expect: {
           chromium: RUN_EXPECTATION,
@@ -426,6 +426,14 @@ export const QUALIFICATION_POLICY_BY_FAMILY: Readonly<
     argv: ["-V"],
     expectedStatus: 0,
     expectedStdout: "btop version: \x1b[1m1.4.5\x1b[0m\n",
+  }),
+  [FAMILY.FASTFETCH]: hostedRunPolicy({
+    family: FAMILY.FASTFETCH,
+    programId: FAMILY.FASTFETCH,
+    path: "/usr/bin/fastfetch",
+    argv: ["--version-raw"],
+    expectedStatus: 0,
+    expectedStdout: "2.73.1\n",
   }),
   [FAMILY.COREUTILS]: hostedRunPolicy({
     family: FAMILY.COREUTILS,

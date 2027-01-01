@@ -13,13 +13,12 @@ import {
 import { tmpdir } from "node:os"
 import { join, resolve } from "node:path"
 import { gunzipSync, gzipSync } from "node:zlib"
-import { createDeterministicTarGz } from "@waffle-os/runtime/tooling"
+import { createDeterministicTarGz, type ProgramPreparation } from "@waffle-os/runtime/tooling"
 import { stageThreadedFixture } from "./threads/threaded-fork-fixture.ts"
 import { admitProgramArtifacts } from "./program-admission.ts"
 import { wasiLibcNotices } from "./notices/library-notices.ts"
 import { CLEAN_PROGRAM_TEXT, SHORT_BUILD_ROOTS } from "./offline/build-paths-fixture.ts"
 import {
-  PYTHON_CANONICAL_ARGV0,
   PYTHON_PRODUCER_FILENAME,
   PYTHON_PRODUCER_SCHEMA,
   PYTHON_STDLIB_FILENAME,
@@ -33,9 +32,10 @@ import {
   writeCacheFileAtomic,
 } from "./runtime-bootstrap.ts"
 import {
-  createPinnedWafflifyPreparation,
+  createPinnedProgramPreparation,
   resolvePinnedWafflifyCli,
   verifyAndLoadInstalledSdk,
+  type ProgramPreparationById,
 } from "./wafflify-cli.ts"
 
 /** The tests run the Wasm optimizer, which can take seconds on a busy machine. */
@@ -158,7 +158,6 @@ function buildPythonProducerBytes(
   const tarSize = overrides.tarBytes ?? gunzipSync(stdlibTarGz).byteLength
   const descriptor: PythonStdlibDescriptor = {
     revision,
-    argv0: PYTHON_CANONICAL_ARGV0,
     compressedBytes: stdlibTarGz.byteLength,
     compressedSha256: createHash("sha256").update(stdlibTarGz).digest("hex"),
     tarBytes: tarSize,
@@ -170,7 +169,6 @@ function buildPythonProducerBytes(
     JSON.stringify({
       schema: PYTHON_PRODUCER_SCHEMA,
       revision,
-      argv0: PYTHON_CANONICAL_ARGV0,
       interpreterBytes: rawWasmBytes.byteLength,
       assets: {
         "python.wasm": createHash("sha256").update(rawWasmBytes).digest("hex"),
@@ -182,7 +180,7 @@ function buildPythonProducerBytes(
 
 function assertPythonAdmissionCases(
   sdk: Awaited<ReturnType<typeof verifyAndLoadInstalledSdk>>,
-  nativePrep: ReturnType<typeof createPinnedWafflifyPreparation>,
+  nativePrep: ProgramPreparationById,
   optimizerExecutable: string,
   scratch: string,
 ): void {
@@ -207,7 +205,7 @@ function assertPythonAdmissionCases(
     join(pyAssets, "python.wasm"),
     { profile: sdk.tooling.VerificationMode.None },
     producerFile,
-    { optimizerExecutable, prepare: nativePrep, emitReferences: false },
+    { optimizerExecutable, prepare: nativePrep("python"), emitReferences: false },
   )
 
   const pyFiles = [
@@ -294,10 +292,10 @@ function assertPythonAdmissionCases(
               target: "wasm32-wasip1",
               path: "/usr/bin/python",
               aliases: ["/usr/bin/python3", "/bin/python3"],
-              argv0: PYTHON_CANONICAL_ARGV0,
               wasm: "python.wasm",
               gzip: "python.wasm.gz",
               brotli: "python.wasm.br",
+              copies: [],
               derivation: "python-program.json",
               prepared: { ok: true },
             },
@@ -451,7 +449,7 @@ test("rejects missing, duplicate, non-stock and undeclared btop payloads before 
 
 function assertBtopAdmissionCases(
   sdk: Awaited<ReturnType<typeof verifyAndLoadInstalledSdk>>,
-  prepare: ReturnType<typeof createPinnedWafflifyPreparation>,
+  prepare: ProgramPreparationById,
   optimizerExecutable: string,
   scratch: string,
 ): void {
@@ -466,14 +464,16 @@ function assertBtopAdmissionCases(
   const admit = () =>
     admitProgramArtifacts(dist, { family: FAMILY.BTOP, recipeRoot, files, requireCompanions: true })
   const destination = join(dist, "btop.wasm")
-  const options = { optimizerExecutable, prepare, emitReferences: false }
+  const btopPreparation = prepare(FAMILY.BTOP)
+  const options = { optimizerExecutable, prepare: btopPreparation, emitReferences: false }
   sdk.tooling.stageProgram(join(scratch, "awk-raw.wasm"), destination, {}, undefined, options)
   expect(admit).toThrow(/supervised-thread/)
 
   const wasm = join(scratch, "thread.wasm")
-  stageThreadedFixture(wasm, destination, prepare, optimizerExecutable, 1024)
-  expect(admit).toThrow(/memory maximum/)
-  stageThreadedFixture(wasm, destination, prepare, optimizerExecutable)
+  expect(() =>
+    stageThreadedFixture(wasm, destination, btopPreparation, optimizerExecutable, 1024),
+  ).toThrow(/guest memory cap changed/)
+  stageThreadedFixture(wasm, destination, btopPreparation, optimizerExecutable)
   const admitted = admit()
   expect(admitted.payloads).toEqual([
     {
@@ -502,7 +502,88 @@ function guestWithText(text: string): Uint8Array {
   return Buffer.concat([minimalWasiClockGuest(), Buffer.from(wasmSection(11, payload))])
 }
 
+/**
+ * Two functions that can be on the stack in a fork, so that a list can split them. They differ, because the optimizer
+ * makes one of two that are the same.
+ */
+const TWO_FORKING_FUNCTIONS = `(module
+  (import "runtime_proc" "fork_reserve" (func $reserve (result i32)))
+  (import "wafflify" "suspend" (func $suspend (param i32 i32) (result i32)))
+  (import "runtime_proc" "fork_resume" (func $resume (result i32)))
+  (global $sp (mut i32) (i32.const 65536))
+  (memory (export "memory") 2 4096)
+  (func (export "stack") (param i32) (result i32) (global.set $sp (local.get 0)) (global.get $sp))
+  (func $rare (export "rare") (global.set $sp (call $suspend (call $reserve) (call $resume))))
+  (func $_start (export "_start") (drop (call $suspend (call $reserve) (call $resume)))))`
+
 describe("raw-object program admission", () => {
+  test("binds files of copies for fork to the bytes in their program's derivation", async () => {
+    const lock = readCommittedSdkLock(REPO_ROOT)
+    const sdk = await verifyAndLoadInstalledSdk(REPO_ROOT, lock, { cacheDir: SDK_CACHE_DIR })
+    const cli = await resolvePinnedWafflifyCli(lock, sdk.tooling, { cacheDir: SDK_CACHE_DIR })
+    const scratch = mkdtempSync(join(tmpdir(), "waffle-admit-copies-"))
+    try {
+      const optimizerExecutable = await resolvePinnedOptimizer(sdk, scratch)
+      const preparation = await sdk.tooling.loadWafflifyPreparation()
+      const packing = await sdk.tooling.loadProgramPacking()
+      const raw = join(scratch, "dash-raw.wasm")
+      const flags = ["-", "-g", "--enable-bulk-memory", "--emit-target-features", "-o", raw]
+      execFileSync(optimizerExecutable, flags, { input: TWO_FORKING_FUNCTIONS })
+      const directory = join(scratch, "dash")
+      mkdirSync(directory)
+      const destination = join(directory, "dash.wasm")
+      const stage = (prepare: ProgramPreparation) =>
+        sdk.tooling.stageProgram(raw, destination, { forkProfile: "continuation" }, undefined, {
+          optimizerExecutable,
+          prepare,
+          emitReferences: false,
+        })
+      const program = ["dash.wasm", "dash-program.json"]
+      const copies = ["dash.fork.wasm", "dash.fork-rest.wasm"]
+      const admit = (files: readonly string[]) =>
+        admitProgramArtifacts(directory, { family: FAMILY.DASH, files, requireCompanions: true })
+
+      stage(preparation)
+      expect(() => admit(program)).toThrow(/prepared but not packed/)
+
+      const pinned = await createPinnedProgramPreparation(cli.executablePath, sdk.tooling, {
+        expectedBinarySha256: cli.binarySha256,
+      })
+      expect(() => stage(pinned("dash", ["_start", "gone"]))).toThrow(
+        /usual forks of dash names functions that it doesn't have: gone/,
+      )
+
+      stage(packing(preparation, { id: "dash", usualForks: ["_start"], insideBytes: 0 }))
+      const admitted = admit(program.concat(copies))
+      expect(admitted.programs.map(({ id }) => id)).toEqual(["dash"])
+      expect(admitted.programs[0]!.copies.map((file) => file.wasmPath)).toEqual(copies)
+      expect(admitted.files).toContain("dash.fork-rest.wasm.br")
+      expect(() => admit(program.concat("dash.fork.wasm"))).toThrow(
+        /Missing declared file of copies: dash\.fork-rest\.wasm/,
+      )
+
+      const usual = readFileSync(join(directory, "dash.fork.wasm"))
+      writeFileSync(
+        join(directory, "dash.fork.wasm"),
+        readFileSync(join(directory, "dash.fork-rest.wasm")),
+      )
+      expect(() => admit(program.concat(copies))).toThrow(/differs from the derivation/)
+      writeFileSync(join(directory, "dash.fork.wasm"), usual)
+      rmSync(join(directory, "dash.fork.wasm.gz"))
+      expect(() => admit(program.concat(copies))).toThrow(
+        /Missing required program companion: dash\.fork\.wasm\.gz/,
+      )
+
+      stage(packing(preparation, { id: "dash" }))
+      expect(copies.filter((file) => existsSync(join(directory, file)))).toEqual([])
+      for (const file of copies) writeFileSync(join(directory, file), usual)
+      expect(() => admit(program.concat(copies))).toThrow(/Orphan file of copies/)
+    } finally {
+      cli.dispose()
+      rmSync(scratch, { recursive: true, force: true })
+    }
+  })
+
   test("refuses a path of the build machine, and admits guest paths that look like one", async () => {
     const lock = readCommittedSdkLock(REPO_ROOT)
     const sdk = await verifyAndLoadInstalledSdk(REPO_ROOT, lock, { cacheDir: SDK_CACHE_DIR })
@@ -511,7 +592,7 @@ describe("raw-object program admission", () => {
     const originalHome = process.env.CARGO_HOME
     try {
       const optimizerExecutable = await resolvePinnedOptimizer(sdk, scratch)
-      const prepare = createPinnedWafflifyPreparation(resolved.executablePath, sdk.tooling, {
+      const prepare = await createPinnedProgramPreparation(resolved.executablePath, sdk.tooling, {
         expectedBinarySha256: resolved.binarySha256,
       })
       const stage = (name: string, text: string) => {
@@ -519,7 +600,8 @@ describe("raw-object program admission", () => {
         const raw = join(scratch, `${name}-raw.wasm`)
         mkdirSync(directory)
         writeFileSync(raw, guestWithText(text))
-        const options = { optimizerExecutable, prepare, emitReferences: false }
+        const btopPreparation = prepare(FAMILY.BTOP)
+        const options = { optimizerExecutable, prepare: btopPreparation, emitReferences: false }
         sdk.tooling.stageProgram(raw, join(directory, "awk.wasm"), {}, undefined, options)
         const files = ["awk.wasm", "awk-program.json"]
         return () => admitProgramArtifacts(directory, { family: "awk", files })
@@ -555,9 +637,13 @@ describe("raw-object program admission", () => {
     const scratch = mkdtempSync(join(tmpdir(), "waffle-admit-test-"))
     try {
       const optimizerExecutable = await resolvePinnedOptimizer(sdk, scratch)
-      const nativePrep = createPinnedWafflifyPreparation(resolved.executablePath, sdk.tooling, {
-        expectedBinarySha256: resolved.binarySha256,
-      })
+      const nativePrep = await createPinnedProgramPreparation(
+        resolved.executablePath,
+        sdk.tooling,
+        {
+          expectedBinarySha256: resolved.binarySha256,
+        },
+      )
 
       const pkgDir = join(scratch, "pkg")
       const distDir = join(pkgDir, "dist")
@@ -570,7 +656,12 @@ describe("raw-object program admission", () => {
         stagedPath,
         { profile: sdk.tooling.VerificationMode.None },
         undefined,
-        { optimizerExecutable, prepare: nativePrep, emitReferences: false, emitSymbols: true },
+        {
+          optimizerExecutable,
+          prepare: nativePrep("awk"),
+          emitReferences: false,
+          emitSymbols: true,
+        },
       )
       writeFileSync(join(distDir, "THIRD_PARTY_NOTICES.txt"), wasiLibcNotices(), "utf8")
       writeFileSync(
@@ -599,7 +690,7 @@ describe("raw-object program admission", () => {
       mkdirSync(gitDir)
       sdk.tooling.stageProgram(rawPath, join(gitDir, "git.wasm"), {}, undefined, {
         optimizerExecutable,
-        prepare: nativePrep,
+        prepare: nativePrep("git", []),
         emitReferences: false,
       })
       expect(() =>
@@ -741,7 +832,7 @@ describe("raw-object program admission", () => {
         join(flatDir, "awk.wasm"),
         { profile: sdk.tooling.VerificationMode.None },
         undefined,
-        { optimizerExecutable, prepare: nativePrep, emitReferences: false },
+        { optimizerExecutable, prepare: nativePrep("awk"), emitReferences: false },
       )
       writeFileSync(join(flatDir, "stray-extra.txt"), "unlisted\n")
       expect(() =>
@@ -768,7 +859,12 @@ describe("raw-object program admission", () => {
         join(echoDir, "dist", "echo.wasm"),
         { profile: sdk.tooling.VerificationMode.None },
         undefined,
-        { optimizerExecutable, prepare: nativePrep, emitReferences: false, emitSymbols: false },
+        {
+          optimizerExecutable,
+          prepare: nativePrep("echo"),
+          emitReferences: false,
+          emitSymbols: false,
+        },
       )
       writeFileSync(join(echoDir, "dist", "THIRD_PARTY_NOTICES.txt"), wasiLibcNotices(), "utf8")
       expect(() =>
@@ -847,14 +943,14 @@ describe("raw-object program admission", () => {
         join(depAwk, "dist", "awk.wasm"),
         { profile: sdk.tooling.VerificationMode.None },
         undefined,
-        { optimizerExecutable, prepare: nativePrep, emitReferences: false },
+        { optimizerExecutable, prepare: nativePrep("awk"), emitReferences: false },
       )
       sdk.tooling.stageProgram(
         rawPath,
         join(depGrep, "dist", "grep.wasm"),
         { profile: sdk.tooling.VerificationMode.None },
         undefined,
-        { optimizerExecutable, prepare: nativePrep, emitReferences: false },
+        { optimizerExecutable, prepare: nativePrep("grep"), emitReferences: false },
       )
       writeFileSync(
         join(depAwk, "package-artifacts.json"),
