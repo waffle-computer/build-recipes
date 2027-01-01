@@ -42,7 +42,11 @@ import {
   familyUpstream,
   isCompiledFamily,
 } from "../tools/notices/compiled-sources.ts"
-import { publicBytes, publicFilename } from "../tools/notices/public-notices.ts"
+import {
+  publicBytes,
+  publicFilename,
+  type ReleasedSource,
+} from "../tools/notices/public-notices.ts"
 import { withCargoHome } from "../tools/offline/build-paths.ts"
 import {
   assertFamilySourcesCommitted,
@@ -269,7 +273,7 @@ function copyPublicAndBuildSpdx(
   packageRoot: string,
   admitted: ReturnType<typeof admitProgramArtifacts>,
   publicDir: string,
-  releaseTag: string | undefined,
+  source: ReleasedSource,
 ): {
   readonly publicFiles: FamilyBundlePublicFile[]
   readonly spdx: ReturnType<typeof collectFamilySpdxClosure>
@@ -293,7 +297,7 @@ function copyPublicAndBuildSpdx(
     if (base.endsWith(".sizes.json") || base.endsWith(".source.json")) continue
     const bytes = readFileSync(resolve(packageRoot, relPath))
     recordPublic(
-      publicBytes(family, relPath, bytes, releaseTag),
+      publicBytes(family, relPath, bytes, source),
       relPath,
       publicFilename(family, relPath),
     )
@@ -572,7 +576,7 @@ async function main(): Promise<void> {
       packageRoot,
       admitted,
       publicDir,
-      releaseTag,
+      { repoRoot: REPO_ROOT, sourceCommit, releaseTag },
     )
     gates.push({ name: `${args.family}:spdx-closure`, passed: true })
 

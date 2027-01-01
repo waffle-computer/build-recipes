@@ -580,6 +580,7 @@ async function runFullFamilyPipelineEndToEnd(): Promise<void> {
     runGit(testRepo, ["commit", "-q", "-m", "test: bind synthetic python template pin"])
     const sourceCommit = runGit(testRepo, ["rev-parse", "HEAD"])
     runGit(testRepo, ["tag", "-a", RELEASE_TAG, "-m", "Waffle E2E test release"])
+    const releasedSource = { repoRoot: testRepo, sourceCommit, releaseTag: RELEASE_TAG }
     // Advance main by an unrelated docs commit so dispatchCommit !== sourceCommit (tag behind main).
     writeFileSync(join(testRepo, "README.md"), "# docs ahead of tag\n")
     runGit(testRepo, ["add", "README.md"])
@@ -760,7 +761,7 @@ async function runFullFamilyPipelineEndToEnd(): Promise<void> {
 
       const noticeName = `${family}-NOTICES.txt`
       const notices = family === FAMILY.BTOP ? btopNotices() : wasiLibcNotices()
-      writeFileSync(join(publicDir, noticeName), sourceDirections(family, RELEASE_TAG) + notices)
+      writeFileSync(join(publicDir, noticeName), sourceDirections(family, releasedSource) + notices)
       publicList.push([`dist/THIRD_PARTY_NOTICES.txt`, noticeName])
 
       const licenseMeta = FAMILY_LICENSE_METADATA[family]
