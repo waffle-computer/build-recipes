@@ -29,7 +29,7 @@ test("awk source receipt is pinned to the authoritative archive", () => {
 
 test("WASI build retains real setjmp and uses the shared verifier before name stripping", () => {
   const build = readFileSync(resolve(root, "scripts/build-awk.ts"), "utf8")
-  assert.ok(build.includes("wasiBuildConfiguration(familyRecipe, { profile: true })"))
+  assert.ok(build.includes("programBuildConfiguration(familyRecipe, { profile: true })"))
   assert.ok(build.includes("withPinnedProgramPreparation"))
   assert.ok(build.includes("emitReferences: false"))
 })

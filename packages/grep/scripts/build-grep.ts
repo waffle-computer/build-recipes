@@ -9,13 +9,13 @@ import {
   runtimeBuildInputs,
   stageProgram,
   verifyWasiGuest,
-  wasiBuildConfiguration,
   wasiSysrootCommand,
   wasiTarget,
   type WasiBuildRecipe,
 } from "@waffle-os/runtime/tooling"
 import { cPathMap } from "../../../tools/offline/build-paths.ts"
 import { familyUpstream, verifyCompiledNotices } from "../../../tools/notices/compiled-sources.ts"
+import { programBuildConfiguration } from "../../../tools/threads/program-stack.ts"
 import { FAMILY } from "../../../tools/release-schema.ts"
 import { withPinnedProgramPreparation } from "../../../tools/wafflify-cli.ts"
 
@@ -189,7 +189,7 @@ function buildWasi(
   execute: Execute,
   verifier: typeof verifyWasiGuest,
 ): { guest: string; sdk: string; identity: string; sysroot: string; linker: string } {
-  const config = wasiBuildConfiguration(recipe, { profile: true })
+  const config = programBuildConfiguration(recipe, { profile: true })
   const [command, args] = wasiSysrootCommand(recipe)
   execute(command, args, { cwd: recipe.root })
   const guest = resolve(releaseDir, "grep.wasm")

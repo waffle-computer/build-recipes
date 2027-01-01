@@ -16,7 +16,6 @@ import { pathToFileURL } from "node:url"
 import {
   stageProgram,
   verifyWasiGuest,
-  wasiBuildConfiguration,
   wasiBuildEnvironment,
   wasiTarget,
   type ProgramPreparation,
@@ -31,6 +30,7 @@ import {
 } from "../../../tools/linked-artifacts.ts"
 import { DIFFUTILS_PROGRAM_IDS, FAMILY } from "../../../tools/release-schema.ts"
 import { readOrDownloadPinnedArchive } from "../../../tools/offline/archive-download.ts"
+import { programBuildConfiguration } from "../../../tools/threads/program-stack.ts"
 import { withPinnedProgramPreparation } from "../../../tools/wafflify-cli.ts"
 import {
   buildRoot,
@@ -45,9 +45,6 @@ import {
 import { generateDiffutilsNotices } from "./notices.ts"
 
 export { packageRoot, source, workspaceRoot } from "./build-config.ts"
-// sdiff keeps its 64 KiB editor buffer in the main stack frame. Leave the
-// usual 64 KiB for its other locals and the functions it calls.
-const SDIFF_STACK_BYTES = 128 * 1024
 const RAW_FOLDER = "raw"
 const receipt = resolve(source, ".waffle-source")
 const sourceIdentity = sourceLock.upstream.archiveSha256
@@ -116,7 +113,7 @@ function routeBuilds(recipe: WasiBuildRecipe, root: string) {
       return {
         route,
         directory: resolve(root, route.id),
-        config: wasiBuildConfiguration(recipe, profile),
+        config: programBuildConfiguration(recipe, profile),
         inherited: wasiBuildEnvironment(recipe, ".build/diffutils", profile),
       }
     },
@@ -162,14 +159,9 @@ function buildRoute({ route, directory, config, inherited }: RouteBuild, execute
   execute("make", ["-C", resolve(directory, "lib"), "-j2"], makeOptions)
   // Automake does not relink existing executables when only LDFLAGS changes.
   for (const name of route.commands) rmSync(resolve(directory, "src", name), { force: true })
-  const targets = [
-    "-C",
-    resolve(directory, "src"),
-    "-j2",
-    `--eval=sdiff: private LDFLAGS += -Wl,-z,stack-size=${SDIFF_STACK_BYTES}`,
-    "paths.h",
-    "version.h",
-  ].concat(route.commands)
+  const targets = ["-C", resolve(directory, "src"), "-j2", "paths.h", "version.h"].concat(
+    route.commands,
+  )
   execute("make", targets, makeOptions)
 }
 
@@ -224,7 +216,7 @@ function stageGuest(
 
 export async function stageDiffutils() {
   mkdirSync(resolve(packageRoot, "dist"), { recursive: true })
-  const config = wasiBuildConfiguration(familyRecipe, { profile: true })
+  const config = programBuildConfiguration(familyRecipe, { profile: true })
   const programs = await withPinnedProgramPreparation((prepare) =>
     Object.fromEntries(
       DIFFUTILS_PROGRAM_IDS.map((name) => [name, stageGuest(name, config.sdk, prepare(name))]),

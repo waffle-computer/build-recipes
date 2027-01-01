@@ -1,6 +1,6 @@
 {
   "revision": "5739fd79bcfc75ba7526773d0cf634521f8aca3c",
-  "fixtureSha256": "8cc8312036f39fa539039c2fd49133d042494b235df3439be5fb2e7f1bb2dc8f",
+  "fixtureSha256": "b621e5016e586dd600120a3125fccbd53d0acf75f7892b33afac47d9fb620ffa",
   "cases": {
     "exit from nested BEGIN expression": {
       "exit": 9,
@@ -23,6 +23,18 @@
     "END exit replaces BEGIN exit": {
       "exit": 5,
       "stdout": "end\n",
+      "stderr": "",
+      "files": {}
+    },
+    "function that calls itself 500 times": {
+      "exit": 0,
+      "stdout": "500\n",
+      "stderr": "",
+      "files": {}
+    },
+    "function whose arguments call it again": {
+      "exit": 0,
+      "stdout": "253\n",
       "stderr": "",
       "files": {}
     },

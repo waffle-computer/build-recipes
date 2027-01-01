@@ -1,6 +1,6 @@
 # awk compatibility
 
-Both the native reference and the Wasm program compile the same unmodified One True Awk 20260426 archive. The 43 [reference examples](../tests/awk-cases.ts) cover field selection, separators, regular expressions, arithmetic, arrays, functions, substitutions, CSV, multiple files, exits and diagnostics. Both the Node WASI command runner and Waffle replay them. They also check relative paths with a missing or misleading `PWD`.
+Both the native reference and the Wasm program compile the same unmodified One True Awk 20260426 archive. The 45 [reference examples](../tests/awk-cases.ts) cover field selection, separators, regular expressions, arithmetic, arrays, functions, substitutions, CSV, multiple files, exits and diagnostics. Both the Node WASI command runner and Waffle replay them. They also check relative paths with a missing or misleading `PWD`.
 
 ## Commands and pipes
 

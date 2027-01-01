@@ -372,6 +372,171 @@
       ]
     },
     {
+      "name": "-r goes through 50 folders in each other",
+      "definition": "a9b4396c6fae3c6c401208a38acdfa17fce2bd7d39a66dd29add3910dc3fd72e",
+      "run": [
+        {
+          "argv": ["gzip", "-r", "tree"],
+          "status": 0,
+          "stdout": "",
+          "stderr": ""
+        },
+        {
+          "argv": ["gunzip", "-r", "tree"],
+          "status": 0,
+          "stdout": "",
+          "stderr": ""
+        }
+      ],
+      "files": [
+        ["tree", "directory 755 time 1767323045000000000"],
+        ["tree/d", "directory 755 time 1767323045000000000"],
+        ["tree/d/d", "directory 755 time 1767323045000000000"],
+        ["tree/d/d/d", "directory 755 time 1767323045000000000"],
+        ["tree/d/d/d/d", "directory 755 time 1767323045000000000"],
+        ["tree/d/d/d/d/d", "directory 755 time 1767323045000000000"],
+        ["tree/d/d/d/d/d/d", "directory 755 time 1767323045000000000"],
+        ["tree/d/d/d/d/d/d/d", "directory 755 time 1767323045000000000"],
+        ["tree/d/d/d/d/d/d/d/d", "directory 755 time 1767323045000000000"],
+        ["tree/d/d/d/d/d/d/d/d/d", "directory 755 time 1767323045000000000"],
+        ["tree/d/d/d/d/d/d/d/d/d/d", "directory 755 time 1767323045000000000"],
+        ["tree/d/d/d/d/d/d/d/d/d/d/d", "directory 755 time 1767323045000000000"],
+        ["tree/d/d/d/d/d/d/d/d/d/d/d/d", "directory 755 time 1767323045000000000"],
+        ["tree/d/d/d/d/d/d/d/d/d/d/d/d/d", "directory 755 time 1767323045000000000"],
+        ["tree/d/d/d/d/d/d/d/d/d/d/d/d/d/d", "directory 755 time 1767323045000000000"],
+        ["tree/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d", "directory 755 time 1767323045000000000"],
+        ["tree/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d", "directory 755 time 1767323045000000000"],
+        ["tree/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d", "directory 755 time 1767323045000000000"],
+        ["tree/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d", "directory 755 time 1767323045000000000"],
+        ["tree/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d", "directory 755 time 1767323045000000000"],
+        ["tree/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d", "directory 755 time 1767323045000000000"],
+        [
+          "tree/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d",
+          "directory 755 time 1767323045000000000"
+        ],
+        [
+          "tree/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d",
+          "directory 755 time 1767323045000000000"
+        ],
+        [
+          "tree/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d",
+          "directory 755 time 1767323045000000000"
+        ],
+        [
+          "tree/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d",
+          "directory 755 time 1767323045000000000"
+        ],
+        [
+          "tree/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d",
+          "directory 755 time 1767323045000000000"
+        ],
+        [
+          "tree/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d",
+          "directory 755 time 1767323045000000000"
+        ],
+        [
+          "tree/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d",
+          "directory 755 time 1767323045000000000"
+        ],
+        [
+          "tree/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d",
+          "directory 755 time 1767323045000000000"
+        ],
+        [
+          "tree/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d",
+          "directory 755 time 1767323045000000000"
+        ],
+        [
+          "tree/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d",
+          "directory 755 time 1767323045000000000"
+        ],
+        [
+          "tree/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d",
+          "directory 755 time 1767323045000000000"
+        ],
+        [
+          "tree/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d",
+          "directory 755 time 1767323045000000000"
+        ],
+        [
+          "tree/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d",
+          "directory 755 time 1767323045000000000"
+        ],
+        [
+          "tree/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d",
+          "directory 755 time 1767323045000000000"
+        ],
+        [
+          "tree/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d",
+          "directory 755 time 1767323045000000000"
+        ],
+        [
+          "tree/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d",
+          "directory 755 time 1767323045000000000"
+        ],
+        [
+          "tree/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d",
+          "directory 755 time 1767323045000000000"
+        ],
+        [
+          "tree/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d",
+          "directory 755 time 1767323045000000000"
+        ],
+        [
+          "tree/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d",
+          "directory 755 time 1767323045000000000"
+        ],
+        [
+          "tree/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d",
+          "directory 755 time 1767323045000000000"
+        ],
+        [
+          "tree/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d",
+          "directory 755 time 1767323045000000000"
+        ],
+        [
+          "tree/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d",
+          "directory 755 time 1767323045000000000"
+        ],
+        [
+          "tree/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d",
+          "directory 755 time 1767323045000000000"
+        ],
+        [
+          "tree/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d",
+          "directory 755 time 1767323045000000000"
+        ],
+        [
+          "tree/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d",
+          "directory 755 time 1767323045000000000"
+        ],
+        [
+          "tree/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d",
+          "directory 755 time 1767323045000000000"
+        ],
+        [
+          "tree/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d",
+          "directory 755 time 1767323045000000000"
+        ],
+        [
+          "tree/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d",
+          "directory 755 time 1767323045000000000"
+        ],
+        [
+          "tree/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d",
+          "directory 755 time 1767323045000000000"
+        ],
+        [
+          "tree/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d",
+          "directory 755"
+        ],
+        [
+          "tree/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/file",
+          "file 644 time 1767323045000000000 \"waffles with syrup\\n\""
+        ]
+      ]
+    },
+    {
       "name": "odd names",
       "definition": "7c0fcfeaf5eb948685e0732f91e48deb6d873e3c5b5837f4f165f5db07b5189a",
       "run": [
