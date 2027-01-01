@@ -1,4 +1,5 @@
 import { expect, test } from "bun:test"
+import { spawnSync } from "node:child_process"
 import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
@@ -234,3 +235,17 @@ test("provision-wasi-libc --download-all includes source, C sysroots, and C++ sy
   expect(assetNames).toContain(pin.cxxSysroots[wasiTarget].asset)
   expect(assetNames).toContain(pin.cxxSysroots[WASI_THREADS_TARGET].asset)
 })
+
+test("a family bundle refuses a C library of one's own", () => {
+  const result = spawnSync(
+    process.execPath,
+    [join(import.meta.dirname, "build-family.ts"), "dash"],
+    {
+      encoding: "utf8",
+      env: { ...process.env, WAFFLE_DEV_SYSROOT: "/own/sysroots" },
+      timeout: 60_000,
+    },
+  )
+  expect(result.status).toBe(1)
+  expect(result.stderr).toContain("Unset WAFFLE_DEV_SYSROOT")
+}, 70_000)

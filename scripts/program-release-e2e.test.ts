@@ -1084,7 +1084,6 @@ async function runFullFamilyPipelineEndToEnd(): Promise<void> {
           expectedRunAttempt: runAttempt,
           expectedSourceCommit: outputs.source_commit!,
           expectedSdkLockSha256: outputs.sdk_lock_sha256!,
-          expectedReleaseTag: outputs.tag!,
           resolveUpstreamArchives: (family) => fakeUpstreamArchives.get(family) ?? [],
         }),
       /missing required probes: tar\/smoke/,
@@ -1107,7 +1106,6 @@ async function runFullFamilyPipelineEndToEnd(): Promise<void> {
       expectedRunAttempt: runAttempt,
       expectedSourceCommit: outputs.source_commit!,
       expectedSdkLockSha256: outputs.sdk_lock_sha256!,
-      expectedReleaseTag: outputs.tag!,
       resolveUpstreamArchives: (family) => fakeUpstreamArchives.get(family) ?? [],
     })
     expect(assembled.families).toEqual(CANONICAL_FAMILIES)

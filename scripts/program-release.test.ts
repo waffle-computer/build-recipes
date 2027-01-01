@@ -1030,7 +1030,6 @@ async function runAssemblyDeterminismAndTamperChecks(): Promise<void> {
       expectedRunAttempt: "1",
       expectedSourceCommit: sourceCommit,
       expectedSdkLockSha256: sdkLockSha256,
-      expectedReleaseTag: "programs-v0.0.99",
       skipTagCheckoutCheck: true,
       sourceCommitOverride: sourceCommit,
     })
@@ -1068,7 +1067,6 @@ async function runAssemblyDeterminismAndTamperChecks(): Promise<void> {
       expectedRunAttempt: "3",
       expectedSourceCommit: sourceCommit,
       expectedSdkLockSha256: sdkLockSha256,
-      expectedReleaseTag: "programs-v0.0.99",
       skipTagCheckoutCheck: true,
       sourceCommitOverride: sourceCommit,
     }
@@ -1134,7 +1132,6 @@ async function runAssemblyDeterminismAndTamperChecks(): Promise<void> {
           expectedRunAttempt: "3",
           expectedSourceCommit: sourceCommit,
           expectedSdkLockSha256: sdkLockSha256,
-          expectedReleaseTag: "programs-v0.0.99",
           skipTagCheckoutCheck: true,
           sourceCommitOverride: sourceCommit,
           hardwareRequirement: () => ({
