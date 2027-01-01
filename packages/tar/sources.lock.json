@@ -9,7 +9,7 @@
       "archive": "https://github.com/libarchive/libarchive/releases/download/v3.8.11/libarchive-3.8.11.tar.xz",
       "archiveSha256": "a3dc0872b1b39da34dc18ef1b944f0f11ffd37425d70ae04be679279f1cf43d2",
       "archiveBytes": 6754236,
-      "spdx": "BSD-2-Clause AND BSD-3-Clause AND CC0-1.0",
+      "spdx": "BSD-2-Clause AND BSD-3-Clause AND CC0-1.0 AND ISC AND 0BSD",
       "selectedLicenseBranches": {
         "libarchive/archive_blake2*": "CC0-1.0 (selected from CC0-1.0 OR OpenSSL OR Apache-2.0)",
         "libarchive/archive_parse_date.c": "Public Domain (no copyright)"
@@ -22,6 +22,6 @@
     "path": "patches/wasi.patch",
     "sha256": "1b18b6e71f10e44b2af91677e7d6e1bfc9f7950c1fac7976922e83e13ffdc942"
   },
-  "spdxClosure": "BSD-2-Clause AND BSD-3-Clause AND CC0-1.0 AND Zlib AND Apache-2.0 WITH LLVM-exception AND Apache-2.0 AND MIT",
+  "spdxClosure": "BSD-2-Clause AND BSD-3-Clause AND CC0-1.0 AND ISC AND 0BSD AND Zlib AND Apache-2.0 WITH LLVM-exception AND Apache-2.0 AND MIT",
   "adaptation": "Pinned upstream libarchive 3.8.11 (bsdtar) statically linked with the shared static zlib from packages/static-libs on Waffle's shared patched wasi-libc sysroot with no per-program cwd override. File modes, ownership and the umask come from that shared libc. WASI adaptations implement directory fd duplication via openat(fd, \".\"), surface deferred mode fixup errors honestly, propagate ENOTSUP on unsupported SUID/SGID/file-sticky bits under -p, and reject unsupported ownership, ACL/xattr/fflag/chroot metadata flags, special device/FIFO/socket nodes, and external compression filters explicitly."
 }
