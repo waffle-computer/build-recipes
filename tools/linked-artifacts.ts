@@ -120,6 +120,7 @@ export const LINKED_ARTIFACTS: readonly LinkedRoute[] = [
     target: wasiTarget,
   },
   { id: "grep-freebsd-c", packageName: "grep", commands: ["grep"], target: wasiTarget },
+  { id: "gzip-gnu-c", packageName: FAMILY.GZIP, commands: [FAMILY.GZIP], target: wasiTarget },
   { id: "awk-onetrueawk-c", packageName: "awk", commands: ["awk"], target: wasiTarget },
   {
     id: "diffutils-gnu-c",
