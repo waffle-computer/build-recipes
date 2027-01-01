@@ -29,6 +29,7 @@ import { readOrDownloadPinnedArchive } from "../../../tools/offline/archive-down
 import { withPinnedProgramPreparation } from "../../../tools/wafflify-cli.ts"
 import {
   buildDirectory,
+  configureOptions,
   familyRecipe,
   packageRoot,
   releaseDirectory,
@@ -40,12 +41,8 @@ import {
 import { generateDiffutilsNotices } from "./notices.ts"
 
 export { packageRoot, source, workspaceRoot } from "./build-config.ts"
-const patch = resolve(packageRoot, "patches/gnu-wasi.patch")
 const receipt = resolve(source, ".waffle-source")
-const sourceIdentity = createHash("sha256")
-  .update(sourceLock.upstream.archiveSha256)
-  .update(readFileSync(patch))
-  .digest("hex")
+const sourceIdentity = sourceLock.upstream.archiveSha256
 
 export type Execute = (
   command: string,
@@ -83,9 +80,6 @@ export async function prepareDiffutilsSource() {
   writeFileSync(archive, bytes)
   try {
     execFileSync("tar", ["-xJf", archive, "--strip-components=1", "-C", scratch])
-    execFileSync("patch", ["--batch", "--forward", "-p1", "-d", scratch], {
-      input: readFileSync(patch),
-    })
     verifyNotices(scratch)
     mkdirSync(dirname(source), { recursive: true })
     renameSync(scratch, source)
@@ -139,19 +133,14 @@ export async function buildDiffutils(options: DiffutilsBuildOptions = {}) {
     LDFLAGS: ldFlags,
   }
   const env = { ...inherited, ...flags }
-  openBuildDirectory(activeBuildDir, { ...flags, source: sourceIdentity })
-  execute(
-    resolve(source, "configure"),
-    [
-      "--host=wasm32-wasip1",
-      "--disable-nls",
-      "--disable-rpath",
-      "--without-libiconv-prefix",
-      "--without-libintl-prefix",
-      "gl_cv_func_strcasecmp_works=yes",
-    ],
-    { cwd: activeBuildDir, env, stdio: "inherit" },
-  )
+  // GNU configure tries to execute this test even when cross-compiling.
+  const args = ["--host=wasm32-wasip1", "gl_cv_func_strcasecmp_works=yes"].concat(configureOptions)
+  openBuildDirectory(activeBuildDir, {
+    ...flags,
+    source: sourceIdentity,
+    configure: args.join(" "),
+  })
+  execute(resolve(source, "configure"), args, { cwd: activeBuildDir, env, stdio: "inherit" })
   execute("make", ["-C", resolve(activeBuildDir, "lib"), "-j2"], {
     cwd: workspaceRoot,
     env,

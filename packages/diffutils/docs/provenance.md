@@ -6,6 +6,6 @@ The release bundles Gnulib under `lib/`. The invocation of `gnulib-tool` in `lib
 
 GNU diffutils was selected because it implements the actual workflows agents already use. The command survey recorded 1,074 `diff` uses in 468 sessions and 927 `cmp` uses in 437 sessions. The maintained uutils Rust alternative was inspected at v0.6.0, commit `815ed7d8de89a236e5f636749f80a5b061017521`. Its argument parser and file driver lacked the required recursive, new-file, and whitespace modes, so using it would have meant writing those parts locally.
 
-`patches/gnu-wasi.patch` is the only change to upstream source. It provides explicit WASI behavior for unsupported process creation, signal handling, timezone refresh, descriptor limits, and setjmp-based locale recovery. The diff algorithms, output formatters, option parsing, directory traversal, and byte comparison code remain GNU's implementation.
+Configure uses `ac_cv_path_PR_PROGRAM=pr` so that the guest shell finds `pr` on its search path. The shared process profile provides `popen` and `pclose`. It has no `fork`, so GNU diff uses its own pipe through the shell.
 
 The TypeScript build, packaging, test, and catalog files are original Waffle adapters. They are licensed under the package MIT license. The build disables NLS, links Waffle's `waffle-process.o` profile, optimizes for size with `-Oz`, caps guest memory at 256 MiB, removes Wasm name sections, and emits Brotli quality 11 artifacts. It builds only the `diff` and `cmp` targets.
