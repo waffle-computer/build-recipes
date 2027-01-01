@@ -24,7 +24,12 @@ import {
   PYTHON_STDLIB_FILENAME,
   type PythonStdlibDescriptor,
 } from "./payloads/python-descriptor.ts"
-import { FAMILY, RELEASE_SCHEMA_VERSION, validateReleaseCatalog } from "./release-schema.ts"
+import {
+  BASE_FAMILIES,
+  FAMILY,
+  RELEASE_SCHEMA_VERSION,
+  validateReleaseCatalog,
+} from "./release-schema.ts"
 import {
   readCacheFileSafe,
   readCommittedSdkLock,
@@ -279,7 +284,7 @@ function assertPythonAdmissionCases(
         copyleftOptInFamilies: ["diffutils", "git-wasi"],
         families: [{ family: "python", category: "permissive", expression: "PSF-2.0" }],
       },
-      baseFamilies: ["coreutils", "findutils", "grep", "ripgrep", "sed"],
+      baseFamilies: BASE_FAMILIES,
       families: [
         {
           name: "python",

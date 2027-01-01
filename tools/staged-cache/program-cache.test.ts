@@ -205,6 +205,7 @@ describe("staged program cache keys and snapshots", () => {
     expect(stagedProgramFamilies).toContain(FAMILY.FILE)
     expect(stagedProgramFamilies).toContain(FAMILY.GZIP)
     expect(stagedProgramFamilies).toContain(FAMILY.PATCH)
+    expect(stagedProgramFamilies).toContain(FAMILY.SED)
     expect(stagedProgramFamilies).toContain(FAMILY.SQLITE3)
     // Coreutils has a staged cache of its own.
     assert.deepEqual(

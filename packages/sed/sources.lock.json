@@ -1,0 +1,13 @@
+{
+  "schemaVersion": 1,
+  "upstream": {
+    "name": "GNU sed",
+    "version": "4.9",
+    "repository": "https://git.savannah.gnu.org/git/sed.git",
+    "archive": "https://ftp.gnu.org/gnu/sed/sed-4.9.tar.xz",
+    "archiveSha256": "6e226b732e1cd739464ad6862bd1a1aba42d7982922da7a53519631d24975181",
+    "archiveBytes": 1397092,
+    "license": "GPL-3.0-or-later AND GPL-2.0-or-later AND LGPL-3.0-or-later AND LGPL-2.1-or-later AND LGPL-2.0-or-later",
+    "licenseSha256": "3972dc9744f6499f0f9b2dbf76696f2ae7ad8af9b23dde66d6af86c9dfb36986"
+  }
+}

@@ -61,8 +61,8 @@ const checksumCommon = new Set([
   "sha512sum",
 ])
 const registryUtilities = new Set(["sort", "uniq"])
-const commonOnly = new Set(["clear", "which", "find", "xargs", "sed"])
-const registryCommonOnly = new Set(["find", "xargs", "sed"])
+const commonOnly = new Set(["clear", "which", "find", "xargs"])
+const registryCommonOnly = new Set(["find", "xargs"])
 const sharedCoreutilsManifest = new Set([
   "env",
   "ls",
