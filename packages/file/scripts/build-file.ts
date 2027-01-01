@@ -47,7 +47,7 @@ async function buildEnvironment({ source, config, offlineSysroot }: Build, build
   const libraries = await ensureStaticLibraries(
     [STATIC_LIBRARY.ZLIB, STATIC_LIBRARY.BZIP2],
     wasiTarget,
-    { sysroot: offlineSysroot },
+    offlineSysroot ? { hydratedSysroot: offlineSysroot, storeRoot: join(build, "store") } : {},
   )
   const installed = Array.from(libraries.values())
   const flags = (values: readonly string[]) => values.join(" ")
