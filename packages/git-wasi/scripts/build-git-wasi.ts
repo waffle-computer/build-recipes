@@ -244,7 +244,6 @@ const WASI_GIT_MAKE_KNOBS: readonly string[] = COMMON_GIT_MAKE_KNOBS.concat([
   "NO_REGEX = NeedsStartEnd",
   "NO_UNIX_SOCKETS = YesPlease",
   "NO_IPV6 = YesPlease",
-  "NO_SETITIMER = YesPlease",
   "NO_INITGROUPS = YesPlease",
   "HAVE_DEV_TTY = YesPlease",
   "HAVE_CLOCK_GETTIME = YesPlease",
