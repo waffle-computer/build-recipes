@@ -40,6 +40,7 @@ export const ONBOARDED_FAMILIES_LIST = [
   FAMILY.SQLITE3,
   FAMILY.TAR,
   FAMILY.TREE,
+  FAMILY.UTIL_LINUX,
 ] as const
 
 export type OnboardedFamily = (typeof ONBOARDED_FAMILIES_LIST)[number]
@@ -409,6 +410,25 @@ export const FAMILY_LICENSE_METADATA: Readonly<Record<KnownFamily, FamilyLicense
       },
     ],
   },
+  [FAMILY.UTIL_LINUX]: {
+    declaredSpdx: "BSD-4-Clause-UC AND GPL-2.0-or-later AND LGPL-2.1-or-later",
+    packageLicenseFiles: [
+      {
+        sourceRelative: "licenses/GPL-2.0-or-later.txt",
+        publicFilename: "util-linux-license-GPL-2.0-or-later.txt",
+      },
+    ],
+    extraLicenseFiles: [
+      {
+        sourceRelative: "licenses/BSD-4-Clause-UC.txt",
+        publicFilename: "util-linux-license-BSD-4-Clause-UC.txt",
+      },
+      {
+        sourceRelative: "licenses/LGPL-2.1-or-later.txt",
+        publicFilename: "util-linux-license-LGPL-2.1-or-later.txt",
+      },
+    ],
+  },
 }
 
 export const FAMILY_BUILD_GATES: Readonly<Record<KnownFamily, readonly string[]>> = {
@@ -449,6 +469,7 @@ export const FAMILY_BUILD_GATES: Readonly<Record<KnownFamily, readonly string[]>
   [FAMILY.SQLITE3]: ["sqlite3:prepare", "sqlite3:build", "sqlite3:notices"],
   tar: ["tar:prepare", "tar:native", "tar:build", "tar:notices"],
   [FAMILY.TREE]: ["tree:prepare", "tree:build", "tree:notices"],
+  [FAMILY.UTIL_LINUX]: ["util-linux:prepare", "util-linux:build", "util-linux:notices"],
 }
 
 export const FAMILY_VERIFY_GATES: Readonly<Record<KnownFamily, readonly string[]>> = {
@@ -539,6 +560,7 @@ export const FAMILY_VERIFY_GATES: Readonly<Record<KnownFamily, readonly string[]
   [FAMILY.SQLITE3]: ["sqlite3:test:source", "sqlite3:test:wasi", "sqlite3:typecheck"],
   tar: ["tar:test:native", "tar:test:source", "tar:typecheck", "tar:test:wasi"],
   [FAMILY.TREE]: ["tree:test:source", "tree:test:wasi", "tree:typecheck"],
+  [FAMILY.UTIL_LINUX]: ["util-linux:test:source", "util-linux:test:wasi", "util-linux:typecheck"],
 }
 
 export const FAMILY_RESTORE_GATES: Readonly<Record<OnboardedFamily, readonly string[]>> = {
@@ -568,6 +590,11 @@ export const FAMILY_RESTORE_GATES: Readonly<Record<OnboardedFamily, readonly str
   [FAMILY.SQLITE3]: ["sqlite3:staged-cache:restore", "sqlite3:prepare", "sqlite3:notices"],
   tar: ["tar:staged-cache:restore", "tar:prepare", "tar:notices"],
   [FAMILY.TREE]: ["tree:staged-cache:restore", "tree:prepare", "tree:notices"],
+  [FAMILY.UTIL_LINUX]: [
+    "util-linux:staged-cache:restore",
+    "util-linux:prepare",
+    "util-linux:notices",
+  ],
 }
 
 export const FAMILY_EXTRA_EVIDENCE_FILES: Readonly<Record<KnownFamily, readonly string[]>> = {
@@ -594,6 +621,7 @@ export const FAMILY_EXTRA_EVIDENCE_FILES: Readonly<Record<KnownFamily, readonly 
   [FAMILY.SQLITE3]: ["dist/sqlite3.sizes.json"],
   tar: ["dist/tar.sizes.json", "dist/tar.source.json"],
   [FAMILY.TREE]: ["dist/tree.sizes.json"],
+  [FAMILY.UTIL_LINUX]: ["dist/util-linux.sizes.json"],
 }
 
 const GIT_BROWSER_HELPERS = [
@@ -1099,6 +1127,23 @@ function familyOwnUpstreams(
         version: fpfmt.version,
         declaredSpdx: fpfmt.license,
         licenseTextPaths: ["sqlite3-license-fpfmt.txt"],
+      },
+    ]
+  }
+  if (family === FAMILY.UTIL_LINUX) {
+    const { upstream } = raw as typeof import("../packages/util-linux/sources.lock.json")
+    return [
+      {
+        name: upstream.name,
+        version: upstream.version,
+        declaredSpdx: upstream.spdx,
+        source: upstream.archive.url,
+        licenseTextPaths: [
+          "util-linux-license-BSD-4-Clause-UC.txt",
+          "util-linux-license-GPL-2.0-or-later.txt",
+          "util-linux-license-LGPL-2.1-or-later.txt",
+          "util-linux-NOTICES.txt",
+        ],
       },
     ]
   }

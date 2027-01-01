@@ -479,6 +479,24 @@ const contracts: readonly [readonly string[], Readonly<Record<string, string>>][
     },
   ],
   [
+    ["util-linux-upstream-c/column"],
+    {
+      runtime_fs: "fd_add_seals fd_filestat_ext fd_get_seals path_filestat_ext path_open_mode",
+      runtime_proc: "clock_nanosleep dup fd_cloexec fd_dup process_id signal tty_ioctl",
+      wasi_snapshot_preview1:
+        "args_get args_sizes_get environ_get environ_sizes_get fd_close fd_fdstat_get fd_fdstat_set_flags fd_filestat_get fd_read fd_readdir fd_seek fd_write path_filestat_get path_open poll_oneoff proc_exit",
+    },
+  ],
+  [
+    ["util-linux-upstream-c/rev"],
+    {
+      runtime_fs: "fd_add_seals fd_get_seals path_open_mode",
+      runtime_proc: "claim_signal clock_nanosleep dup fd_cloexec fd_dup signal signal_mask",
+      wasi_snapshot_preview1:
+        "args_get args_sizes_get environ_get environ_sizes_get fd_close fd_fdstat_get fd_fdstat_set_flags fd_read fd_seek fd_write path_open poll_oneoff proc_exit",
+    },
+  ],
+  [
     ["python-cpython-c/python"],
     {
       runtime_fs:

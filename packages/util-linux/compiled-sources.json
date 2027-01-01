@@ -1,0 +1,68 @@
+{
+  "pin": "fbd62a100ab7bb8746ba0661255c3c48185b1e9021507c624da01fbc696330ec",
+  "roots": ["<repository>/packages/util-linux/.sources/*"],
+  "files": [
+    "include/bitops.h",
+    "include/buffer.h",
+    "include/c.h",
+    "include/carefulputc.h",
+    "include/cctype.h",
+    "include/closestream.h",
+    "include/color-names.h",
+    "include/colors.h",
+    "include/debug.h",
+    "include/debugobj.h",
+    "include/fgetwc_or_err.h",
+    "include/jsonwrt.h",
+    "include/list.h",
+    "include/mbsalign.h",
+    "include/nls.h",
+    "include/optutils.h",
+    "include/pathnames.h",
+    "include/rpmatch.h",
+    "include/strutils.h",
+    "include/strv.h",
+    "include/ttyutils.h",
+    "include/widechar.h",
+    "include/xalloc.h",
+    "lib/buffer.c",
+    "lib/color-names.c",
+    "lib/colors.c",
+    "lib/debug.c",
+    "lib/jsonwrt.c",
+    "lib/mbsalign.c",
+    "lib/strutils.c",
+    "lib/strv.c",
+    "lib/ttyutils.c",
+    "libsmartcols/src/calculate.c",
+    "libsmartcols/src/cell.c",
+    "libsmartcols/src/column.c",
+    "libsmartcols/src/grouping.c",
+    "libsmartcols/src/init.c",
+    "libsmartcols/src/iter.c",
+    "libsmartcols/src/line.c",
+    "libsmartcols/src/print-api.c",
+    "libsmartcols/src/print.c",
+    "libsmartcols/src/smartcolsP.h",
+    "libsmartcols/src/symbols.c",
+    "libsmartcols/src/table.c",
+    "libsmartcols/src/version.c",
+    "libsmartcols/src/walk.c",
+    "text-utils/column.c",
+    "text-utils/rev.c"
+  ],
+  "generated": {
+    "from": {
+      "<working directory>/config.h": ["config.h.in"],
+      "<working directory>/libsmartcols/src/libsmartcols.h": ["libsmartcols/src/libsmartcols.h.in"]
+    },
+    "written": {}
+  },
+  "licenses": {
+    "included": ["libsmartcols/COPYING"],
+    "shipped": {
+      "COPYING": "licenses/GPL-2.0-or-later.txt"
+    },
+    "excluded": {}
+  }
+}
