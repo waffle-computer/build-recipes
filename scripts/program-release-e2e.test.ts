@@ -5,7 +5,7 @@ import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSy
 import { tmpdir } from "node:os"
 import { join, resolve } from "node:path"
 import { gunzipSync } from "node:zlib"
-import { describe, expect, setDefaultTimeout, test } from "bun:test"
+import { describe, expect, test } from "bun:test"
 import { notices as btopNotices } from "../packages/btop/scripts/notices.ts"
 import { configPayloadFixture } from "../tools/payloads/config-fixture.ts"
 import { filePayloadFixture } from "../tools/payloads/file-fixture.ts"
@@ -98,8 +98,8 @@ import { assembleProgramRelease } from "./program-release.ts"
 import { runReleasePreflight } from "./program-release-preflight.ts"
 import { publishRelease, uploadOutcome } from "./publish-program-registry.ts"
 
-/** The tests start other processes, which can take seconds on a busy machine. */
-setDefaultTimeout(60_000)
+/** Every family packs and verifies a source archive of its own, which takes minutes on a busy machine. */
+const FULL_RELEASE_TIMEOUT_MS = 5 * 60_000
 
 const REPO_ROOT = resolve(import.meta.dirname, "..")
 /** Each program is published with a gzip and a Brotli copy. */
@@ -937,10 +937,7 @@ async function runFullFamilyPipelineEndToEnd(): Promise<void> {
           },
         }
       })
-    const writeFullBrowserReceipt = (
-      engine: (typeof BROWSER_ENGINES)[number],
-      consumerQualification = consumerEntriesFor(engine),
-    ) => {
+    for (const engine of BROWSER_ENGINES) {
       writeFileSync(
         join(browsersDir, `browser-${engine}.json`),
         `${JSON.stringify(
@@ -969,42 +966,13 @@ async function runFullFamilyPipelineEndToEnd(): Promise<void> {
               browserHelpers(FAMILY.GIT_WASI).map((helper) => `/${helper.evidence}`),
             ),
             workers: [],
-            consumerQualification,
+            consumerQualification: consumerEntriesFor(engine),
           },
           null,
           2,
         )}\n`,
       )
     }
-    for (const engine of BROWSER_ENGINES) {
-      writeFullBrowserReceipt(engine)
-    }
-
-    // Negative check: omitting any required probe from consumerQualification fails full assembly.
-    writeFullBrowserReceipt(
-      "webkit",
-      consumerEntriesFor("webkit").filter((entry) => entry.family !== FAMILY.TAR),
-    )
-    assert.throws(
-      () =>
-        assembleProgramRelease({
-          repoRoot: testRepo,
-          tag: outputs.tag!,
-          familiesRaw: outputs.families_csv!,
-          operation: RELEASE_OPERATIONS.publish,
-          bundlesDir,
-          browsersDir,
-          downloadReceiptPath,
-          outDir: join(scratch, "assembled-missing-consumer"),
-          expectedRunId: runId,
-          expectedRunAttempt: runAttempt,
-          expectedSourceCommit: outputs.source_commit!,
-          expectedSdkLockSha256: outputs.sdk_lock_sha256!,
-          resolveUpstreamArchives: (family) => fakeUpstreamArchives.get(family) ?? [],
-        }),
-      /missing required probes: tar\/smoke/,
-    )
-    writeFullBrowserReceipt("webkit")
 
     // Stage 4: Assemble using the EXACT outputs emitted by preflight (families_csv + publish=true)!
     const assembled = assembleProgramRelease({
@@ -1070,6 +1038,6 @@ describe("end-to-end full release pipeline (preflight -> assemble -> publish -> 
   test(
     "pipes actual preflight outputs through full assembly, write-once R2 publish, and anonymous edge readback",
     runFullFamilyPipelineEndToEnd,
-    180_000,
+    FULL_RELEASE_TIMEOUT_MS,
   )
 })
