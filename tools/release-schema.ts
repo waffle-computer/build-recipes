@@ -185,7 +185,8 @@ export const FAMILY_GROUPS: Readonly<Record<CanonicalFamily, readonly FamilyGrou
   [FAMILY.BASH]: [SHELL],
   [FAMILY.BTOP]: [],
   coreutils: [BASE, SHELL],
-  [FAMILY.DASH]: [],
+  // The system's /bin/sh, which configure, system(), popen() and every #!/bin/sh script start.
+  [FAMILY.DASH]: [SHELL],
   diffutils: [SHELL],
   [FAMILY.FASTFETCH]: [],
   findutils: [BASE, SHELL],

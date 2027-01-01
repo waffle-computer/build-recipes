@@ -30,11 +30,14 @@ A release catalog lists two groups of families that belong together. A family ca
 | `awk` | LicenseRef-Lucent-One-True-Awk AND LicenseRef-Lucent-Plan-9-UTF |
 | `bash` | GPL-3.0-or-later AND LGPL-2.1-or-later |
 | `coreutils` | MIT AND X11-distribute-modifications-variant |
+| `dash` | BSD-3-Clause AND GPL-2.0-or-later |
 | `diffutils` | GPL-2.0-or-later AND GPL-3.0-or-later AND LGPL-2.1-or-later AND LGPL-3.0-or-later |
 | `findutils` | MIT |
 | `grep` | BSD-2-Clause AND BSD-3-Clause |
 | `sed` | MIT |
 | `tar` | BSD-2-Clause AND BSD-3-Clause AND CC0-1.0 AND Zlib |
+
+`dash` gives the system its `/bin/sh`. Without it `configure`, `system()`, `popen()` and every script that starts with `#!/bin/sh` fail. Bash is the shell for people and for scripts that name it.
 
 Each family declares its groups in `FAMILY_GROUPS` in [`tools/release-schema.ts`](tools/release-schema.ts). The catalog's `licenseGate` adds the licenses of the libraries linked into the programs.
 

@@ -666,6 +666,7 @@ describe("waffle-program-release/6 schema", () => {
     expect(BASE_FAMILIES).toEqual(["coreutils", "findutils", "grep", "ripgrep", "sed"])
     expect(SHELL_FAMILIES).not.toContain(FAMILY.RIPGREP)
     expect(SHELL_FAMILIES).toContain(FAMILY.BASH)
+    expect(SHELL_FAMILIES).toContain(FAMILY.DASH)
 
     const fixture = makeFullCatalogFixture()
     const parsed = validateReleaseCatalog(fixture)
