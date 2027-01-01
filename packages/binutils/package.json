@@ -1,0 +1,24 @@
+{
+  "name": "@waffle-os/binutils",
+  "version": "0.0.0",
+  "private": true,
+  "description": "GNU strings from Binutils for Waffle runtimes.",
+  "license": "GPL-3.0-or-later AND GPL-2.0-or-later AND LGPL-2.1-or-later AND LGPL-2.0-or-later AND BSD-3-Clause AND Zlib",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/waffle-computer/build-recipes.git",
+    "directory": "packages/binutils"
+  },
+  "type": "module",
+  "scripts": {
+    "build": "node scripts/build-binutils.ts",
+    "build:native": "node scripts/build-binutils.ts --native",
+    "prepare:source": "node scripts/build-binutils.ts --prepare-only",
+    "notices": "node scripts/notices.ts",
+    "prepare:package": "bun run build && bun run notices",
+    "test:source": "node --test tests/source.test.ts",
+    "test:wasi": "bun test tests/strings-wasi.test.ts",
+    "typecheck": "tsc -p ."
+  },
+  "waffleHostInterface": 10
+}
