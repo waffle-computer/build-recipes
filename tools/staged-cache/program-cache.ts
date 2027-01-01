@@ -218,11 +218,11 @@ export const familySnapshotSpecs: Readonly<Record<StagedProgramFamily, FamilySna
       receipt: "git.json",
     },
   },
-  grep: {
-    family: "grep",
+  [FAMILY.GREP]: {
+    family: FAMILY.GREP,
     packageDir: "packages/grep",
-    rawDir: ".build/grep/wasm32-wasip1/release",
-    rawPrograms: [{ name: "grep", rawFile: "grep.wasm" }],
+    rawDir: "packages/grep/.build",
+    rawPrograms: [{ name: FAMILY.GREP, rawFile: "grep.wasm" }],
     usesLocales: false,
     excludedDistFiles: ["dist/THIRD_PARTY_NOTICES.txt"],
     recreatePublic: false,

@@ -502,11 +502,11 @@ export const QUALIFICATION_POLICY_BY_FAMILY: Readonly<
   }),
   [FAMILY.GREP]: hostedRunPolicy({
     family: FAMILY.GREP,
-    programId: "grep",
+    programId: FAMILY.GREP,
     path: "/usr/bin/grep",
-    argv: ["-V"],
+    argv: ["--version"],
     expectedStatus: 0,
-    expectedStdoutContains: "grep",
+    expectedStdoutContains: "grep -P uses PCRE2 10.50",
   }),
   [FAMILY.HOSTCTL]: hostedRunPolicy({
     family: FAMILY.HOSTCTL,

@@ -102,14 +102,14 @@ function assertInvalidCargoNoticesRejected(
 }
 
 describe("family SPDX license closure", () => {
-  test("enforces fixed base permissive closure and explicit copyleft opt-in only for diffutils, git-wasi and xan", () => {
+  test("enforces fixed base permissive closure and explicit copyleft opt-in", () => {
     expect(familyLicensePolicy("coreutils")).toEqual({
       inBaseClosure: true,
       policy: LICENSE_POLICY.PERMISSIVE,
     })
-    expect(familyLicensePolicy("grep")).toEqual({
-      inBaseClosure: true,
-      policy: LICENSE_POLICY.PERMISSIVE,
+    expect(familyLicensePolicy(FAMILY.GREP)).toEqual({
+      inBaseClosure: false,
+      policy: LICENSE_POLICY.COPYLEFT_OPT_IN,
     })
     expect(familyLicensePolicy("awk")).toEqual({
       inBaseClosure: false,
@@ -376,7 +376,6 @@ describe("family SPDX license closure", () => {
       ])
 
       // Base family rejects copyleft; opt-in family accepts GPL-3.0-or-later; GPL-2.0-only + Apache-2.0 rejected.
-      writeFileSync(join(scratch, "grep.wasm"), wasmBytes)
       const diffutilsPrograms = DIFFUTILS_PROGRAM_IDS.map((id) => `${id}.wasm`)
       for (const name of diffutilsPrograms) writeFileSync(join(scratch, name), wasmBytes)
       writeFileSync(join(scratch, "git.wasm"), wasmBytes)
@@ -391,13 +390,14 @@ describe("family SPDX license closure", () => {
 
       expect(() =>
         collectFamilySpdxClosure({
-          family: "grep",
-          packageName: "grep",
+          family: FAMILY.RIPGREP,
+          packageName: FAMILY.RIPGREP,
           packageVersion: "0.0.1",
           declaredSpdx: "GPL-3.0-only",
           packageLicensePaths: ["LICENSE"],
           admittedRoot: scratch,
-          artifacts: familyArtifacts(["grep.wasm"]),
+          artifacts: rgArtifacts,
+          cargoGraphs: [{ manifestRoot: scratch, roots: ["demo-root"], metadataByTarget }],
         }),
       ).toThrow(/no permitted SPDX branch/)
 
@@ -558,12 +558,11 @@ function assertFamilyLicenseMetadataValid(
   }
 }
 
-test("grep declares fts from the wasi-libc release that the pinned runtime ships", () => {
-  const pin = readWasiLibcPin(runtimeBuildInputs().root)
-  const fts = deriveUpstreamsFromSourceLock(resolve(import.meta.dirname, ".."), FAMILY.GREP).find(
-    ({ name }) => name === "wasi-libc musl-fts",
-  )
-  expect(fts?.version).toBe(`${pin.tag}+${pin.commit.slice(0, 12)}`)
+test("grep declares GNU grep and its statically linked PCRE2", () => {
+  const components = deriveUpstreamsFromSourceLock(resolve(import.meta.dirname, ".."), FAMILY.GREP)
+  expect(components.map(({ name }) => name)).toEqual(["GNU grep", "PCRE2"])
+  expect(components[0]?.declaredSpdx).toContain("GPL-3.0-or-later")
+  expect(components[1]?.declaredSpdx).toBe("BSD-3-Clause WITH PCRE2-exception")
 })
 
 test("blender SPDX closure derives all 50 locked components from blenderComponents() and matches sources.lock.json", () => {

@@ -440,8 +440,8 @@ export const familyKeySpecs: Readonly<Record<StagedProgramFamily, FamilyKeySpec>
       "tools/threads/git-fixtures.ts",
     ]),
   },
-  grep: {
-    family: "grep",
+  [FAMILY.GREP]: {
+    family: FAMILY.GREP,
     targets: [wasiTarget],
     needsCargo: false,
     needsNativeCc: false,
@@ -450,7 +450,13 @@ export const familyKeySpecs: Readonly<Record<StagedProgramFamily, FamilyKeySpec>
     needsLocales: false,
     needsPythonDriver: false,
     requiredAnchors: ["setup-tools", "program-sdk", "program-optimizer", "wasi-libc-cache"],
-    trackedInputPaths: sharedBaseInputs.concat(["packages/grep"]),
+    trackedInputPaths: sharedBaseInputs.concat([
+      ".github/actions/wasi-sdk",
+      "scripts/download-upstream-archives.ts",
+      "scripts/provision-wasi-libc.ts",
+      "tools/pinned-source.ts",
+      "packages/grep",
+    ]),
   },
   [FAMILY.HOSTCTL]: {
     family: FAMILY.HOSTCTL,

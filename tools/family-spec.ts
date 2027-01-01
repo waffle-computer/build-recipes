@@ -7,10 +7,7 @@ import { compiledSourcesGate, isCompiledFamily } from "./notices/compiled-source
 import { LINKED_LIBRARY, systemLibrary } from "./notices/library-notices.ts"
 import { goModuleUrl, type GoSourceLock } from "./offline/go-archives.ts"
 import { FixtureName } from "./threads/git-fixtures.ts"
-import {
-  pinnedWasiLibcVersion,
-  type UpstreamLicenseDeclaration,
-} from "./program-license-closure.ts"
+import type { UpstreamLicenseDeclaration } from "./program-license-closure.ts"
 import { FAMILY, type KnownFamily, type WasiTargetName } from "./release-schema.ts"
 import {
   FAMILY_STATIC_LIBRARIES,
@@ -312,21 +309,20 @@ export const FAMILY_LICENSE_METADATA: Readonly<Record<KnownFamily, FamilyLicense
       publicFilename: `gzip-license-LICENSE.${name}.txt`,
     })),
   },
-  grep: {
-    declaredSpdx: "MIT AND BSD-2-Clause",
+  [FAMILY.GREP]: {
+    declaredSpdx:
+      "MIT AND GPL-3.0-or-later AND GPL-2.0-or-later AND LGPL-3.0-or-later AND LGPL-2.1-or-later AND LGPL-2.0-or-later AND BSD-3-Clause AND BSD-3-Clause WITH PCRE2-exception",
     packageLicenseFiles: [
       { sourceRelative: "LICENSE", publicFilename: "grep-license-LICENSE.txt" },
       {
-        sourceRelative: "licenses/LICENSE.freebsd-grep",
-        publicFilename: "grep-license-LICENSE.freebsd-grep.txt",
+        sourceRelative: "licenses/LICENSE.GPL-3.0.txt",
+        publicFilename: "grep-license-LICENSE.GPL-3.0.txt",
       },
     ],
-    extraLicenseFiles: [
-      {
-        sourceRelative: "licenses/wasi-libc-fts-musl-fts-COPYING.txt",
-        publicFilename: "grep-license-wasi-libc-fts-musl-fts-COPYING.txt",
-      },
-    ],
+    extraLicenseFiles: ["GPL-2.0", "LGPL-3.0", "LGPL-2.1", "LGPL-2.0", "PCRE2"].map((name) => ({
+      sourceRelative: `licenses/LICENSE.${name}.txt`,
+      publicFilename: `grep-license-LICENSE.${name}.txt`,
+    })),
   },
   [FAMILY.HOSTCTL]: {
     declaredSpdx: "MIT",
@@ -522,7 +518,7 @@ export const FAMILY_BUILD_GATES: Readonly<Record<KnownFamily, readonly string[]>
   [FAMILY.FILE]: ["file:prepare", "file:build", "file:notices"],
   findutils: ["findutils:build", "findutils:notices"],
   "git-wasi": ["git-wasi:prepare", "git-wasi:native", "git-wasi:build", "git-wasi:notices"],
-  grep: ["grep:build:native", "grep:build"],
+  [FAMILY.GREP]: ["grep:prepare", "grep:build", "grep:notices"],
   [FAMILY.GZIP]: ["gzip:prepare", "gzip:build", "gzip:notices"],
   hostctl: ["hostctl:build", "hostctl:notices"],
   init: ["init:build", "init:notices"],
@@ -608,7 +604,7 @@ export const FAMILY_VERIFY_GATES: Readonly<Record<KnownFamily, readonly string[]
     "git-wasi:test:wasi:fetch-stress",
     "git-wasi:test:wasi:usual-forks",
   ],
-  grep: ["grep:test:build-route", "grep:test:native", "grep:test:wasi", "grep:typecheck"],
+  [FAMILY.GREP]: ["grep:test:source", "grep:test:wasi", "grep:typecheck"],
   [FAMILY.GZIP]: ["gzip:test:source", "gzip:test:wasi", "gzip:typecheck"],
   hostctl: ["hostctl:test:native", "hostctl:typecheck", "hostctl:test:wasi"],
   init: ["init:test:native", "init:typecheck", "init:test:wasi"],
@@ -659,7 +655,7 @@ export const FAMILY_RESTORE_GATES: Readonly<Record<OnboardedFamily, readonly str
   [FAMILY.FILE]: ["file:staged-cache:restore", "file:prepare", "file:notices"],
   findutils: ["findutils:staged-cache:restore", "findutils:notices"],
   "git-wasi": ["git-wasi:staged-cache:restore", "git-wasi:prepare", "git-wasi:notices"],
-  grep: ["grep:staged-cache:restore", "grep:build:native", "grep:notices"],
+  [FAMILY.GREP]: ["grep:staged-cache:restore", "grep:prepare", "grep:notices"],
   [FAMILY.GZIP]: ["gzip:staged-cache:restore", "gzip:prepare", "gzip:notices"],
   hostctl: ["hostctl:staged-cache:restore", "hostctl:notices"],
   init: ["init:staged-cache:restore", "init:notices"],
@@ -699,7 +695,7 @@ export const FAMILY_EXTRA_EVIDENCE_FILES: Readonly<Record<KnownFamily, readonly 
   [FAMILY.FILE]: ["dist/file.sizes.json"],
   findutils: [],
   "git-wasi": ["dist/git.sizes.json", "dist/git.source.json"],
-  grep: ["dist/grep.sizes.json"],
+  [FAMILY.GREP]: ["dist/grep.sizes.json"],
   [FAMILY.GZIP]: ["dist/gzip.sizes.json"],
   hostctl: [],
   init: [],
@@ -829,16 +825,6 @@ interface SingleUpstreamLock {
         }
       >
     >
-  }
-}
-
-/** grep links fts from the pinned wasi-libc, so its lock names no version for it. */
-interface GrepUpstreamLock {
-  readonly upstream: {
-    readonly name: string
-    readonly version: string
-    readonly license: string
-    readonly bundled?: Readonly<Record<string, { readonly name: string; readonly license: string }>>
   }
 }
 
@@ -1208,24 +1194,17 @@ function familyOwnUpstreams(
       },
     ]
   }
-  if (family === "grep") {
-    const lock = raw as GrepUpstreamLock
-    const fts = lock.upstream.bundled?.["wasi-libc-fts"]
-    assert.ok(fts, "grep sources.lock.json must declare bundled wasi-libc-fts")
-    return [
-      {
-        name: lock.upstream.name,
-        version: lock.upstream.version,
-        declaredSpdx: lock.upstream.license,
-        licenseTextPaths: ["grep-license-LICENSE.freebsd-grep.txt"],
-      },
-      {
-        name: fts.name,
-        version: pinnedWasiLibcVersion(),
-        declaredSpdx: fts.license,
-        licenseTextPaths: ["grep-license-wasi-libc-fts-musl-fts-COPYING.txt"],
-      },
-    ]
+  if (family === FAMILY.GREP) {
+    const { grep, pcre2 } = (raw as typeof import("../packages/grep/sources.lock.json")).upstream
+    return [grep, pcre2].map(({ name, version, license, archive, licenseFiles }) => ({
+      name,
+      version,
+      declaredSpdx: license,
+      source: archive,
+      licenseTextPaths: licenseFiles
+        .map((id) => `grep-license-LICENSE.${id}.txt`)
+        .concat("grep-NOTICES.txt"),
+    }))
   }
   if (family === FAMILY.GZIP) {
     const { upstream } = raw as SingleUpstreamLock

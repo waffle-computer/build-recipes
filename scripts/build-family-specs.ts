@@ -113,6 +113,7 @@ function singleProgramSpec(
     | typeof FAMILY.BTOP
     | typeof FAMILY.FASTFETCH
     | typeof FAMILY.FILE
+    | typeof FAMILY.GREP
     | typeof FAMILY.GZIP
     | typeof FAMILY.LIBARCHIVE
     | typeof FAMILY.PATCH
@@ -777,60 +778,7 @@ export function buildFamilySpecs(): Readonly<Record<OnboardedFamily, FamilyProdu
         },
       ],
     },
-    grep: {
-      family: "grep",
-      prepareSteps: [],
-      buildSteps: [
-        {
-          name: "grep:build:native",
-          command: "bun",
-          args: ["run", "build:native"],
-          cwd: pkgDir("grep"),
-        },
-        {
-          name: "grep:build",
-          command: "bun",
-          args: ["run", "prepare:package"],
-          cwd: pkgDir("grep"),
-        },
-      ],
-      postRestoreBuildSteps: [
-        {
-          name: "grep:build:native",
-          command: "bun",
-          args: ["run", "build:native"],
-          cwd: pkgDir("grep"),
-        },
-        {
-          name: "grep:notices",
-          command: "bun",
-          args: ["run", "notices"],
-          cwd: pkgDir("grep"),
-        },
-      ],
-      verifySteps: [
-        {
-          name: "grep:test:build-route",
-          command: "bun",
-          args: ["run", "test:build-route"],
-          cwd: pkgDir("grep"),
-        },
-        {
-          name: "grep:test:native",
-          command: "bun",
-          args: ["run", "test:native"],
-          cwd: pkgDir("grep"),
-        },
-        { name: "grep:test:wasi", command: "bun", args: ["run", "test:wasi"], cwd: pkgDir("grep") },
-        { name: "grep:typecheck", command: "bun", args: ["run", "typecheck"], cwd: pkgDir("grep") },
-      ],
-      rawRoutes: [
-        {
-          routeId: "grep-freebsd-c",
-          wasmPath: resolve(REPO_ROOT, ".build/grep/wasm32-wasip1/release/grep.wasm"),
-        },
-      ],
-    },
+    [FAMILY.GREP]: singleProgramSpec(FAMILY.GREP, wasiTarget),
     [FAMILY.HOSTCTL]: {
       family: FAMILY.HOSTCTL,
       prepareSteps: [],

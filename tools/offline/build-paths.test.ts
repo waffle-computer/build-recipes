@@ -89,9 +89,7 @@ test("only the helper writes a path option", () => {
   const option = "f(file|macro|debug)-prefix-map|remap-path-prefix"
   const args = ["grep", "-lE", option, "--", ":!*.test.ts"]
   const files = execFileSync("git", args, { cwd: CHECKOUT_ROOT, encoding: "utf8" })
-  // The other two are tests without the usual suffix, and they check the options of a build.
   expect(files.trim().split("\n")).toEqual([
-    "packages/grep/scripts/test-build-route.ts",
     "scripts/test-family-build-routes.ts",
     "tools/offline/build-paths.ts",
   ])
