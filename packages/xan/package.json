@@ -11,7 +11,13 @@
   },
   "type": "module",
   "scripts": {
+    "build": "node scripts/build-xan.ts",
+    "prepare:source": "node scripts/build-xan.ts --prepare-only",
+    "notices": "node scripts/notices.ts",
+    "prepare:package": "bun run build && bun run notices",
     "test:source": "node --test tests/source.test.ts",
+    "test:wasi": "bun test tests/xan-wasi.test.ts",
     "typecheck": "tsc -p ."
-  }
+  },
+  "waffleHostInterface": 10
 }

@@ -86,7 +86,7 @@ function offlineRawRebuild(
 }
 
 function singleProgramSpec(
-  family: typeof FAMILY.BTOP | typeof FAMILY.FASTFETCH,
+  family: typeof FAMILY.BTOP | typeof FAMILY.FASTFETCH | typeof FAMILY.XAN,
   target: WasiTarget,
 ): FamilyProducerSpec {
   const cwd = pkgDir(family)
@@ -1242,6 +1242,7 @@ export function buildFamilySpecs(): Readonly<Record<OnboardedFamily, FamilyProdu
         },
       ],
     },
+    [FAMILY.XAN]: singleProgramSpec(FAMILY.XAN, WASI_THREADS_TARGET),
   }
 }
 

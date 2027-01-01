@@ -277,6 +277,15 @@ export const familySnapshotSpecs: Readonly<Record<StagedProgramFamily, FamilySna
       receipt: "tar.json",
     },
   },
+  [FAMILY.XAN]: {
+    family: FAMILY.XAN,
+    packageDir: "packages/xan",
+    rawDir: "packages/xan/.build",
+    rawPrograms: [{ name: FAMILY.XAN, rawFile: "xan.wasm", target: WASI_THREADS_TARGET }],
+    usesLocales: false,
+    excludedDistFiles: ["dist/THIRD_PARTY_NOTICES.txt"],
+    recreatePublic: false,
+  },
 }
 
 function rawProgramWorkspaceLocation(

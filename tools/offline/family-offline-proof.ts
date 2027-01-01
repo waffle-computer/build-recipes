@@ -368,6 +368,7 @@ function runArchivedStageProgramReplay(params: {
       destWasmPath: join(replayDir, program.wasmPath),
       verification: options.verificationOverride ?? verificationForProgram(options.family, route),
       optimizationLevel: route.optimizationLevel,
+      oneCallerInlineMaxNodes: route.oneCallerInlineMaxNodes,
       ...(producerReceiptPath ? { producerReceiptPath } : {}),
       emitSymbols: program.symbolsPath !== undefined,
     }

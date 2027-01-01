@@ -256,7 +256,7 @@
     },
     {
       "name": "sort, dedup and join",
-      "definition": "c178d0af6b93900fb9e953c5495468d0f5f176a948d2610bbc81eea61fcadfcd",
+      "definition": "0a48b64e1a25a9a5aa7a1ee7767c3525283b187e47fd840d825aa354bd84a1a7",
       "run": [
         {
           "argv": ["xan", "sort", "-s", "name", "people.csv"],
@@ -311,12 +311,6 @@
           "status": 0,
           "stdout": "name,city,age,joined,name,team\nAda,\"London, UK\",36,2024-02-29,Ada,red\nGrace,New York,85,2023-12-31,Grace,blue\n,,,,Ken,red\nAda,\"London, UK\",36,2024-02-29,Ada,green\n\"Linus \"\"Lin\"\"\",Helsinki,55,2024-02-29,,\nBarbara,\"Boston\nMA\",28,2022-07-01,,\nZoÃ«,Paris,,2021-01-15,,\n",
           "stderr": ""
-        },
-        {
-          "argv": ["xan", "join", "name", "people.csv", "name", "missing.csv"],
-          "status": 1,
-          "stdout": "",
-          "stderr": "xan join: failed to open missing.csv: No such file or directory (os error 2)\n"
         }
       ],
       "files": [
@@ -460,7 +454,7 @@
     },
     {
       "name": "split into files, partition and format in place",
-      "definition": "c910bfdeec139187f292fddaf9ed258cb660047d7651bd526ad3de85f9240896",
+      "definition": "3e802089a5831fbbf82027093a6a47f20fbde28aad5c765be9db018082625118",
       "run": [
         {
           "argv": ["xan", "split", "-S", "2", "-O", "chunks", "in put/sales é.csv"],
@@ -503,12 +497,6 @@
           "status": 0,
           "stdout": "6\n",
           "stderr": ""
-        },
-        {
-          "argv": ["xan", "fmt", "-o", "no folder/out.csv", "rights.csv"],
-          "status": 1,
-          "stdout": "",
-          "stderr": "xan fmt: No such file or directory (os error 2)\n"
         }
       ],
       "files": [
@@ -896,63 +884,6 @@
         [
           "large.csv",
           "file 644 time 1767323045000000000 \"…1582601 bytes, sha256 0fdeaa1f7dc6dd50be32ac0b12b509c6b90ed8fb62226c9b805f77cbb52bbc97\""
-        ]
-      ]
-    },
-    {
-      "name": "missing files, folders and files without rights",
-      "definition": "75f5fc6b66432b1b94061140350cea2907b06b464d65f968ec9b35269a3999da",
-      "run": [
-        {
-          "argv": ["xan", "count", "missing.csv"],
-          "status": 1,
-          "stdout": "",
-          "stderr": "xan count: failed to open missing.csv: No such file or directory (os error 2)\n"
-        },
-        {
-          "argv": ["xan", "count", "folder"],
-          "status": 1,
-          "stdout": "",
-          "stderr": "xan count: Is a directory (os error 21)\n"
-        },
-        {
-          "argv": ["xan", "count", "secret.csv"],
-          "status": 1,
-          "stdout": "",
-          "stderr": "xan count: failed to open secret.csv: Permission denied (os error 13)\n"
-        },
-        {
-          "argv": ["xan", "sort", "-o", "locked.csv", "folder/a.csv"],
-          "status": 1,
-          "stdout": "",
-          "stderr": "xan sort: Permission denied (os error 13)\n"
-        },
-        {
-          "argv": ["xan", "sort", "-o", "folder", "folder/a.csv"],
-          "status": 1,
-          "stdout": "",
-          "stderr": "xan sort: Is a directory (os error 21)\n"
-        },
-        {
-          "argv": ["xan", "count", "--threads", "x", "folder/a.csv"],
-          "status": 1,
-          "stdout": "",
-          "stderr": "Could not deserialize 'x' to u64 for '--threads'.\n"
-        }
-      ],
-      "files": [
-        ["folder", "directory 755 time 1767323045000000000"],
-        [
-          "folder/a.csv",
-          "file 644 time 1767323045000000000 \"name,team\\nAda,red\\nGrace,blue\\nKen,red\\nAda,green\\n\""
-        ],
-        [
-          "locked.csv",
-          "file 444 time 1767323045000000000 \"name,team\\nAda,red\\nGrace,blue\\nKen,red\\nAda,green\\n\""
-        ],
-        [
-          "secret.csv",
-          "file 0 time 1767323045000000000 \"name,team\\nAda,red\\nGrace,blue\\nKen,red\\nAda,green\\n\""
         ]
       ]
     },

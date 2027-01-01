@@ -31,7 +31,7 @@ runs:
         node-version: ${{ inputs.node-version }}
 
     - name: Setup Rust toolchain and cache (Rust families)
-      if: inputs.family == 'coreutils' || inputs.family == 'findutils' || inputs.family == 'hostctl' || inputs.family == 'init' || inputs.family == 'ripgrep' || inputs.family == 'sed'
+      if: inputs.family == 'coreutils' || inputs.family == 'findutils' || inputs.family == 'hostctl' || inputs.family == 'init' || inputs.family == 'ripgrep' || inputs.family == 'sed' || inputs.family == 'xan'
       uses: ./.github/actions/rust-build-cache
       with:
         cache-key-suffix: family-${{ inputs.family }}
@@ -70,7 +70,7 @@ runs:
     - name: Provision digest-checked wasi-libc sysroot
       uses: ./.github/actions/wasi-libc-cache
       with:
-        target: ${{ inputs.family == 'btop' && 'wasm32-wasip1-threads' || (inputs.family == 'blender' || inputs.family == 'coreutils' || inputs.family == 'git-wasi' || inputs.family == 'python' || inputs.family == 'ripgrep') && 'wasm32-wasip1,wasm32-wasip1-threads' || 'wasm32-wasip1' }}
+        target: ${{ (inputs.family == 'btop' || inputs.family == 'xan') && 'wasm32-wasip1-threads' || (inputs.family == 'blender' || inputs.family == 'coreutils' || inputs.family == 'git-wasi' || inputs.family == 'python' || inputs.family == 'ripgrep') && 'wasm32-wasip1,wasm32-wasip1-threads' || 'wasm32-wasip1' }}
         # btop and blender use libc++ directly. The static library builds need it for CMake.
         cxx: ${{ (inputs.family == 'btop' || inputs.family == 'blender' || inputs.family == 'git-wasi' || inputs.family == 'python' || inputs.family == 'tar') && 'true' || 'false' }}
 
@@ -82,7 +82,7 @@ runs:
       uses: ./.github/actions/python-driver
 
     - name: Compute upstream release archive cache key
-      if: inputs.family == 'bash' || inputs.family == 'blender' || inputs.family == 'btop' || inputs.family == 'coreutils' || inputs.family == 'dash' || inputs.family == 'diffutils' || inputs.family == 'fastfetch' || inputs.family == 'git-wasi' || inputs.family == 'jq' || inputs.family == 'python' || inputs.family == 'tar'
+      if: inputs.family == 'bash' || inputs.family == 'blender' || inputs.family == 'btop' || inputs.family == 'coreutils' || inputs.family == 'dash' || inputs.family == 'diffutils' || inputs.family == 'fastfetch' || inputs.family == 'git-wasi' || inputs.family == 'jq' || inputs.family == 'python' || inputs.family == 'tar' || inputs.family == 'xan'
       id: upstream-archives
       shell: bash
       env:

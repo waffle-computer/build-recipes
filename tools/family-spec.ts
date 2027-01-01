@@ -35,6 +35,7 @@ export const ONBOARDED_FAMILIES_LIST = [
   FAMILY.RIPGREP,
   FAMILY.SED,
   FAMILY.TAR,
+  FAMILY.XAN,
 ] as const
 
 export type OnboardedFamily = (typeof ONBOARDED_FAMILIES_LIST)[number]
@@ -342,6 +343,14 @@ export const FAMILY_LICENSE_METADATA: Readonly<Record<KnownFamily, FamilyLicense
       },
     ].concat(staticLibraryLicenseCopies(FAMILY.TAR)),
   },
+  [FAMILY.XAN]: {
+    declaredSpdx: "Unlicense OR MIT",
+    packageLicenseFiles: [
+      { sourceRelative: "licenses/UNLICENSE.txt", publicFilename: "xan-license-UNLICENSE.txt" },
+      { sourceRelative: "licenses/MIT.txt", publicFilename: "xan-license-MIT.txt" },
+    ],
+    extraLicenseFiles: [],
+  },
 }
 
 export const FAMILY_BUILD_GATES: Readonly<Record<KnownFamily, readonly string[]>> = {
@@ -377,6 +386,7 @@ export const FAMILY_BUILD_GATES: Readonly<Record<KnownFamily, readonly string[]>
   ],
   sed: ["sed:build", "sed:notices"],
   tar: ["tar:prepare", "tar:native", "tar:build", "tar:notices"],
+  [FAMILY.XAN]: ["xan:prepare", "xan:build", "xan:notices"],
 }
 
 export const FAMILY_VERIFY_GATES: Readonly<Record<KnownFamily, readonly string[]>> = {
@@ -462,6 +472,7 @@ export const FAMILY_VERIFY_GATES: Readonly<Record<KnownFamily, readonly string[]
   ripgrep: ["ripgrep:test:source", "ripgrep:test:wasi", "ripgrep:typecheck"],
   sed: ["sed:test:source", "sed:test:wasi", "sed:typecheck"],
   tar: ["tar:test:native", "tar:test:source", "tar:typecheck", "tar:test:wasi"],
+  [FAMILY.XAN]: ["xan:test:source", "xan:test:wasi", "xan:typecheck"],
 }
 
 export const FAMILY_RESTORE_GATES: Readonly<Record<OnboardedFamily, readonly string[]>> = {
@@ -486,6 +497,7 @@ export const FAMILY_RESTORE_GATES: Readonly<Record<OnboardedFamily, readonly str
   ripgrep: ["ripgrep:staged-cache:restore", "ripgrep:prepare", "ripgrep:fetch", "ripgrep:notices"],
   sed: ["sed:staged-cache:restore", "sed:notices"],
   tar: ["tar:staged-cache:restore", "tar:prepare", "tar:notices"],
+  [FAMILY.XAN]: ["xan:staged-cache:restore", "xan:prepare", "xan:notices"],
 }
 
 export const FAMILY_EXTRA_EVIDENCE_FILES: Readonly<Record<KnownFamily, readonly string[]>> = {
@@ -507,6 +519,7 @@ export const FAMILY_EXTRA_EVIDENCE_FILES: Readonly<Record<KnownFamily, readonly 
   ripgrep: [],
   sed: [],
   tar: ["dist/tar.sizes.json", "dist/tar.source.json"],
+  [FAMILY.XAN]: ["dist/xan.sizes.json"],
 }
 
 const GIT_BROWSER_HELPERS = [
@@ -806,6 +819,18 @@ function familyOwnUpstreams(
         declaredSpdx: yyjson.spdx,
         source: upstream.archive.url,
         licenseTextPaths: ["fastfetch-license-yyjson.txt"],
+      },
+    ]
+  }
+  if (family === FAMILY.XAN) {
+    const { upstream } = raw as typeof import("../packages/xan/sources.lock.json")
+    return [
+      {
+        name: upstream.name,
+        version: upstream.version,
+        declaredSpdx: upstream.spdx,
+        source: upstream.archive.url,
+        licenseTextPaths: ["xan-license-UNLICENSE.txt", "xan-license-MIT.txt", "xan-NOTICES.txt"],
       },
     ]
   }

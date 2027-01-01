@@ -26,6 +26,7 @@ export const UPSTREAM_ARCHIVE_FAMILIES = [
   FAMILY.JQ,
   FAMILY.PYTHON,
   FAMILY.TAR,
+  FAMILY.XAN,
 ] as const
 
 /** What every GPU stack build fetches as an archive: libepoxy and the Wayland SDK's upstreams. */
@@ -190,6 +191,10 @@ function familyOwnArchives(
         bytes: assertPositiveArchiveBytes(bytes, family),
       },
     ]
+  }
+  if (family === FAMILY.XAN) {
+    const { archive } = (lock as typeof import("../../packages/xan/sources.lock.json")).upstream
+    return [archive]
   }
   if (family === FAMILY.JQ || family === FAMILY.DIFFUTILS) {
     return [pinnedArchive(family, (lock as { upstream: ArchivePin }).upstream)]

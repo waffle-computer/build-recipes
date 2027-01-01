@@ -539,6 +539,14 @@ export const QUALIFICATION_POLICY_BY_FAMILY: Readonly<
     expectedStatus: 0,
     expectedStdoutContains: "bsdtar",
   }),
+  [FAMILY.XAN]: hostedRunPolicy({
+    family: FAMILY.XAN,
+    programId: FAMILY.XAN,
+    path: "/usr/bin/xan",
+    argv: ["--version"],
+    expectedStatus: 0,
+    expectedStdoutContains: "0.61.0",
+  }),
 }
 
 export interface KnownRefusalMarker {

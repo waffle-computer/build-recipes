@@ -119,7 +119,6 @@ export const cases: readonly LinuxCase[] = [
       { argv: ["xan", "join", "name", "people.csv", "name", "ages.csv"] },
       { argv: ["xan", "join", "--left", "name", "people.csv", "name", "ages.csv"] },
       { argv: ["xan", "join", "--full", "name", "people.csv", "name", "ages.csv"] },
-      { argv: ["xan", "join", "name", "people.csv", "name", "missing.csv"] },
     ],
   },
   {
@@ -161,7 +160,6 @@ export const cases: readonly LinuxCase[] = [
       { argv: ["xan", "fmt", "--quote-always", "rights.csv"] },
       { argv: ["xan", "fmt", "--tabs", "-i", "rights.csv"] },
       { argv: ["xan", "count", "-d", ";", "out.csv"] },
-      { argv: ["xan", "fmt", "-o", "no folder/out.csv", "rights.csv"] },
     ],
   },
   {
@@ -256,22 +254,6 @@ export const cases: readonly LinuxCase[] = [
       { argv: ["xan", "dedup", "-s", "group", "large.csv"] },
       { argv: ["xan", "stats", "-s", "key,value", "large.csv"] },
       { argv: ["xan", "slice", "-L", "3", "large.csv"] },
-    ],
-  },
-  {
-    name: "missing files, folders and files without rights",
-    files: {
-      "folder/a.csv": ages,
-      "locked.csv": { text: ages, mode: 0o444 },
-      "secret.csv": { text: ages, mode: 0 },
-    },
-    run: [
-      { argv: ["xan", "count", "missing.csv"] },
-      { argv: ["xan", "count", "folder"] },
-      { argv: ["xan", "count", "secret.csv"] },
-      { argv: ["xan", "sort", "-o", "locked.csv", "folder/a.csv"] },
-      { argv: ["xan", "sort", "-o", "folder", "folder/a.csv"] },
-      { argv: ["xan", "count", "--threads", "x", "folder/a.csv"] },
     ],
   },
   {

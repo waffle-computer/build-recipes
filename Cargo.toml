@@ -15,6 +15,7 @@ exclude = [
   "packages/coreutils/vendor/uutils-env",
   "packages/findutils/vendor/uutils-find",
   "packages/findutils/vendor/uutils-xargs",
+  "packages/xan/.sources",
 ]
 default-members = [
   "packages/program-support",

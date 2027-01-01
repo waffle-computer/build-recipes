@@ -3,6 +3,7 @@ import { initHostctlAcceptanceCases } from "./browser/init-hostctl-acceptance.ts
 import { initShutdownAcceptanceCases } from "./browser/init-shutdown-acceptance.ts"
 import { asyncioCase } from "../packages/python/test/asyncio-case.ts"
 import { subprocessCases, type SubprocessMode } from "../packages/python/test/subprocess-case.ts"
+import { xanAcceptanceCases } from "../packages/xan/tests/acceptance.ts"
 import { assertKnownNetworkGap, KNOWN_NETWORK_GAP } from "./network-fixtures/known-gap.ts"
 import { coreutilsAcceptanceCases } from "./browser/coreutils-acceptance.ts"
 import { shellAcceptanceCases } from "./browser/shell-acceptance.ts"
@@ -546,6 +547,7 @@ export const CANONICAL_FAMILY_ACCEPTANCE_CASES: readonly FamilyAcceptanceCase[] 
     shellAcceptanceCases,
     coreutilsAcceptanceCases,
     TAIL_FAMILY_ACCEPTANCE_CASES,
+    xanAcceptanceCases,
   )
 
 export function acceptanceCasesForFamilies(

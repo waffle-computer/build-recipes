@@ -37,6 +37,7 @@ export const FAMILY = {
   RIPGREP: "ripgrep",
   SED: "sed",
   TAR: "tar",
+  XAN: "xan",
 } as const
 
 export type KnownFamily = (typeof FAMILY)[keyof typeof FAMILY]
@@ -59,6 +60,7 @@ export const CANONICAL_FAMILIES = [
   FAMILY.RIPGREP,
   FAMILY.SED,
   FAMILY.TAR,
+  FAMILY.XAN,
 ] as const
 
 export type CanonicalFamily = (typeof CANONICAL_FAMILIES)[number]
@@ -143,9 +145,10 @@ export const CANONICAL_PROGRAMS: Readonly<Record<CanonicalFamily, readonly strin
   ripgrep: ["rg", "rg-threads"],
   sed: ["sed"],
   tar: ["tar"],
+  [FAMILY.XAN]: [FAMILY.XAN],
 } as const
 
-export const CANONICAL_PROGRAM_COUNT = 65
+export const CANONICAL_PROGRAM_COUNT = 66
 
 export const RELEASE_PROGRAMS: Readonly<Record<KnownFamily, readonly string[]>> = {
   ...CANONICAL_PROGRAMS,
@@ -203,6 +206,7 @@ export const THREADED_PROGRAM_IDS: ReadonlySet<string> = new Set([
   "dd",
   GIT_PROGRAM_ID,
   "rg-threads",
+  FAMILY.XAN,
 ])
 export const REQUIRED_SYMBOL_PROGRAM_IDS: ReadonlySet<string> = new Set(["echo"])
 
@@ -291,6 +295,7 @@ export const FAMILY_PAYLOADS: Readonly<Record<KnownFamily, readonly ReleasePaylo
   ripgrep: [],
   sed: [],
   tar: [],
+  [FAMILY.XAN]: [],
 }
 
 /** Payloads a family needs from other families before its programs can run. */
@@ -315,6 +320,7 @@ export const FAMILY_PAYLOAD_REQUIRES: Readonly<
   ripgrep: [],
   sed: [],
   tar: [],
+  [FAMILY.XAN]: [],
 }
 
 /**

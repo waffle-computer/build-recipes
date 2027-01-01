@@ -1,0 +1,18 @@
+{
+  "files": [
+    "dist/xan.wasm",
+    "dist/xan-program.json",
+    "dist/xan.wasm.gz",
+    "dist/xan.wasm.br",
+    "dist/xan.sizes.json",
+    "dist/THIRD_PARTY_NOTICES.txt"
+  ],
+  "programs": [
+    {
+      "id": "xan",
+      "target": "wasm32-wasip1-threads",
+      "path": "/usr/bin/xan",
+      "aliases": ["/bin/xan"]
+    }
+  ]
+}

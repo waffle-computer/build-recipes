@@ -22,6 +22,7 @@ export const stagedProgramFamilies = [
   FAMILY.RIPGREP,
   FAMILY.SED,
   FAMILY.TAR,
+  FAMILY.XAN,
 ] as const
 
 export type StagedProgramFamily = (typeof stagedProgramFamilies)[number]

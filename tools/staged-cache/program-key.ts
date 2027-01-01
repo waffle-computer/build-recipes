@@ -471,6 +471,23 @@ export const familyKeySpecs: Readonly<Record<StagedProgramFamily, FamilyKeySpec>
       "packages/tar",
     ]),
   },
+  [FAMILY.XAN]: {
+    family: FAMILY.XAN,
+    targets: [WASI_THREADS_TARGET],
+    // The Rust SDK of the locked runtime pins its own compiler.
+    needsCargo: false,
+    needsNativeCc: false,
+    needsBison: false,
+    needsCmakeNinja: false,
+    needsLocales: false,
+    needsPythonDriver: false,
+    requiredAnchors: ["setup-tools", "program-sdk", "program-optimizer", "wasi-libc-cache"],
+    trackedInputPaths: sharedBaseInputs.concat([
+      ".github/actions/wasi-sdk",
+      "tools/pinned-source.ts",
+      `packages/${FAMILY.XAN}`,
+    ]),
+  },
 }
 
 function measureFamilyToolchains(

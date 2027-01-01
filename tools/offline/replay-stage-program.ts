@@ -15,6 +15,7 @@ interface ReplayProgramItem {
   readonly producerReceiptPath?: string
   readonly emitSymbols: boolean
   readonly optimizationLevel?: ProgramOptimizationLevel
+  readonly oneCallerInlineMaxNodes?: number
 }
 
 interface ReplaySpec {
@@ -58,6 +59,7 @@ async function main(): Promise<void> {
         emitSymbols: item.emitSymbols,
         emitReferences: false,
         optimizationLevel: item.optimizationLevel,
+        oneCallerInlineMaxNodes: item.oneCallerInlineMaxNodes,
       },
     )
   }
