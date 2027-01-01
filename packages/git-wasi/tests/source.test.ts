@@ -134,6 +134,8 @@ test("WASI Git build wires fork profile, command-cwd, exnref SjLj flags, and zer
   assert.ok(capturedConfigMak.includes(`--target=${WASI_THREADS_TARGET}`))
   assert.ok(capturedConfigMak.includes(`--sysroot=${fixture.config.sysroot}`))
   assert.match(capturedConfigMak, /-pthread/)
+  assert.match(capturedConfigMak, /^ICONV_OMITS_BOM = YesPlease$/m)
+  assert.doesNotMatch(capturedConfigMak, /NO_ICONV/)
   assert.ok(capturedConfigMak.includes(fixture.config.socketsObject), capturedConfigMak)
   assert.doesNotMatch(
     capturedConfigMak,

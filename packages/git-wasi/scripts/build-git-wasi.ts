@@ -232,13 +232,14 @@ const COMMON_GIT_MAKE_KNOBS: readonly string[] = [
   "NO_PYTHON = YesPlease",
   "NO_TCLTK = YesPlease",
   "NO_GETTEXT = YesPlease",
-  "NO_ICONV = YesPlease",
   "PTHREAD_CFLAGS = -pthread",
   "PTHREAD_LIBS = -lpthread",
   "NO_INSTALL_HARDLINKS = YesPlease",
 ]
 
 const WASI_GIT_MAKE_KNOBS: readonly string[] = COMMON_GIT_MAKE_KNOBS.concat([
+  // The WASI converter writes UTF-16 and UTF-32 without a byte order mark. Git supplies it.
+  "ICONV_OMITS_BOM = YesPlease",
   "NO_MMAP = YesPlease",
   "NO_REGEX = NeedsStartEnd",
   "NO_IPV6 = YesPlease",
