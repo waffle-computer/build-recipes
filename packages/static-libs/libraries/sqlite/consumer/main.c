@@ -9,6 +9,8 @@
  *   consumer wal <db>           asks for write-ahead logging, then exits without closing
  *   consumer count <db>         checks integrity and prints the counter
  *   consumer features           exercises the optional SQL features
+ *   consumer patterns           matches the longest LIKE and GLOB patterns, and longer ones
+ *   consumer patterns thread    the same from a second thread
  */
 #include <pthread.h>
 #include <stdio.h>
@@ -132,12 +134,53 @@ static void print_features(void) {
   check(db, sqlite3_close(db), "close");
 }
 
+/* Each pair of a wildcard and a letter takes one level of recursion. */
+static void match_pairs(sqlite3* db, const char* operator, char wildcard, int pairs) {
+  char* text = malloc(pairs + 1);
+  char* pattern = malloc(2 * pairs + 1);
+  if (!text || !pattern) exit(1);
+  for (int index = 0; index < pairs; ++index) {
+    text[index] = pattern[2 * index + 1] = 'a';
+    pattern[2 * index] = wildcard;
+  }
+  text[pairs] = pattern[2 * pairs] = 0;
+  char* sql = sqlite3_mprintf("SELECT %Q %s %Q", text, operator, pattern);
+  sqlite3_stmt* statement = NULL;
+  check(db, sqlite3_prepare_v2(db, sql, -1, &statement, NULL), operator);
+  const int matched = sqlite3_step(statement) == SQLITE_ROW;
+  printf("%s %d %s\n", operator, 2 * pairs,
+         matched ? (const char*)sqlite3_column_text(statement, 0) : sqlite3_errmsg(db));
+  sqlite3_finalize(statement);
+  sqlite3_free(sql);
+  free(pattern);
+  free(text);
+}
+
+static void* match_patterns(void* argument) {
+  sqlite3* db = open_database(":memory:");
+  const int pairs[] = {1024, 1025, 25000};
+  for (int index = 0; index < 3; ++index) {
+    match_pairs(db, "LIKE", '%', pairs[index]);
+    match_pairs(db, "GLOB", '*', pairs[index]);
+  }
+  check(db, sqlite3_close(db), "close");
+  return argument;
+}
+
+static void match_from_thread(void) {
+  pthread_t thread;
+  if (pthread_create(&thread, NULL, match_patterns, NULL)) exit(1);
+  pthread_join(thread, NULL);
+}
+
 int main(int argc, char** argv) {
   const char* command = argc > 1 ? argv[1] : "";
   const char* path = argc > 2 ? argv[2] : NULL;
   const int count = argc > 3 ? atoi(argv[3]) : 0;
   if (!strcmp(command, "info")) return print_info(), 0;
   if (!strcmp(command, "features")) return print_features(), 0;
+  if (!strcmp(command, "patterns") && path) return match_from_thread(), 0;
+  if (!strcmp(command, "patterns")) return match_patterns(NULL), 0;
   if (!path) return USAGE_STATUS;
   if (!strcmp(command, "create")) {
     sqlite3* db = open_database(path);
