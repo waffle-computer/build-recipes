@@ -102,7 +102,7 @@ function assertInvalidCargoNoticesRejected(
 }
 
 describe("family SPDX license closure", () => {
-  test("enforces fixed base permissive closure and explicit copyleft opt-in only for diffutils and git-wasi", () => {
+  test("enforces fixed base permissive closure and explicit copyleft opt-in only for diffutils, git-wasi and xan", () => {
     expect(familyLicensePolicy("coreutils")).toEqual({
       inBaseClosure: true,
       policy: LICENSE_POLICY.PERMISSIVE,
@@ -120,6 +120,10 @@ describe("family SPDX license closure", () => {
       policy: LICENSE_POLICY.COPYLEFT_OPT_IN,
     })
     expect(familyLicensePolicy("git-wasi")).toEqual({
+      inBaseClosure: false,
+      policy: LICENSE_POLICY.COPYLEFT_OPT_IN,
+    })
+    expect(familyLicensePolicy("xan")).toEqual({
       inBaseClosure: false,
       policy: LICENSE_POLICY.COPYLEFT_OPT_IN,
     })

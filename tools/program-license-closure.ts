@@ -7,6 +7,7 @@ import {
   goStdNoticePaths,
   goStdVersion,
   LINKED_LIBRARY,
+  rustSdkStdNoticePaths,
   rustStdNoticePaths,
   rustStdVersion,
   systemLibrary,
@@ -36,6 +37,8 @@ import {
   RELEASE_PROGRAMS,
   requiredTargetsForFamily,
   type KnownFamily,
+  RUST_SDK_LIBRARY,
+  usesRustSdk,
 } from "./release-schema.ts"
 import { assertNoSymlinkPath } from "./runtime-bootstrap.ts"
 import type { EmbeddedLicenseMarker } from "./script-templates.ts"
@@ -62,8 +65,11 @@ const GO_STD_SOURCE = "https://go.googlesource.com/go"
 /** Licenses of third-party code a crate compiles in but leaves out of its `license` field. */
 const BUNDLED_CRATE_SPDX: ReadonlyMap<string, string> = new Map([
   ["crc-fast", "Zlib"], // Mark Adler's crccomb.c, in src/combine.rs
+  ["crossbeam-channel", "BSD-2-Clause"], // Dmitry Vyukov's queue, in src/flavors/array.rs
   ["futures-channel", "BSD-2-Clause"], // Dmitry Vyukov's queue, in src/mpsc/queue.rs
+  ["hyperloglogplus", "SunPro"], // FreeBSD's logarithm, in src/log.rs
   ["onig_sys", "BSD-2-Clause"], // Oniguruma
+  ["zstd-sys", "BSD-3-Clause"], // Zstandard
 ])
 const BASE_FAMILY_SET: ReadonlySet<string> = new Set(BASE_FAMILIES)
 const COPYLEFT_OPT_IN_SET: ReadonlySet<string> = new Set(COPYLEFT_OPT_IN_FAMILIES)
@@ -315,15 +321,25 @@ function wasiLibcDeclaration(): LinkedLibraryDeclaration {
   }
 }
 
-function rustStdDeclaration(): LinkedLibraryDeclaration {
-  return {
-    name: "Rust standard library",
+const RUST_STD_DECLARATION = {
+  name: "Rust standard library",
+  role: SPDX_COMPONENT_ROLE.RUST_STD,
+  declaredSpdx: RUST_STD_SPDX,
+}
+
+/** The precompiled library of the stable toolchain, or the one that the Rust SDK builds. */
+function rustStdDeclaration(family: KnownFamily): LinkedLibraryDeclaration {
+  if (usesRustSdk(family)) {
+    const { version, archive } = RUST_SDK_LIBRARY
+    const own = { version, source: archive.url, noticePaths: rustSdkStdNoticePaths }
+    return { ...RUST_STD_DECLARATION, ...own }
+  }
+  const own = {
     version: rustStdVersion(),
-    role: SPDX_COMPONENT_ROLE.RUST_STD,
     source: RUST_STD_SOURCE,
-    declaredSpdx: RUST_STD_SPDX,
     noticePaths: rustStdNoticePaths,
   }
+  return { ...RUST_STD_DECLARATION, ...own }
 }
 
 function goStdDeclaration(): LinkedLibraryDeclaration {
@@ -344,7 +360,7 @@ function linkedLibraryDeclarations(
   if (!options.artifacts.some((artifact) => wasmFile.test(artifact.path))) return []
   if (systemLibrary(options.family) === LINKED_LIBRARY.GO_STD) return [goStdDeclaration()]
   if ((options.cargoGraphs ?? []).length === 0) return [wasiLibcDeclaration()]
-  return [rustStdDeclaration(), wasiLibcDeclaration()]
+  return [rustStdDeclaration(options.family), wasiLibcDeclaration()]
 }
 
 function collectLinkedLibraryComponent(

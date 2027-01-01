@@ -26,6 +26,7 @@ import {
   restoreCoreutilsSnapshot,
 } from "../packages/coreutils/scripts/staged-cache.ts"
 import { writeXargsArtifact } from "../packages/findutils/scripts/xargs-artifact.ts"
+import { metadataFile as xanMetadataFile } from "../packages/xan/scripts/source.ts"
 import {
   collectBundleSubtreeFiles,
   FAMILY_BUNDLE_SCHEMA,
@@ -228,6 +229,17 @@ export function cargoGraphsForFamily(family: KnownFamily): readonly CargoGraphIn
         targets: [WASI_THREADS_TARGET],
         noDefaultFeatures: true,
         features: "wasi-threads",
+      },
+    ]
+  }
+  if (family === FAMILY.XAN) {
+    const metadata: unknown = JSON.parse(readFileSync(xanMetadataFile, "utf8"))
+    return [
+      {
+        manifestRoot: pkgDir(FAMILY.XAN),
+        roots: [FAMILY.XAN],
+        targets: [WASI_THREADS_TARGET],
+        metadataByTarget: new Map([[WASI_THREADS_TARGET, metadata]]),
       },
     ]
   }
@@ -611,6 +623,7 @@ async function main(): Promise<void> {
         admitted,
         rawRoutes: spec.rawRoutes,
         ...(spec.rebuildRaw ? { rebuildRaw: spec.rebuildRaw } : {}),
+        crateArchives: spec.crateArchives,
         evidenceDir,
         sdkCacheDir: cacheDir,
         upstreamArchiveDir: process.env.WAFFLE_UPSTREAM_ARCHIVE_DIR,

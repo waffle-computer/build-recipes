@@ -613,6 +613,14 @@ export const QUALIFICATION_POLICY_BY_FAMILY: Readonly<
     expectedStatus: 0,
     expectedStdout: "column from util-linux 2.42.4\n",
   }),
+  [FAMILY.XAN]: hostedRunPolicy({
+    family: FAMILY.XAN,
+    programId: FAMILY.XAN,
+    path: "/usr/bin/xan",
+    argv: ["--version"],
+    expectedStatus: 0,
+    expectedStdoutContains: "0.61.0",
+  }),
   [FAMILY.YQ]: hostedRunPolicy({
     family: FAMILY.YQ,
     programId: FAMILY.YQ,

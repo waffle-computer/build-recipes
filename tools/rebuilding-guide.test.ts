@@ -1,6 +1,8 @@
 import { expect, test } from "bun:test"
 import { readFileSync } from "node:fs"
 import { resolve } from "node:path"
+import { cachedUpstreamArchiveFilename } from "./offline/upstream-archives.ts"
+import { RUST_SDK_LIBRARY } from "./release-schema.ts"
 
 const root = resolve(import.meta.dirname, "..")
 const read = (path: string) => readFileSync(resolve(root, path), "utf8")
@@ -37,4 +39,12 @@ test("the rebuild guide names the archives that build releases", () => {
     expect(actions).toContain(name!)
     expect(actions).toContain(sha256!)
   }
+})
+
+test("the rebuild guide names the compiler and the library of the Rust SDK", () => {
+  const { version, archive } = RUST_SDK_LIBRARY
+  expect(guide).toContain(`[rustup](https://rustup.rs) and \`${version}\``)
+  expect(guide).toContain(`rustup toolchain install ${version} `)
+  expect(guide).toContain(`\`upstream/${cachedUpstreamArchiveFilename(archive.sha256)}\``)
+  expect(read("packages/xan/README.md")).toContain(`cargo +${version} build`)
 })

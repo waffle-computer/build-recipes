@@ -26,6 +26,7 @@ import {
   verifyProgramSnapshot,
 } from "./program-cache.ts"
 import {
+  familyKeyPaths,
   familyKeySpecs,
   programStagedCacheKey,
   stagedProgramFamilies,
@@ -33,7 +34,7 @@ import {
 } from "./program-key.ts"
 import { stageThreadedFixture, stageThreadedForkFixture } from "../threads/threaded-fork-fixture.ts"
 import { configFilename } from "../payloads/stock-config.ts"
-import { CANONICAL_FAMILIES, FAMILY, STOCK_CONFIGS } from "../release-schema.ts"
+import { CANONICAL_FAMILIES, FAMILY, STOCK_CONFIGS, usesRustSdk } from "../release-schema.ts"
 import { configPayloadFixture } from "../payloads/config-fixture.ts"
 import { namedWasiFixture } from "../program-symbols-fixture.ts"
 import { copyTreeFile } from "./snapshot.ts"
@@ -347,6 +348,26 @@ describe("staged program cache keys and snapshots", () => {
     const env = { ...MOCK_ENV, CXXFLAGS: "-O3" }
     expect(programStagedCacheKey(spec.family, { ...options, env })).not.toBe(key)
   })
+
+  test.each(stagedProgramFamilies.filter(usesRustSdk))(
+    "each file that decides how the Rust SDK builds %s changes its key",
+    (family) => {
+      const files = hashTrackedInputs(REPO_ROOT, familyKeyPaths(family), family)
+      const options = { env: MOCK_ENV, toolchains: MOCK_TOOLCHAINS, fileHashes: files }
+      const key = programStagedCacheKey(family, options)
+      for (const path of [
+        "tools/offline/rust-sdk.ts",
+        "tools/linked-artifacts.ts",
+        "tools/release-schema.ts",
+        `packages/${family}/Cargo.lock`,
+      ]) {
+        const fileHashes = files.map((file) =>
+          file.path === path ? { ...file, sha256: "0".repeat(64) } : file,
+        )
+        expect(programStagedCacheKey(family, { ...options, fileHashes }), path).not.toBe(key)
+      }
+    },
+  )
 
   test("a new Python driver archive changes the Python key, even when python3 reports the same version", () => {
     const driver = ".github/actions/python-driver/action.yml"

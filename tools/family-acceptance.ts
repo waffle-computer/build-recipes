@@ -14,6 +14,7 @@ import { sqlite3AcceptanceCases } from "../packages/sqlite3/tests/acceptance.ts"
 import { treeAcceptanceCases } from "../packages/tree/tests/acceptance.ts"
 import { yqAcceptanceCases } from "../packages/yq/tests/acceptance.ts"
 import { subprocessCases, type SubprocessMode } from "../packages/python/test/subprocess-case.ts"
+import { xanAcceptanceCases } from "../packages/xan/tests/acceptance.ts"
 import { assertKnownNetworkGap, KNOWN_NETWORK_GAP } from "./network-fixtures/known-gap.ts"
 import { binutilsAcceptanceCases } from "./browser/binutils-acceptance.ts"
 import { coreutilsAcceptanceCases } from "./browser/coreutils-acceptance.ts"
@@ -581,6 +582,7 @@ export const CANONICAL_FAMILY_ACCEPTANCE_CASES: readonly FamilyAcceptanceCase[] 
     sqlite3AcceptanceCases,
     treeAcceptanceCases,
     utilLinuxAcceptanceCases,
+    xanAcceptanceCases,
     yqAcceptanceCases,
   )
 
