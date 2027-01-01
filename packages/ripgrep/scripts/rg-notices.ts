@@ -53,7 +53,7 @@ export function ripgrepNotices(source: string, env: NodeJS.ProcessEnv): string {
     }
   }
   const entries = Array.from(byKey.entries())
-  entries.sort(([left], [right]) => left.localeCompare(right, "en"))
+  entries.sort(([left], [right]) => left.localeCompare(right))
   const ordered = entries.map(([, pkg]) => pkg)
   return [
     "# Ripgrep third-party notices\n",

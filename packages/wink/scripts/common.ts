@@ -225,7 +225,7 @@ function canonicalizeSourcePins(pins: readonly SourcePinEntry[]): readonly Sourc
     revision,
     archiveSha256,
   }))
-  canonical.sort((a, b) => a.name.localeCompare(b.name, "en"))
+  canonical.sort((a, b) => a.name.localeCompare(b.name))
   return canonical
 }
 
