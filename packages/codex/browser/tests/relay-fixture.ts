@@ -31,6 +31,7 @@ if (mode === "exit.ts") {
   report(0, false)
   process.exit(1)
 }
+if (mode === "stubborn.ts") process.on("SIGTERM", () => {})
 const server = Bun.serve({
   hostname: "127.0.0.1",
   port: 0,

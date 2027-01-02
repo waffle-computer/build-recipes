@@ -24,6 +24,10 @@ test("the three routes belong to one origin and one relay", async () => {
       "https://guest.example:9000",
     ])
       expect((await request(path, source))?.status).toBe(403)
+  for (const path of ["/token", "/v1/dns", "/v1/tcp"]) {
+    const response = await routes.handle(new Request(origin + path, { method: "POST" }), server)
+    expect(response?.status).toBe(403)
+  }
   expect(await request("/other")).toBeNull()
   const token = await request("/token")
   expect(token?.status).toBe(200)
@@ -34,6 +38,7 @@ test("the three routes belong to one origin and one relay", async () => {
 })
 
 test("DNS and TCP stay on the configured relay and owned connections close", async () => {
+  const upstreamClosed = Promise.withResolvers<void>()
   const relay = Bun.serve({
     hostname: "127.0.0.1",
     port: 0,
@@ -51,6 +56,9 @@ test("DNS and TCP stay on the configured relay and owned connections close", asy
       })
     },
     websocket: {
+      close() {
+        upstreamClosed.resolve()
+      },
       message(client, message) {
         client.send(message)
       },
@@ -86,11 +94,33 @@ test("DNS and TCP stay on the configured relay and owned connections close", asy
     socket.onmessage = (event) => response.resolve(event.data === "test")
     socket.onerror = () => response.resolve(false)
     expect(await response.promise).toBe(true)
-    routes.dispose()
+    socket.close()
     await closed.promise
+    await upstreamClosed.promise
+    const second = new Socket("ws://127.0.0.1:" + web.port + "/v1/tcp", { headers: { origin } })
+    const ending = Promise.withResolvers<void>()
+    second.onclose = () => ending.resolve()
+    second.onopen = () => routes.dispose()
+    await ending.promise
   } finally {
     routes.dispose()
     await web.stop(true)
     await relay.stop(true)
+  }
+})
+
+test("DNS returns a short 503 if the relay stops", async () => {
+  const server = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: () => new Response() })
+  const routes = relayRoutes({ port: server.port!, secret, origin })
+  await server.stop(true)
+  try {
+    const response = await routes.handle(
+      new Request(origin + "/v1/dns", { method: "POST", headers: { origin } }),
+      { upgrade: () => false },
+    )
+    expect(response?.status).toBe(503)
+    expect(await response?.text()).toBe("")
+  } finally {
+    routes.dispose()
   }
 })

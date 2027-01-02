@@ -3,6 +3,7 @@ import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "no
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { CODEX_HOSTS } from "../network.ts"
+import { supportsParentDeath } from "../server/start.ts"
 import { startRelay } from "../server/index.ts"
 
 const origin = "https://example.invalid:8443"
@@ -86,7 +87,9 @@ test("one relay exiting leaves another running", async () => {
 test("failed readiness and premature exit leave no config or process", async () => {
   for (const mode of ["exit", "refuse"]) {
     const child = fixture(mode)
-    await expect(start(child.executable)).rejects.toThrow("The relay did not start.")
+    const reason =
+      mode === "exit" ? "waiting for the ready event (exit code 1)" : "checking /readyz (exit code"
+    await expect(start(child.executable)).rejects.toThrow(reason)
     const { port, dir, pid } = child.read()
     expect(existsSync(dir)).toBe(false)
     expect(() => process.kill(pid, 0)).toThrow()
@@ -100,7 +103,7 @@ test("cancelling startup reaps a child that never reported ready", async () => {
   const launch = startRelay({ executable: child.executable, origin, signal: abort.signal })
   while (!existsSync(child.record)) await Bun.sleep(10)
   abort.abort()
-  await expect(launch).rejects.toThrow("The relay did not start.")
+  await expect(launch).rejects.toThrow("cancelled while waiting for the ready event")
   const { port, dir } = child.read()
   expect(existsSync(dir)).toBe(false)
   expect(await listening(port)).toBe(false)
@@ -112,5 +115,57 @@ test("the owner gives a canonical origin and a working executable", async () => 
     "origin",
   )
   expect(existsSync(child.record)).toBe(false)
-  await expect(start(child.executable + ".missing")).rejects.toThrow("The relay did not start.")
+  await expect(start(child.executable + ".missing")).rejects.toThrow("launching the executable")
 })
+
+test("parent death requires the option, not just an installed command", () => {
+  expect(supportsParentDeath("/bin/echo")).toBe(false)
+})
+
+test("an uncooperative relay is killed after the stop deadline", async () => {
+  const relay = await start(fixture("stubborn").executable)
+  await relay.dispose()
+  expect(await relay.exited).toEqual({ expected: true, code: 137 })
+  expect(await listening(relay.port)).toBe(false)
+}, 20000)
+
+async function ownerExit(signal: "SIGINT" | "SIGTERM" | "SIGKILL") {
+  const child = fixture()
+  const owner = Bun.spawn(
+    [process.execPath, join(import.meta.dirname, "relay-owner.ts"), child.executable],
+    { stdout: "pipe", stderr: "ignore" },
+  )
+  try {
+    const { done } = await owner.stdout.getReader().read()
+    expect(done).toBe(false)
+    const { port } = child.read()
+    expect(await listening(port)).toBe(true)
+    owner.kill(signal)
+    await owner.exited
+    const deadline = performance.now() + 5000
+    while (await listening(port)) {
+      if (performance.now() >= deadline) throw new Error("Relay outlived its owner")
+      await Bun.sleep(20)
+    }
+  } finally {
+    if (owner.exitCode === null && owner.signalCode === null) owner.kill()
+    await owner.exited
+    if (existsSync(child.record)) {
+      const { port } = child.read()
+      if (await listening(port)) await fetch("http://127.0.0.1:" + port + "/end").catch(() => {})
+    }
+  }
+}
+
+test("the server can stop its relay on SIGINT and SIGTERM", async () => {
+  await ownerExit("SIGINT")
+  await ownerExit("SIGTERM")
+}, 30000)
+
+test.if(supportsParentDeath("/usr/bin/setpriv"))(
+  "Linux kills the relay when the owner dies",
+  async () => {
+    await ownerExit("SIGKILL")
+  },
+  30000,
+)

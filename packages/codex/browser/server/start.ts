@@ -1,4 +1,4 @@
-import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"
+import { accessSync, constants, mkdtempSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join, resolve } from "node:path"
 import { checkOrigin, relayConfig, relayRoutes } from "./route.ts"
@@ -20,13 +20,27 @@ export interface StartRelayOptions {
   signal?: AbortSignal
 }
 
+/** Older util-linux builds lack the parent-death option. */
+export function supportsParentDeath(path: string) {
+  if (process.platform !== "linux") return false
+  try {
+    const result = Bun.spawnSync([path, "--help"], {
+      env: { LC_ALL: "C" },
+      stderr: "ignore",
+      timeout: 1000,
+    })
+    return result.success && result.stdout.toString().includes("--pdeathsig")
+  } catch {
+    return false
+  }
+}
+
 function launch(executable: string, secret: string, config: string) {
   const command = [resolve(executable), "serve", "--config", config]
   // setpriv execs the relay in place. Linux then stops it even if the owner is killed.
-  const cmd =
-    process.platform === "linux" && existsSync(SETPRIV)
-      ? [SETPRIV, "--pdeathsig", "KILL", "--"].concat(command)
-      : command
+  const cmd = supportsParentDeath(SETPRIV)
+    ? [SETPRIV, "--pdeathsig", "KILL", "--"].concat(command)
+    : command
   return Bun.spawn(cmd, {
     env: { WAFFLE_RELAY_TOKEN_SECRET: secret },
     stdin: "ignore",
@@ -72,8 +86,9 @@ function readPort(child: Child) {
   return ready.promise
 }
 
-async function verify(child: Child, signal: AbortSignal) {
+async function verify(child: Child, signal: AbortSignal, checking: () => void) {
   const port = await readPort(child)
+  checking()
   const reply = await fetch("http://127.0.0.1:" + port + "/readyz", { signal, redirect: "error" })
   if (!reply.ok || (await reply.json()).ok !== true) throw new Error("Relay is not ready.")
   return port
@@ -90,7 +105,7 @@ async function stop(child: Child) {
   }
 }
 
-async function waitForRelay(child: Child, signal?: AbortSignal) {
+async function waitForRelay(child: Child, checking: () => void, signal?: AbortSignal) {
   const cancelled = Promise.withResolvers<never>()
   const abort = () => cancelled.reject(new Error("Relay startup cancelled."))
   const timer = setTimeout(abort, START_MS)
@@ -100,7 +115,7 @@ async function waitForRelay(child: Child, signal?: AbortSignal) {
     const ended = child.exited.then(() => {
       throw new Error("Relay exited during startup.")
     })
-    return await Promise.race([verify(child, check.signal), ended, cancelled.promise])
+    return await Promise.race([verify(child, check.signal, checking), ended, cancelled.promise])
   } finally {
     check.abort()
     clearTimeout(timer)
@@ -108,15 +123,34 @@ async function waitForRelay(child: Child, signal?: AbortSignal) {
   }
 }
 
+const STAGE = {
+  config: "creating the configuration",
+  launch: "launching the executable",
+  ready: "waiting for the ready event",
+  probe: "checking /readyz",
+  cleanup: "removing the configuration",
+} as const
+
 async function boot({ executable, signal }: StartRelayOptions, secret: string) {
-  const dir = mkdtempSync(join(tmpdir(), "codex-relay-"))
-  const config = join(dir, "relay.json")
+  let stage: (typeof STAGE)[keyof typeof STAGE] = STAGE.config
   let child: Child | undefined
   try {
+    const dir = mkdtempSync(join(tmpdir(), "codex-relay-"))
     try {
+      const config = join(dir, "relay.json")
       writeFileSync(config, JSON.stringify(relayConfig(EPHEMERAL)), { mode: 0o600, flag: "wx" })
+      stage = STAGE.launch
+      accessSync(executable, constants.X_OK)
       child = launch(executable, secret, config)
-      const port = await waitForRelay(child, signal)
+      stage = STAGE.ready
+      const port = await waitForRelay(
+        child,
+        () => {
+          stage = STAGE.probe
+        },
+        signal,
+      )
+      stage = STAGE.cleanup
       return { child, port }
     } finally {
       // The relay reads the file only once.
@@ -124,7 +158,9 @@ async function boot({ executable, signal }: StartRelayOptions, secret: string) {
     }
   } catch {
     if (child) await stop(child)
-    throw new Error("The relay did not start.")
+    const reason = signal?.aborted ? "cancelled" : "failed"
+    const code = child ? ` (exit code ${await child.exited})` : ""
+    throw new Error(`Relay startup ${reason} while ${stage}${code}.`)
   }
 }
 

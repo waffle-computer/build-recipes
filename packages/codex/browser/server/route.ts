@@ -76,7 +76,8 @@ export function relayRoutes({ port, secret, origin, hosts }: RelayOptions) {
       body: await request.arrayBuffer(),
       signal: AbortSignal.any([request.signal, controller.signal]),
       redirect: "error",
-    })
+    }).catch(() => undefined)
+    if (!answer) return new Response(null, { status: STATUS.UNAVAILABLE })
     return new Response(answer.body, {
       status: answer.status,
       headers: { ...headers, "Content-Type": answer.headers.get("content-type") ?? "" },
