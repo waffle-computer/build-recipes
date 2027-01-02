@@ -95,3 +95,5 @@ cargo test -p codex-code-mode-runtime -p codex-code-mode-host --no-default-featu
 ## Browser integration
 
 [Use the browser modules](browser/README.md) to install the two programs, mount a sign-in view or connect a terminal to the file system. Run `bun scripts/pack-browser.ts` in this directory to create a private source archive under `.build`. Supply the Wasm files and receipts separately.
+
+Run `bun run test:browser` for the module tests. The two-terminal test uses Vite and Playwright. Set `CODEX` and `HELPER` to the prepared Wasm paths, with a matching `.json` receipt beside each file. Set `BASH_WASM` to Bash. For prepared Bash, set `BASH_RECEIPT` and keep `bash.fork.wasm` and `bash.fork-rest.wasm` beside the module. Run `bun run test:terminals` with `BROWSER_NAME=chromium` or `BROWSER_NAME=webkit`. Both the issuer and the model run in memory.
