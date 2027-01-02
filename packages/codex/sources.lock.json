@@ -20,8 +20,8 @@
       },
       {
         "file": "patches/compile.patch",
-        "sha256": "79da31594fbd7354bdd08ecfed37bd5c806533529d163e431075b89d0c5e0024",
-        "why": "One function for every Unix system uses a constant that only listed systems have, and another uses lockf, which Waffle lacks. Neither is reached on Waffle."
+        "sha256": "fda43caf1978125e3dc0f1b3f47d27f60bb2215de2b22f11adf755bf375353ae",
+        "why": "The Unix process hardening code uses an exit code that upstream defines only on a subset of Unix targets. Define it wherever that code compiles."
       },
       {
         "file": "patches/ask-first.patch",
@@ -50,7 +50,7 @@
       },
       {
         "file": "patches/threads.patch",
-        "sha256": "fb88605ea15526c11a162a51ee1d8b664a6966598a530b5ca1fc1ed6b955404d",
+        "sha256": "6da5908d1292d52474ce1d3d00da8eb5bb78ae553b5617f2162b7cc0c392d4a3",
         "why": "Limit Tokio workers, blocking tasks and recap file reads on Waffle. Keep OAuth listeners and history producers that wait for consumers out of the pool so file operations can finish."
       }
     ]

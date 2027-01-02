@@ -8,7 +8,7 @@ This recipe is outside the set of programs that CI publishes.
 
 ## Build
 
-Run `bun install --frozen-lockfile` at the repository root. Put the Linux x86-64 `wasm-opt` from [Binaryen 133](https://github.com/WebAssembly/binaryen/releases/tag/version_133) on `PATH` or set `WASM_OPT` to its path. The build checks it against the SDK's pinned hash. From `packages/codex`, install the Rust SDK bundled with `@waffle-os/runtime` 0.0.214 and pass its root to the build.
+Run `bun install --frozen-lockfile` at the repository root. Put the Linux x86-64 `wasm-opt` from [Binaryen 133](https://github.com/WebAssembly/binaryen/releases/tag/version_133) on `PATH` or set `WASM_OPT` to its path. The build checks it against the SDK's pinned hash. From `packages/codex`, install the Rust SDK bundled with `@waffle-os/runtime` 0.0.215 and pass its root to the build.
 
 ```sh
 sdk=$(bun -e 'import { installRustSdk } from "@waffle-os/runtime/tooling"; console.log((await installRustSdk({ directory: ".build/sdk" })).root)')
@@ -46,7 +46,7 @@ To test a prepared CLI, set `CODEX_PREPARED_WASM` to its path. The receipt goes 
 - [`ask-first.patch`](patches/ask-first.patch) makes the terminal UI ask before each command, because Codex has no sandbox for Waffle. The core decides that, and not the saved task. So it also holds for a task that `codex exec` began, and after a change to a model that would bring its own approval settings. Input to a program that is already running needs a yes too. A review can't pass questions on. So where you would be asked, it gets only the commands that a rule allows.
 - [`quickjs.patch`](patches/quickjs.patch) runs scripts in [QuickJS-NG](https://github.com/quickjs-ng/quickjs) through [rquickjs](https://github.com/DelSkayn/rquickjs). Codex and the helper use the upstream gRPC protocol over pipes.
 - [`direct-tools.patch`](patches/direct-tools.patch) supplies ordinary tools and a notice when Codex cannot find the helper. Set `features.code_mode_host.disable_in_process_fallback = true` to refuse this fallback.
-- [`compile.patch`](patches/compile.patch) lets two crates compile. What Codex does stays the same.
+- [`compile.patch`](patches/compile.patch) defines the exit code that the Unix process hardening code needs on Waffle.
 - [`stacks.patch`](patches/stacks.patch) gives threads 8 MiB of stack where pointers have 32 bits, and not 16. Most of a stack is pointers and lengths, so the calls go about as deep as elsewhere. With 16 MiB each, about 40 threads and a login took the whole 1 GiB before the first message, and Codex ended.
 - [`threads.patch`](patches/threads.patch) limits the Waffle runtime to two Tokio workers and eight blocking threads. Each WebKit thread gets its own copy of the program's function table. Reusing the pool between turns saves those copies. OAuth listeners and history producers that wait for consumers run on separate threads. Recap reads use at most four slots. Tokio waits for MCP cleanup, plugin installation and marketplace changes at shutdown.
 - [`lockfile.patch`](patches/lockfile.patch) selects the crate versions that the Rust SDK ports to Waffle.
