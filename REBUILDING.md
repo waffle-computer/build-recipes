@@ -78,7 +78,7 @@ bun run prepare:package
 sha256sum dist/*.wasm
 ```
 
-The sums are those in the manifest, except that [xan](#xan)'s can differ. Python has no `prepare:package`. Use `prepare:source`, `build` and `notices` there.
+The sums match the manifest. Python has no `prepare:package`. Use `prepare:source`, `build` and `notices` there.
 
 To change a program, change its recipe.
 
@@ -100,8 +100,6 @@ cd packages/xan
 bun run build --offline
 sha256sum dist/*.wasm
 ```
-
-On another computer this sum can differ from the one in the manifest. The Rust SDK names a folder after the toolchain's path and the output of `cargo +nightly-2026-09-15 -Vv`, which includes the operating system. Cargo identifies crates by that folder, so the compiler orders and inlines a few functions differently. Where the path and the output are the same, the file is too.
 
 ### yq
 

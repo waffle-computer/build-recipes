@@ -26,6 +26,20 @@ async function zipPatterns(session: FamilyAcceptanceSession) {
   expectExecution(await match("x?.txt"), 0, "letter\n")
 }
 
+// The member name uses NEC codes 8740 and 878A and IBM code FBFC, outside standard Shift JIS.
+async function cp932Extensions(session: FamilyAcceptanceSession) {
+  const root = "/tmp/zip-cp932"
+  await session.filesystem.mkdirp(root)
+  await session.filesystem.writeFile(
+    root + "/names.zip",
+    Uint8Array.fromBase64(archives.cp932Extensions),
+  )
+  const request = commandRequest(["unzip", "-q", "-I", "CP932", "names.zip"], root)
+  expectExecution(await session.exec(request), 0, "")
+  const contents = await session.filesystem.readText(root + "/①㈱髙.txt")
+  assert(contents === "contents\n", "Missing or incorrect CP932 member")
+}
+
 // glibc has an lchmod that refuses every link, so on Linux unzip also prints "Cannot set mode for 'out/symlink'". The C
 // library here has none, so upstream skips the call. Both leave the same link.
 async function symbolicLink(session: FamilyAcceptanceSession) {
@@ -49,6 +63,7 @@ async function symbolicLink(session: FamilyAcceptanceSession) {
 const family = FAMILY.LIBARCHIVE
 export const libarchiveCases = [
   linuxAcceptance(family, cases, recording, lock.upstream.libarchive.archiveSha256),
+  { name: "unzip extracts NEC and IBM characters in CP932 names", family, run: cp932Extensions },
   { name: "unzip wildcard selection in the default locale", family, run: zipPatterns },
   { name: "unzip extracts a symbolic link as a link", family, run: symbolicLink },
 ]

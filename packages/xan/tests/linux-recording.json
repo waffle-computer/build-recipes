@@ -834,6 +834,31 @@
       ]
     },
     {
+      "name": "dedup reads its on-disk index to keep the first row for each key",
+      "definition": "0849dd1f1f62885013db2ae9ff80d6867759e76e999844b61ed42c8cceaf608d",
+      "run": [
+        {
+          "argv": ["xan", "dedup", "-e", "-s", "name", "ages.csv"],
+          "status": 0,
+          "stdout": "name,team\nAda,red\nGrace,blue\nKen,red\n",
+          "stderr": ""
+        },
+        {
+          "argv": ["xan", "dedup", "-e", "-s", "name", "-o", "unique.csv", "ages.csv"],
+          "status": 0,
+          "stdout": "",
+          "stderr": ""
+        }
+      ],
+      "files": [
+        [
+          "ages.csv",
+          "file 644 time 1767323045000000000 \"name,team\\nAda,red\\nGrace,blue\\nKen,red\\nAda,green\\n\""
+        ],
+        ["unique.csv", "file 644 \"name,team\\nAda,red\\nGrace,blue\\nKen,red\\n\""]
+      ]
+    },
+    {
       "name": "40000 rows",
       "definition": "8c9e46f0e7b6af5722d57d509c671367d490c8c6e443fd645833a7fcc9b5b7d8",
       "run": [
