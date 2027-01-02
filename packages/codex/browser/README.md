@@ -46,7 +46,9 @@ try {
 }
 ```
 
-For an interactive session, pass the command's arguments, environment and a PTY to `runtime.spawn`. Give Bash the same `codexEnvironment({ home })`. Use `codexSettings` for a list of system files if you manage the filesystem yourself. Clean the shared logs after the last session stops.
+For an interactive session, pass the command's arguments, environment and a PTY to `runtime.spawn`. Give Bash the same `codexEnvironment({ home })`. Use `codexSettings` for a list of system files if you manage the filesystem yourself. The system configuration turns off automatic daemon installation. A plain `codex` or `codex resume --last` can then run in Bash. The explicit commands keep `--no-daemon` to skip daemon discovery too.
+
+Call `account.prepare()` once when opening a home. It clears unfinished login files. For sign-out, pass `account.signOut` a callback that runs `commands.logout()` and returns a success boolean. Check both `signedOut` and `loginRemoved`. Call `account.removeLogs()` after the last session in the runtime stops.
 
 Create one `SignIn` or `mountSignIn` per process. Call `runs` with its PID, `wrote` for its PTY output and `look` after each frame. Only the view may see the link or code. Block copying while the view reports sensitive output or `hasSignIn` matches the screen. Never log the screen or callback URL. Dispose the view and file imports on exit.
 

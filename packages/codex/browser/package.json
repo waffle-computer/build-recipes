@@ -2,7 +2,7 @@
   "name": "@waffle-os/codex-browser",
   "version": "0.0.0",
   "private": true,
-  "license": "Apache-2.0",
+  "license": "MIT",
   "files": [
     "*.ts",
     "server",
@@ -13,7 +13,9 @@
   "type": "module",
   "exports": {
     ".": "./index.ts",
-    "./server": "./server/route.ts"
+    "./server": "./server/route.ts",
+    "./config.toml": "./config/config.toml",
+    "./harmless.rules": "./config/rules/harmless.rules"
   },
   "dependencies": {
     "@waffle-os/relay": "0.0.212",
