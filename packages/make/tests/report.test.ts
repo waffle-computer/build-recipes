@@ -15,7 +15,9 @@ const good: Readonly<Record<string, string>> = {
 function unexpected(changes: Readonly<Record<string, string>>) {
   const ends = { ...good, ...changes }
   const lines = Object.entries(ends).map(([name, end]) => `${name} ........ ${end}`)
-  return reportResults(lines.join("\n"), Object.keys(good))
+  return reportResults([
+    { output: lines.join("\n"), tests: Object.keys(good), diffsFor: () => new Map() },
+  ])
 }
 
 test("the report accepts the known differences", () => {
@@ -85,12 +87,24 @@ test("dash-f rejects any other change in the output", () => {
   }
 })
 
-test("the report requires a matching diff for every dash-f failure and a completed test", () => {
-  const end = "FAILED (31/32 passed)"
+function dashFDriver(status: string, checks: readonly number[]) {
+  return {
+    output: `${DASH_F} ........ ${status}`,
+    tests: [DASH_F],
+    diffsFor: () => dashFDiffs(checks),
+  }
+}
+
+test("the report checks each driver's own dash-f diffs", () => {
+  const failed = "FAILED (31/32 passed)"
+  const passed = dashFDriver("ok     (32 passed)", [])
+  const expected = dashFDriver(failed, [24])
+  assert.deepEqual(reportResults([passed, expected]), [])
+  assert.deepEqual(reportResults([expected, dashFDriver(failed, [])]), [DASH_F])
+})
+
+test("a matching dash-f diff cannot excuse a test that died", () => {
   const died = "*** Test died (options/dash-f): at line 40."
-  const report = (status: string, checks: readonly number[]) =>
-    reportResults(`${DASH_F} ........ ${status}`, [DASH_F], () => dashFDiffs(checks))
-  assert.deepEqual(report(end, [24]), [])
-  assert.deepEqual(report(end, []), [DASH_F])
-  assert.deepEqual(report(`\n${died}\n${end}`, [24]), [died])
+  const driver = dashFDriver(`\n${died}\nFAILED (31/32 passed)`, [24])
+  assert.deepEqual(reportResults([driver]), [died])
 })

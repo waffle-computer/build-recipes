@@ -39,6 +39,12 @@ const EXTRA_TOUCH = `***************
 
 type Diffs = ReadonlyMap<string, string>
 
+interface DriverReport {
+  readonly output: string
+  readonly tests: readonly string[]
+  readonly diffsFor: (test: string) => Diffs
+}
+
 /** Only the first two lines of each context diff vary with the file names and timestamps. */
 export function matchesDashF(failing: number, diffs: Diffs) {
   if (diffs.size !== failing) return false
@@ -97,7 +103,7 @@ function readResults(output: string) {
 }
 
 /** Returns whether the result is as expected, and prints it when it isn't the same as on Linux. */
-function isExpected({ test, failed, passed, total }: Result, diffsFor: (test: string) => Diffs) {
+function isExpected({ test, failed, passed, total }: Result, diffsFor: DriverReport["diffsFor"]) {
   const failing = total - passed
   // A file that dies can report failure even when every check passed.
   const hasFailures = failing > 0
@@ -116,12 +122,7 @@ function isExpected({ test, failed, passed, total }: Result, diffsFor: (test: st
   return expected.includes(failing)
 }
 
-/** Prints what differs from Linux. Returns the tests that don't end as `DIFFERENCES` and `LEFT_OUT` say. */
-export function reportResults(
-  output: string,
-  tests: readonly string[],
-  diffsFor: (test: string) => Diffs = () => new Map(),
-) {
+function reportDriver({ output, tests, diffsFor }: DriverReport) {
   const { results, skipped, broken } = readResults(output)
   const missing = tests.filter(
     (test) =>
@@ -131,12 +132,20 @@ export function reportResults(
   const unexpected = results
     .filter((result) => !isExpected(result, diffsFor))
     .map(({ test }) => test)
-  const passed = results.reduce((sum, result) => sum + result.passed, 0)
-  const total = results.reduce((sum, result) => sum + result.total, 0)
-  console.log(`${passed} of ${total} checks pass in ${results.length} tests. Skipped: ${skipped}`)
   const failures = missing.concat(unexpected)
   for (const test of new Set(failures.concat(broken.map((error) => error.test)))) {
     printDiffs(test, diffsFor(test))
   }
-  return failures.concat(broken.map((error) => error.line))
+  return { results, skipped, failures: failures.concat(broken.map((error) => error.line)) }
+}
+
+/** Each driver can run the same test, with its own output and diff files. */
+export function reportResults(drivers: readonly DriverReport[]) {
+  const reports = drivers.map(reportDriver)
+  const results = reports.flatMap((report) => report.results)
+  const skipped = reports.flatMap((report) => report.skipped)
+  const passed = results.reduce((sum, result) => sum + result.passed, 0)
+  const total = results.reduce((sum, result) => sum + result.total, 0)
+  console.log(`${passed} of ${total} checks pass in ${results.length} tests. Skipped: ${skipped}`)
+  return reports.flatMap((report) => report.failures)
 }
