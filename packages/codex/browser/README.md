@@ -52,4 +52,45 @@ Call `account.prepare()` once when opening a home. It clears unfinished login fi
 
 Create one `SignIn` or `mountSignIn` per process. Call `runs` with its PID, `wrote` for its PTY output and `look` after each frame. Only the view may see the link or code. Block copying while the view reports sensitive output or `hasSignIn` matches the screen. Never log the screen or callback URL. Dispose the view and file imports on exit.
 
-For outbound access, mount `relayRoutes` from `@waffle-os/codex-browser/server` on the public origin. Give its config and the same secret to the relay. Serve your own files when `handle` returns null. Pass its websocket handler to Bun. Use `codexNetwork(location.origin)` as network egress. Dispose the client and routes on shutdown.
+## Owning the relay
+
+Pass `codexNetwork(location.origin)` as the browser's network egress and dispose it when the runtime closes. On the server, `startRelay` launches the supplied executable on a system-assigned loopback port. It waits for the relay's ready event and a successful `/readyz` reply. It permits only the Codex destinations. Each start uses a fresh signing secret in the child environment. The private configuration file is removed as soon as startup finishes.
+
+Give `origin` the exact public origin the browser sends. Behind a proxy, use a configured value such as `https://shell.example.org`, with the public port if it is nonstandard. Leave off the path and trailing slash. Forward the browser's Origin header and WebSocket upgrades unchanged. Do not derive the allowed origin from request headers.
+
+The owner handles signals. Call `dispose()` when the server stops, including after a failed bind. The `exited` promise gives the exit code and whether disposal requested the stop. On Linux with `/usr/bin/setpriv`, the relay also dies if its parent is killed. On other systems arrange that with the process supervisor.
+
+```ts
+import { startRelay, type RelayLane } from "@waffle-os/codex-browser/server"
+
+const stopped = Promise.withResolvers<void>()
+const stop = () => stopped.resolve()
+process.on("SIGINT", stop).on("SIGTERM", stop)
+try {
+  const relay = await startRelay({
+    executable: "/usr/local/bin/waffle-relay",
+    origin: "https://shell.example.org",
+  })
+  try {
+    const server = Bun.serve<RelayLane>({
+      hostname: "127.0.0.1",
+      port: 3000,
+      websocket: relay.websocket,
+      async fetch(request, server) {
+        const reply = await relay.handle(request, server)
+        // Serve your application here when no route matched.
+        return reply === null ? new Response(null, { status: 404 }) : reply
+      },
+    })
+    const exit = await Promise.race([stopped.promise, relay.exited])
+    await server.stop(true)
+    if (exit && !exit.expected) throw new Error("The relay stopped unexpectedly.")
+  } finally {
+    await relay.dispose()
+  }
+} finally {
+  process.off("SIGINT", stop).off("SIGTERM", stop)
+}
+```
+
+If you already supervise a relay, use `relayRoutes` with its port, signing secret and public origin. It exposes the same handlers and the relay configuration. Its `dispose()` closes the routes only.

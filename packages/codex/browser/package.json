@@ -13,7 +13,7 @@
   "type": "module",
   "exports": {
     ".": "./index.ts",
-    "./server": "./server/route.ts",
+    "./server": "./server/index.ts",
     "./config.toml": "./config/config.toml",
     "./harmless.rules": "./config/rules/harmless.rules"
   },

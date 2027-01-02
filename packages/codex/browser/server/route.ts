@@ -17,18 +17,28 @@ export interface RelayLane {
 export interface RelayOptions {
   port: number
   secret: string
-  /** The public origin, including the scheme. Use only trusted proxy headers. */
-  origin: string | ((request: Request) => string)
+  /** The exact public origin, including the scheme and any non-default port. */
+  origin: string
   hosts?: readonly string[]
 }
 
-export function relayRoutes({ port, secret, origin, hosts = CODEX_HOSTS }: RelayOptions) {
+export function relayConfig(port: number, hosts: readonly string[] = CODEX_HOSTS) {
   const destinations = hosts.map((host) => ({ host, port: HTTPS }))
-  const config = {
+  return {
     listen: { host: "127.0.0.1", port },
     allowedOrigins: [INTERNAL_ORIGIN],
     tcp: { destinations, limits: { attemptsPerMinute: 1200, maxConnectionsPerSubject: 64 } },
   }
+}
+
+export function checkOrigin(origin: string) {
+  const url = URL.parse(origin)
+  if (!url || !["https:", "http:"].includes(url.protocol) || url.origin !== origin)
+    throw new TypeError("Expected an HTTP origin without a path.")
+}
+export function relayRoutes({ port, secret, origin, hosts }: RelayOptions) {
+  checkOrigin(origin)
+  const config = relayConfig(port, hosts)
   const controller = new AbortController()
   const sockets = new Set<Bun.ServerWebSocket<RelayLane>>()
   const base = "127.0.0.1:" + port
@@ -38,9 +48,7 @@ export function relayRoutes({ port, secret, origin, hosts = CODEX_HOSTS }: Relay
   ): Promise<Response | undefined | null> {
     const path = new URL(request.url).pathname
     if (path !== RELAY_PATH.token && path !== RELAY_PATH.tcp && path !== RELAY_PATH.dns) return null
-    const expected = typeof origin === "string" ? origin : origin(request)
-    const supplied = request.headers.get("origin")
-    if (!supplied || !URL.canParse(supplied) || supplied !== expected)
+    if (request.headers.get("origin") !== origin)
       return new Response(null, { status: STATUS.FORBIDDEN })
     if (controller.signal.aborted) return new Response(null, { status: STATUS.UNAVAILABLE })
     if (path === RELAY_PATH.tcp) {
@@ -54,7 +62,7 @@ export function relayRoutes({ port, secret, origin, hosts = CODEX_HOSTS }: Relay
       const token = await mintRelayToken(secret, {
         exp: Math.floor(Date.now() / 1000) + TOKEN_SECONDS,
         sub: "codex",
-        dst: destinations,
+        dst: config.tcp.destinations,
       })
       return new Response(token, { headers })
     }
