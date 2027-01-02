@@ -1,6 +1,6 @@
 import { test } from "bun:test"
-import { checkInventory, inventory, requireEntries } from "../scripts/proof/inventory.ts"
-import { PROGRAM } from "../scripts/proof/graph.ts"
+import { checkInventory, inventory } from "../scripts/proof/inventory.ts"
+import { checkLockedPackages, lockedPackages } from "../scripts/proof/locked.ts"
 import assert from "node:assert/strict"
 import { readFileSync } from "node:fs"
 import { join } from "node:path"
@@ -74,12 +74,13 @@ test(
   DOWNLOAD_TIMEOUT_MS,
 )
 
-test("a new target crate in either program needs a license entry", () => {
-  for (const name of Object.values(PROGRAM)) {
-    const next = inventory.programs[name].target.concat("new-dependency@1.0.0")
-    assert.throws(
-      () => requireEntries(next, inventory.crates),
-      /Missing license entry for new-dependency/,
-    )
-  }
+test("dropping a crate from the inventory and both program lists leaves it in Cargo.lock", async () => {
+  const { workspace } = await prepareSources()
+  const locked = lockedPackages(workspace)
+  const entries = new Set(Object.keys(inventory.crates).concat(Object.keys(inventory.buildOnly)))
+  assert.ok(entries.delete("adler2@2.0.1"))
+  assert.throws(
+    () => checkLockedPackages(locked, inventory.outsideGraphs, entries),
+    /Missing locked package: adler2@2\.0\.1/,
+  )
 })

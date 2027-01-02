@@ -125,6 +125,13 @@ jobs:
       - name: Run tool, ABI, and SDK tests
         run: bun run test:tools
 
+      - name: Restore digest-checked Codex source archive cache
+        if: needs.plan.outputs.has_codex_checks == 'true'
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: packages/codex/.build/archives
+          key: upstream-archives-codex-${{ hashFiles('packages/codex/sources.lock.json') }}
+
       - name: Check Codex sources and run tests that need no built program
         if: needs.plan.outputs.has_codex_checks == 'true'
         run: |

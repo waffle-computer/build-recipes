@@ -12,6 +12,7 @@ import {
 import { checkDigest } from "./digest.ts"
 import { root, prepareSources } from "../source.ts"
 import { LOCK, PROGRAM, REPO } from "./graph.ts"
+import { checkLockedPackages, lockedPackages } from "./locked.ts"
 
 export const LICENSES = join(root, "licenses")
 const SHARED = join(REPO, "tools/licenses")
@@ -54,6 +55,7 @@ interface Inventory {
   cargoLockSha256: string
   sourceLockSha256: string
   sdkLockSha256: string
+  outsideGraphs: string[]
   programs: Record<string, Program>
   crates: Record<string, Component>
   native: Record<string, Component>
@@ -126,6 +128,8 @@ export function checkInventory(workspace: string) {
   const programs = Object.values(PROGRAM).map((name) => inventory.programs[name])
   const target = new Set(programs.flatMap((p) => p.target))
   const build = new Set(programs.flatMap((p) => p.buildOnly)).difference(target)
+  const locked = lockedPackages(workspace)
+  checkLockedPackages(locked, inventory.outsideGraphs, target.union(build))
   requireEntries(target, inventory.crates)
   assert.deepEqual(new Set(Object.keys(inventory.crates)), target)
   assert.deepEqual(new Set(Object.keys(inventory.buildOnly)), build)

@@ -17,6 +17,8 @@ node scripts/build.ts --sdk "$sdk"
 
 The build writes both programs to `.build` and keeps a `.named.wasm` copy of each for profiles and crash reports. Pass `--helper-only` to build just the script helper without `wasm-opt`.
 
+Cargo downloads V8 and its submodules while resolving the workspace. Allow about 4 GB in Cargo's Git cache for those sources. The Waffle helper uses QuickJS-NG.
+
 The largest crate needs about 12 GB of memory. If Cargo runs out of memory compiling several crates at once, set `CARGO_BUILD_JOBS=1`. The final link can then exceed the SDK's 30-minute limit. Unset the variable and repeat the build to reuse the compiled crates.
 
 ## Install in a guest

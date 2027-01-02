@@ -393,12 +393,7 @@ export function planCiMatrix(input: CiPlanInput): CiPlanResult {
   }
 
   const blender = selectBlender(input)
-  // A push confined to this unpublished recipe cannot change a release family.
-  const codexPush =
-    input.eventName === CI_EVENTS.push &&
-    input.changedFiles?.length &&
-    input.changedFiles.every((path) => normalizePath(path).startsWith(CODEX_PREFIX))
-  if (input.eventName !== CI_EVENTS.pullRequest && !codexPush) {
+  if (input.eventName !== CI_EVENTS.pullRequest) {
     return buildPlan(fullSelection(onboarded), blender, onboarded, SELECTION_REASONS.fullEvent)
   }
   if (input.changedFiles === null || input.changedFiles.length === 0) {

@@ -14,9 +14,9 @@ This check stops before compilation. It establishes neither binary reproducibili
 
 ## Ownership and checks
 
-The source lock owns the upstream archives and patches. Cargo owns the two dependency graphs. The recipe records target crates before dead-code elimination, bundled native code and license evidence. The archive also retains build dependencies. The release schema, family lists and release checks stay unchanged.
+The source lock owns the upstream archives and patches. Cargo owns the two dependency graphs. The recipe records target crates before dead-code elimination, bundled native code and license evidence. The archive also retains build dependencies. The published catalog excludes both programs.
 
-1. Check the inventory against both target graphs, including the helper's QuickJS dependencies. Reject missing entries, changed pins and damaged texts.
+1. Hosted CI checks the inventory against the patched Cargo lock and the SDK's libc lock. The two programs' entries and `outsideGraphs` must account for every locked package. The latter lists packages neither program uses, including tests and other platforms. This catches a missing entry even if it was also removed from both program lists. Only the offline replay asks Cargo to resolve the graphs and compare features.
 2. Pack the recipe, its shared tooling, SDK inputs, source archives, registry and Git packages. Extract into a new directory and check the same graphs offline. Removing a required input must fail even with a populated local cache.
 
 Neither step changes the runtime or a performance-sensitive path.
