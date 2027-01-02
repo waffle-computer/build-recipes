@@ -458,6 +458,7 @@ function buildCargoSpdxComponent(
     rawLicense && rawLicense.trim().length > 0,
     `${family}: Cargo crate ${pkgName} ${pkgVersion} is missing an SPDX license field`,
   )
+  const source = typeof pkg.source === "string" ? pkg.source : null
   const own = normalizeUpstreamLicenseLabel(rawLicense)
   const bundled = BUNDLED_CRATE_SPDX.get(pkgName)
   const declaredSpdx = bundled === undefined ? own : `(${own}) AND ${bundled}`
@@ -465,7 +466,7 @@ function buildCargoSpdxComponent(
     declaredSpdx,
     policy,
     `${family} crate ${pkgName}@${pkgVersion}`,
-    { crate: pkgName },
+    { crate: { name: pkgName, source } },
   )
   assertCategoryPermitted(evaluation.category, policy, `${family} crate ${pkgName}`)
   const refs = matchCargoAdmittedNotices(
@@ -480,7 +481,7 @@ function buildCargoSpdxComponent(
     name: pkgName,
     version: pkgVersion,
     role: SPDX_COMPONENT_ROLE.CARGO_DEPENDENCY,
-    source: typeof pkg.source === "string" ? pkg.source : null,
+    source,
     declaredSpdx,
     selectedBranches: evaluation.selectedBranches,
     effectiveSpdx: evaluation.effectiveSpdx,

@@ -50,6 +50,6 @@ Verification unpacks into an empty directory. The repository's offline command r
 
 ## Release policy
 
-`bun run check:licenses` checks the inventory against the repository's SPDX policy. It fails on `webpki-root-certs` and `webpki-roots` 1.0.10. Both supply the CDLA-Permissive-2.0 agreement, which the release policy does not admit. The archive check reports these entries separately so their sources can still be verified.
+`bun run check:licenses` checks the inventory against the repository's SPDX policy and prints the combined license expression for each program. The WebPKI certificate data agreement is allowed for `webpki-roots` and `webpki-root-certs` from crates.io. The check reads the crate name and source from the lock. Both crates include the agreement in `LICENSE`.
 
 Before distribution, review the fingerprinting references in `rama-net` and the syntax and theme notices in `two-face`. The inventory retains that evidence without inferring which code survives linking. MPL-covered components also need corresponding source and the release policy's copyleft opt-in.

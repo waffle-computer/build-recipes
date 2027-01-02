@@ -108,7 +108,7 @@ test("only the LibTIFF upstream may declare the older Berkeley grant", () => {
       evaluateSpdxExpression(license, policy, "libtiff", { upstream })
     expect(check(STATIC_LIBRARY.LIBTIFF).selectedBranches).toEqual([license])
     expect(() =>
-      evaluateSpdxExpression(license, policy, "crate", { crate: STATIC_LIBRARY.LIBTIFF }),
+      evaluateSpdxExpression(license, policy, "crate", { crate: { name: STATIC_LIBRARY.LIBTIFF } }),
     ).toThrow(/disallowed/)
     expect(() => check(STATIC_LIBRARY.LIBPNG)).toThrow(/disallowed: BSD-4\.3TAHOE/)
     expect(() => check()).toThrow(/disallowed: BSD-4\.3TAHOE/)
@@ -119,12 +119,19 @@ test("only the two WebPKI certificate crates may declare CDLA-Permissive-2.0", (
   const license = "CDLA-Permissive-2.0"
   expect(PERMISSIVE_SPDX_ALLOWLIST.has(license)).toBe(false)
   for (const policy of Object.values(LICENSE_POLICY)) {
-    const check = (crate?: string) =>
-      evaluateSpdxExpression(license, policy, "webpki-roots", { crate })
+    const check = (
+      name: string,
+      source: string | null = "registry+https://github.com/rust-lang/crates.io-index",
+    ) => evaluateSpdxExpression(license, policy, "webpki-roots", { crate: { name, source } })
     expect(check("webpki-roots").selectedBranches).toEqual([license])
     expect(check("webpki-root-certs").selectedBranches).toEqual([license])
     expect(() => check("webpki")).toThrow(/disallowed/)
-    expect(() => check()).toThrow(/disallowed/)
+    expect(() => check("webpki-roots", null)).toThrow(/disallowed/)
+    expect(() => check("webpki-roots", "git+https://example.org/roots")).toThrow(/disallowed/)
+    expect(() => check("webpki-root-certs", "registry+https://example.org/index")).toThrow(
+      /disallowed/,
+    )
+    expect(() => evaluateSpdxExpression(license, policy, "webpki-roots")).toThrow(/disallowed/)
     expect(() =>
       evaluateSpdxExpression(license, policy, "upstream", { upstream: "webpki-roots" }),
     ).toThrow(/disallowed/)

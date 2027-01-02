@@ -5,6 +5,7 @@ import {
   evaluateSpdxExpression,
   assertGpl2OnlyCompatible,
   combineComponentLicenses,
+  type CargoLicenseSource,
   type SpdxEvaluation,
   LICENSE_POLICY,
   parseSpdxExpression,
@@ -17,8 +18,6 @@ import { checkLockedPackages, lockedPackages } from "./locked.ts"
 export const LICENSES = join(root, "licenses")
 const SHARED = join(REPO, "tools/licenses")
 const STANDARD = "standard"
-const CDLA = "CDLA-Permissive-2.0"
-const ROOT_DATA = new Set(["webpki-root-certs@1.0.10", "webpki-roots@1.0.10"])
 
 export interface Text {
   file?: string
@@ -77,7 +76,7 @@ function checkText(text: Text) {
   assert.match(text.sha256, /^[a-f0-9]{64}$/)
 }
 
-function checkComponent(id: string, item: Component, blocked: string[]) {
+function checkComponent(id: string, item: Component, crate?: CargoLicenseSource) {
   assert.ok(item.licenseTexts.length, `No license text for ${id}`)
   for (const text of item.licenseTexts) checkText(text)
   if (item.declaration) checkText(item.declaration)
@@ -85,24 +84,19 @@ function checkComponent(id: string, item: Component, blocked: string[]) {
     assert.equal(item.publicationRevision, undefined, id)
     assert.ok(item.matchesRevision.files["Cargo.toml.orig"], id)
   }
-  // Preserve the source's actual declaration even when release policy cannot admit it.
   parseSpdxExpression(item.declaredSpdx)
   // Two archives ship a full text only for a less preferred alternative.
   if (item.selected) assert.ok(item.declaredSpdx.split(" OR ").includes(item.selected), id)
-  try {
-    const evaluation = evaluateSpdxExpression(
-      item.selected ?? item.declaredSpdx,
-      LICENSE_POLICY.COPYLEFT_OPT_IN,
-      id,
-    )
-    for (const { standard } of item.licenseTexts) {
-      if (standard) assert.deepEqual(evaluation.selectedBranches, [standard], id)
-    }
-    return evaluation
-  } catch (error) {
-    if (!ROOT_DATA.has(id) || item.declaredSpdx !== CDLA || item.selected) throw error
-    blocked.push(id + " " + CDLA)
+  const evaluation = evaluateSpdxExpression(
+    item.selected ?? item.declaredSpdx,
+    LICENSE_POLICY.COPYLEFT_OPT_IN,
+    id,
+    { crate },
+  )
+  for (const { standard } of item.licenseTexts) {
+    if (standard) assert.deepEqual(evaluation.selectedBranches, [standard], id)
   }
+  return evaluation
 }
 
 export function requireEntries(ids: Iterable<string>, table: Record<string, unknown>) {
@@ -114,11 +108,9 @@ function checkProgram(name: string, choices: Map<string, SpdxEvaluation>) {
   for (const [library, { via }] of Object.entries(inventory.native)) {
     if (!via || target.has(via)) target.add(library)
   }
-  const admitted = Array.from(target).filter((id) => choices.has(id))
-  const components = admitted.map((id) => ({ name: id, ...choices.get(id)! }))
+  const components = Array.from(target, (id) => ({ name: id, ...choices.get(id)! }))
   assertGpl2OnlyCompatible(components, name)
-  if (components.length === target.size)
-    console.log(name + " " + combineComponentLicenses(components).effectiveSpdx)
+  console.log(name + " " + combineComponentLicenses(components).effectiveSpdx)
 }
 
 export function checkInventory(workspace: string) {
@@ -133,24 +125,20 @@ export function checkInventory(workspace: string) {
   requireEntries(target, inventory.crates)
   assert.deepEqual(new Set(Object.keys(inventory.crates)), target)
   assert.deepEqual(new Set(Object.keys(inventory.buildOnly)), build)
-  const blocked: string[] = []
   const choices = new Map<string, SpdxEvaluation>()
   for (const [id, item] of Object.entries(inventory.crates).concat(
     Object.entries(inventory.native),
   )) {
     if (item.via) assert.ok(target.has(item.via), id)
-    const choice = checkComponent(id, item, blocked)
-    if (choice) choices.set(id, choice)
+    choices.set(id, checkComponent(id, item, locked.get(id)))
   }
   for (const [id, license] of Object.entries(inventory.buildOnly))
-    evaluateSpdxExpression(license, LICENSE_POLICY.COPYLEFT_OPT_IN, id)
+    evaluateSpdxExpression(license, LICENSE_POLICY.COPYLEFT_OPT_IN, id, { crate: locked.get(id) })
   for (const name of Object.values(PROGRAM)) checkProgram(name, choices)
   for (const text of inventory.bundled.concat(inventory.notices)) checkText(text)
-  return blocked
 }
 
 if (import.meta.main) {
   const { workspace } = await prepareSources()
-  const blocked = checkInventory(workspace)
-  assert.equal(blocked.length, 0, "Release policy does not admit " + blocked.join(", "))
+  checkInventory(workspace)
 }

@@ -53,8 +53,7 @@ test(
     process.env.WAFFLE_UPSTREAM_ARCHIVE_DIR = await checkArchives()
     try {
       const { openssl: library, workspace } = await prepareSources()
-      for (const item of checkInventory(workspace))
-        console.warn("Release policy does not admit " + item)
+      checkInventory(workspace)
       const mxcRoot = join(SOURCES, pinnedSourceIdentity(sources.mxc))
       assert.equal(mxc.spdx, "MIT")
       assert.equal(openssl.spdx, "Apache-2.0")

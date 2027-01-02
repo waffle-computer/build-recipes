@@ -46,7 +46,7 @@ Hosted CI runs the type, lint, format, source and native Rust checks. The full b
 
 The Waffle tests use a local model service. They check the tools offered to every bundled model and two extra models, run shell commands and edits through scripts, interrupt a loop and read a saved value afterward. They also check the fallback when the helper is missing and approvals after resuming a task. Device-code sign-in with a real account reached the prompt in a browser in a separate trial.
 
-The [license inventory and offline check](SOURCE.md) cover both programs. The archive check resolves the dependency graphs without compiling Codex. The release policy still rejects the license of two WebPKI root data packages.
+The [license inventory and offline check](SOURCE.md) cover both programs. The archive check resolves the dependency graphs without compiling Codex. Run `bun run check:licenses` to check the recorded licenses for each program.
 
 ## How the build works
 
