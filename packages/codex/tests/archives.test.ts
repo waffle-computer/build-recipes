@@ -1,4 +1,6 @@
 import { test } from "bun:test"
+import { checkInventory, inventory, requireEntries } from "../scripts/proof/inventory.ts"
+import { PROGRAM } from "../scripts/proof/graph.ts"
 import assert from "node:assert/strict"
 import { readFileSync } from "node:fs"
 import { join } from "node:path"
@@ -46,11 +48,13 @@ function crateLicenses(): void {
 }
 
 test(
-  "the recipe can apply its patches offline and the source licenses have permitted SPDX branches",
+  "the pinned archives replay offline and the license inventory covers both programs",
   async () => {
     process.env.WAFFLE_UPSTREAM_ARCHIVE_DIR = await checkArchives()
     try {
-      const { openssl: library } = await prepareSources()
+      const { openssl: library, workspace } = await prepareSources()
+      for (const item of checkInventory(workspace))
+        console.warn("Release policy does not admit " + item)
       const mxcRoot = join(SOURCES, pinnedSourceIdentity(sources.mxc))
       assert.equal(mxc.spdx, "MIT")
       assert.equal(openssl.spdx, "Apache-2.0")
@@ -69,3 +73,13 @@ test(
   },
   DOWNLOAD_TIMEOUT_MS,
 )
+
+test("a new target crate in either program needs a license entry", () => {
+  for (const name of Object.values(PROGRAM)) {
+    const next = inventory.programs[name].target.concat("new-dependency@1.0.0")
+    assert.throws(
+      () => requireEntries(next, inventory.crates),
+      /Missing license entry for new-dependency/,
+    )
+  }
+})

@@ -11,6 +11,9 @@
   },
   "type": "module",
   "scripts": {
+    "check:licenses": "bun scripts/proof/inventory.ts",
+    "archive:source": "bun scripts/proof/archive.ts create",
+    "verify:source": "bun scripts/proof/archive.ts verify",
     "prepare:source": "node scripts/source.ts",
     "test:source": "bun test tests/archives.test.ts && node --test tests/source.test.ts tests/shared-memory.test.ts tests/names.test.ts tests/fold.test.ts tests/environment.test.ts tests/model-server.test.ts",
     "test:rust": "bun scripts/test-rust.ts",
