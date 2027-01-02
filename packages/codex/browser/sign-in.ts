@@ -38,7 +38,7 @@ export type SignInView = (state: SignInState) => void
 /** From the start of one run of Codex to its end. */
 export class SignIn {
   #raw = ""
-  private pid: number | undefined
+  private job: number | undefined
   /** Where Codex listens now. The link in the box belongs to it, and so does what somebody pastes. */
   private bound: Handle | undefined
   #link = ""
@@ -56,9 +56,9 @@ export class SignIn {
   ) {
     this.leave = options.network.subscribeListeners(() => this.look())
   }
-  /** Only what this process listens on is Codex. */
+  /** Pass the first PID from runtime.spawn, even if a shell starts Codex. */
   runs(pid: number | undefined): void {
-    this.pid = pid
+    this.job = pid
     this.look()
   }
   wrote(bytes: Uint8Array): void {
@@ -110,8 +110,8 @@ export class SignIn {
       .find(
         ({ address, owner, route }) =>
           owner.kind === "process" &&
-          this.pid !== undefined &&
-          owner.pid === this.pid &&
+          this.job !== undefined &&
+          owner.job === this.job &&
           address === LOOPBACK &&
           PORTS.includes(route.port),
       )
@@ -123,9 +123,20 @@ export class SignIn {
       } = this,
       route = bound && this.options.network.resolveListener(bound)
     if (signal.aborted) return
-    if (!route) return this.options.say(SAID.NOT_WAITING)
+    if (!route || !this.#link) return this.options.say(SAID.NOT_WAITING)
     const target = pathBack(pasted, bound.port, PATH.CALLBACK)
     if (!target) return this.options.say(SAID.WRONG)
+    // The same port can already belong to another attempt.
+    const expected = new URL(this.#link).searchParams.getAll("state")
+    const received = new URL(target, this.#link).searchParams.getAll("state")
+    if (
+      expected.length !== 1 ||
+      !expected[0] ||
+      received.length !== 1 ||
+      received[0] !== expected[0]
+    ) {
+      return this.options.say(SAID.OTHER_TRY)
+    }
     this.options.say(SAID.PASSING)
     const said = await passOn(route, bound.port, target, signal).catch(() => SAID.NO_ANSWER)
     // Codex stops listening after a sign-in. Another binding is another try, and this answer isn't about that one.

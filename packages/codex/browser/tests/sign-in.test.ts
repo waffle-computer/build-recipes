@@ -211,16 +211,17 @@ function stage() {
       state = next
     },
   )
-  const listen = (pid: number, generation: number) => {
+  const listen = (pid: number, generation: number, job = pid) => {
     listeners.splice(0, listeners.length, {
       address: "127.0.0.1",
       family: "IPv4",
-      owner: { kind: "process", pid, job: pid },
+      owner: { kind: "process", pid, job },
       route: { runtimeId: "r", port: PORT, generation },
     })
     changed()
   }
-  const paste = () => signIn.finish(`127.0.0.1:${PORT}${BACK}${QUERY}`)
+  const paste = (nonce = "1") =>
+    signIn.finish(`127.0.0.1:${PORT}${BACK}?code=fixture&state=${nonce}`)
   return {
     view: () => state,
     said,
@@ -256,7 +257,7 @@ test("the box belongs to one binding of this run's Codex", async () => {
   expect(!view().link).toBe(true)
   write("&state=2")
   expect(view().link ?? "").toBe(authorize("&state=2"))
-  const first = paste()
+  const first = paste("2")
   expect(asked).toEqual([3])
   closed()
   listen(7, 4)
@@ -269,7 +270,7 @@ test("the box belongs to one binding of this run's Codex", async () => {
   expect(!view().link).toBe(true)
   expect(view().link ?? "").toBe("")
   write("&state=3")
-  const second = paste()
+  const second = paste("3")
   closed()
   waiting[1]!()
   await second
@@ -289,4 +290,37 @@ test("an answer that comes after the end is not said", async () => {
   await late
   expect(said).toHaveLength(before)
   expect([view().link ?? "", !view().link]).toEqual(["", true])
+})
+
+test("a child of the shell owns this job's sign-in, even with a different PID", () => {
+  const { listen, signIn, view } = stage()
+  signIn.runs(5)
+  signIn.wrote(bytes(link(authorize("&state=1"))))
+  listen(5, 1, 4)
+  expect(view().link).toBeUndefined()
+  listen(6, 2, 5)
+  expect(Boolean(view().link)).toBe(true)
+  signIn.dispose()
+})
+
+test("a reused port never receives the previous callback", async () => {
+  const { listen, signIn, view, asked, said, paste } = stage()
+  signIn.runs(5)
+  listen(5, 1)
+  signIn.wrote(bytes(link(authorize("&state=old"))))
+  signIn.look()
+  listen(5, 2)
+  void paste("old")
+  expect(asked).toEqual([])
+  signIn.wrote(bytes(link(authorize("&state=new"))))
+  signIn.look()
+  expect(Boolean(view().link)).toBe(true)
+  for (const nonce of ["old", "", "new&state=old", "old&state=new"]) {
+    void paste(nonce)
+    expect(asked).toEqual([])
+    expect(said.at(-1)).toContain("another try")
+  }
+  void paste("new")
+  expect(asked).toEqual([2])
+  signIn.dispose()
 })

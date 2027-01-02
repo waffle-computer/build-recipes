@@ -65,6 +65,7 @@ export function mountSignIn(container: HTMLElement, options: SignInViewOptions) 
     "paste",
     (event) => {
       event.preventDefault()
+      event.stopPropagation()
       take(event.clipboardData?.getData("text/plain") ?? "")
     },
     { signal },

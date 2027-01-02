@@ -183,7 +183,12 @@ async function test() {
       await terminal.closeAndDrain()
       await drained
       keys.dispose()
+      const field = host.querySelector("input")
       sign.dispose()
+      if (!field || host.contains(field) || field.value || host.querySelector("a[href]"))
+        throw new Error("Sign-in controls survived disposal")
+      const paste = new Event("paste", { bubbles: true, cancelable: true })
+      if (!field.dispatchEvent(paste)) throw new Error("A paste listener survived disposal")
       screen.dispose()
     }
     return { until, press, stop, account }
@@ -193,15 +198,12 @@ async function test() {
   const first = await launch(0)
   await first.until("Ask Codex")
   await sample("single", 1)
-  const second = await launch(1, !shell)
-  if (shell) await second.until("Ask Codex")
-  else {
-    await second.until("Sign in with ChatGPT")
-    second.press("1")
-    mark("login")
-    await second.until("Signed in with your ChatGPT account")
-    if (!(await second.account.hasLogin()) || (await first.account.hasLogin())) throw new Error()
-  }
+  const second = await launch(1, true)
+  await second.until("Sign in with ChatGPT")
+  second.press("1")
+  mark("login")
+  await second.until("Signed in with your ChatGPT account")
+  if (!(await second.account.hasLogin()) || (await first.account.hasLogin())) throw new Error()
   await sample("pair", 2)
   await second.stop()
   mark("script")

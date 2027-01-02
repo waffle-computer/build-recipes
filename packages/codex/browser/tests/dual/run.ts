@@ -42,9 +42,16 @@ async function login(page: Page) {
       url.searchParams.set("code", "fixture")
       url.searchParams.set("state", params.get("state")!)
       const field = b.querySelector("input")!
-      field.value = url.href
-      field.form!.requestSubmit()
-      return !field.value
+      let bubbled = false
+      const heard = () => {
+        bubbled = true
+      }
+      document.addEventListener("paste", heard)
+      const paste = new Event("paste", { bubbles: true, cancelable: true })
+      Object.defineProperty(paste, "clipboardData", { value: { getData: () => url.href } })
+      field.dispatchEvent(paste)
+      document.removeEventListener("paste", heard)
+      return !field.value && !bubbled && paste.defaultPrevented
     }))
   )
     throw new Error("sign-in view was not isolated")
