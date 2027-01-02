@@ -26,10 +26,7 @@ pub enum HostFrame {
     Error { message: String, code: i32 },
 }
 
-pub fn encode_request(cmd: &str, argv: &[String], cwd: &Path) -> Result<String, String> {
-    let cwd = cwd
-        .to_str()
-        .ok_or_else(|| String::from("working directory must be valid UTF-8"))?;
+pub fn encode_request(cmd: &str, argv: &[String], cwd: Option<&Path>) -> Result<String, String> {
     let mut out = String::from("{\"cmd\":");
     write_json_string(&mut out, cmd);
     out.push_str(",\"argv\":[");
@@ -39,8 +36,11 @@ pub fn encode_request(cmd: &str, argv: &[String], cwd: &Path) -> Result<String, 
         }
         write_json_string(&mut out, arg);
     }
-    out.push_str("],\"cwd\":");
-    write_json_string(&mut out, cwd);
+    out.push(']');
+    if let Some(path) = cwd.and_then(Path::to_str) {
+        out.push_str(",\"cwd\":");
+        write_json_string(&mut out, path);
+    }
     out.push_str("}\n");
     if out.len() > MAX_REQUEST_BYTES {
         return Err(String::from("request exceeds 16 KiB limit"));
@@ -109,16 +109,18 @@ mod tests {
 
     #[cfg(unix)]
     #[test]
-    fn rejects_an_unrepresentable_working_directory() {
+    fn omits_unavailable_paths_without_substituting_another_directory() {
         use std::ffi::OsStr;
         use std::os::unix::ffi::OsStrExt;
 
         let cwd = Path::new(OsStr::from_bytes(b"/home/user/\xff"));
         let args = [String::from(".")];
-        assert!(encode_request("open", &args, cwd).is_err());
+        let expected = "{\"cmd\":\"open\",\"argv\":[\".\"]}\n";
+        assert_eq!(encode_request("open", &args, Some(cwd)).unwrap(), expected);
+        assert_eq!(encode_request("open", &args, None).unwrap(), expected);
         let valid = Path::new("/home/user/\u{fffd}");
         assert!(
-            encode_request("open", &args, valid)
+            encode_request("open", &args, Some(valid))
                 .unwrap()
                 .contains("/home/user/\u{fffd}")
         );
@@ -129,7 +131,7 @@ mod tests {
         let req = encode_request(
             "pkg",
             &[String::from("install"), String::from("jq")],
-            Path::new("/home/user"),
+            Some(Path::new("/home/user")),
         );
         assert_eq!(
             req,
