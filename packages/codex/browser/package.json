@@ -1,0 +1,22 @@
+{
+  "name": "@waffle-os/codex-browser",
+  "version": "0.0.0",
+  "private": true,
+  "license": "Apache-2.0",
+  "files": [
+    "*.ts",
+    "server",
+    "config",
+    "README.md",
+    "LICENSE"
+  ],
+  "type": "module",
+  "exports": {
+    ".": "./index.ts",
+    "./server": "./server/route.ts"
+  },
+  "dependencies": {
+    "@waffle-os/relay": "0.0.212",
+    "@waffle-os/runtime": "0.0.215"
+  }
+}

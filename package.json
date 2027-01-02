@@ -17,6 +17,7 @@
     "quality": "bun run typecheck && bun run lint && bun run lint:structure && bun run lint:workflows && bun run format:check"
   },
   "dependencies": {
+    "@waffle-os/relay": "0.0.212",
     "@waffle-os/runtime": "0.0.215",
     "aws4fetch": "1.0.20"
   },
