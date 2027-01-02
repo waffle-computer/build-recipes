@@ -1,4 +1,4 @@
-//! Multi-call argv[0] basename dispatch for `/usr/bin/{pkg,status,save,reset}` and `hostctl`.
+//! Dispatch hostctl and its aliases by argv[0] basename.
 
 pub const DEFAULT_HOST_SOCK_PATH: &str = "/run/waffle-host.sock";
 pub const ENV_HOST_SOCK: &str = "WAFFLE_HOST_SOCK";
@@ -8,10 +8,9 @@ pub const EXIT_ERR: i32 = 1;
 pub const EXIT_USAGE: i32 = 2;
 
 const CMD_HOSTCTL: &str = "hostctl";
-const CMD_PKG: &str = "pkg";
-const CMD_STATUS: &str = "status";
-const CMD_SAVE: &str = "save";
-const CMD_RESET: &str = "reset";
+pub const COMMANDS: &[&str] = &[
+    "pkg", "status", "save", "reset", "waffle", "open", "xdg-open",
+];
 
 const FLAG_HELP: &str = "--help";
 const FLAG_HELP_SHORT: &str = "-h";
@@ -34,13 +33,9 @@ pub fn argv0_basename(argv0: &str) -> &str {
     base.strip_suffix(".wasm").unwrap_or(base)
 }
 
-pub fn is_supported_cmd(name: &str) -> bool {
-    matches!(name, CMD_PKG | CMD_STATUS | CMD_SAVE | CMD_RESET)
-}
-
 pub fn resolve_action(argv0: &str, args: &[String]) -> Result<HostctlAction, String> {
     let base = argv0_basename(argv0);
-    if is_supported_cmd(base) {
+    if COMMANDS.contains(&base) {
         return Ok(HostctlAction::Invoke {
             cmd: String::from(base),
             argv: args.to_vec(),
@@ -54,8 +49,9 @@ pub fn resolve_action(argv0: &str, args: &[String]) -> Result<HostctlAction, Str
 
 fn resolve_hostctl_subcommand(args: &[String]) -> Result<HostctlAction, String> {
     let Some(first) = args.first().map(String::as_str) else {
-        return Err(String::from(
-            "hostctl: missing command (expected pkg, status, save, or reset)",
+        return Err(format!(
+            "hostctl: missing command (expected {})",
+            COMMANDS.join(", ")
         ));
     };
     if first == FLAG_HELP || first == FLAG_HELP_SHORT {
@@ -64,9 +60,10 @@ fn resolve_hostctl_subcommand(args: &[String]) -> Result<HostctlAction, String> 
     if first == FLAG_VERSION || first == FLAG_VERSION_SHORT {
         return Ok(HostctlAction::Version);
     }
-    if !is_supported_cmd(first) {
+    if !COMMANDS.contains(&first) {
         return Err(format!(
-            "hostctl: unknown command `{first}` (expected pkg, status, save, or reset)"
+            "hostctl: unknown command `{first}` (expected {})",
+            COMMANDS.join(", ")
         ));
     }
     Ok(HostctlAction::Invoke {
@@ -112,7 +109,11 @@ mod tests {
         assert_eq!(
             resolve_action(
                 "/usr/bin/hostctl",
-                &[String::from("pkg"), String::from("install"), String::from("jq")]
+                &[
+                    String::from("pkg"),
+                    String::from("install"),
+                    String::from("jq")
+                ]
             ),
             Ok(HostctlAction::Invoke {
                 cmd: String::from("pkg"),

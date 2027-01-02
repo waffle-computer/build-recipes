@@ -1,7 +1,7 @@
 import assert from "node:assert/strict"
 import { describe, expect, setDefaultTimeout, test } from "bun:test"
 import { readFileSync } from "node:fs"
-import { resolve } from "node:path"
+import { basename, resolve } from "node:path"
 import { createRuntime, type Runtime } from "@waffle-os/runtime"
 import {
   PIPE_IS_FULL,
@@ -16,6 +16,7 @@ import {
   installPrograms,
   type PreparedReceipt,
 } from "@waffle-os/runtime/programs"
+import artifacts from "../package-artifacts.json" with { type: "json" }
 
 setDefaultTimeout(30_000)
 
@@ -77,12 +78,14 @@ function loadHostctlPackage() {
     (entry) => entry.operation === "wafflify-process",
   )?.receipt
   if (!prepared) throw new Error("Missing wafflify-process receipt in hostctl-program.json")
+  const [program] = artifacts.programs
+  assert.ok(program)
   return defineProgramPackage({
     name: "hostctl",
     programs: [
       {
-        path: "/usr/bin/hostctl",
-        aliases: ["/usr/bin/pkg", "/usr/bin/status", "/usr/bin/save", "/usr/bin/reset"],
+        path: program.path,
+        aliases: program.aliases,
         prepared,
         source: async () => bytes,
       },
@@ -269,6 +272,34 @@ async function runDispatchTest(runtime: Runtime): Promise<void> {
   }
 }
 
+async function runDesktopTest(runtime: Runtime): Promise<void> {
+  const help = await runtime.run("/usr/bin/hostctl", ["--help"], { cwd: "/" })
+  const names = artifacts.programs[0]!.aliases.map((path) => basename(path))
+  expect(DECODER.decode(help.stdout.bytes)).toContain(names.join("|"))
+
+  const cwd = "/home/user/Work notes"
+  await runtime.filesystem.mkdirp(cwd)
+  const server = await startMockHostServer(runtime, async ({ sendFrame }) => {
+    await sendFrame({ type: "exit", code: 0 })
+  })
+  const cases = [
+    { cmd: "waffle", argv: ["--help"] },
+    { cmd: "open", argv: ["-n", "-a", "Files", "."] },
+    { cmd: "xdg-open", argv: ['./Friday "notes".txt'] },
+  ]
+  try {
+    for (const { cmd, argv } of cases) {
+      const run = await runtime.run(`/usr/bin/${cmd}`, argv, { cwd })
+      expect(run.exit).toMatchObject({ kind: EXIT_KIND.EXITED, code: 0 })
+    }
+    expect(server.requests.map(({ cmd, argv, cwd }) => ({ cmd, argv, cwd }))).toEqual(
+      cases.map((entry) => ({ ...entry, cwd })),
+    )
+  } finally {
+    await server.close()
+  }
+}
+
 async function runSigintCancelTest(runtime: Runtime): Promise<void> {
   // The host may read the cancel only after the program has ended.
   const cancelled = Promise.withResolvers<boolean>()
@@ -401,6 +432,9 @@ describe("hostctl WASI integration", () => {
 
   test("streams stdout/stderr, preserves exit codes, and dispatches pkg/status/save/reset/hostctl", () =>
     withHostctlRuntime(runDispatchTest))
+
+  test("forwards desktop aliases, help, quoted arguments and working directory", () =>
+    withHostctlRuntime(runDesktopTest))
 
   test("forwards SIGINT cancellation and revokes pending host confirmation", () =>
     withHostctlRuntime(runSigintCancelTest))
