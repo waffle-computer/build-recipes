@@ -4,6 +4,7 @@ import { quotePath, importFiles } from "../import-files.ts"
 test("Bash gets the original arguments, including quotes and controls, without raw controls in the paste", () => {
   const names = ["a'b", "שלום\n中文\r😁", "a $(echo unsafe)", "\x1b[201~\t", "x\\'y"]
   const args = names.map(quotePath).join(" ")
+  // oxlint-disable-next-line no-control-regex -- Check that the paste contains no raw controls.
   expect(args).not.toMatch(/[\r\n\t\x1b]/)
   const result = Bun.spawnSync(["bash", "-c", `printf '%s\\0' ${args}`])
   expect(result.stdout.toString() === names.join("\0") + "\0").toBe(true)

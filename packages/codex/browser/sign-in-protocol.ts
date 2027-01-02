@@ -19,7 +19,7 @@ export const KEY_GAP_MS = 500
 const CODE_BELOW = 2
 
 export const KEPT_CHARACTERS = 8000
-// eslint-disable-next-line no-control-regex
+// oxlint-disable-next-line no-control-regex -- Match the actual terminal control bytes.
 const LINK = /\u001b\]8;[^;]*;([^\u0007\u001b]+)(?:\u0007|\u001b\\)/g
 const CODE = /^\s*([A-Z0-9]{4,}-[A-Z0-9]{4,})\s*$/
 export const SAID = {

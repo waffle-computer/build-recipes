@@ -51,7 +51,7 @@ export function mountSignIn(container: HTMLElement, options: SignInViewOptions) 
     element("codeway").hidden = !device
     options.onSensitive?.(sensitive)
     if (!visible && (link || device)) options.hideKeyboard?.()
-    visible = Boolean(link || device)
+    visible = Boolean(link ?? device)
   }
   const session = new SignIn(options, render)
   function failure() {
@@ -83,28 +83,25 @@ export function mountSignIn(container: HTMLElement, options: SignInViewOptions) 
   function copyButton(id: string, from: () => string) {
     const button = element(id),
       label = button.textContent
-    button.addEventListener(
-      "click",
-      async () => {
-        const text = from()
-        if (!text) return
-        let copied = false
-        try {
-          await container.ownerDocument.defaultView!.navigator.clipboard.writeText(text)
-          copied = true
-        } catch {}
-        if (signal.aborted) return
-        clearTimeout(timers.get(button))
-        button.textContent = copied ? "Copied" : "Not allowed"
-        timers.set(
-          button,
-          setTimeout(() => {
-            button.textContent = label
-          }, COPIED_MS),
-        )
-      },
-      { signal },
-    )
+    const copy = async () => {
+      const text = from()
+      if (!text) return
+      let copied = false
+      try {
+        await container.ownerDocument.defaultView!.navigator.clipboard.writeText(text)
+        copied = true
+      } catch {}
+      if (signal.aborted) return
+      clearTimeout(timers.get(button))
+      button.textContent = copied ? "Copied" : "Not allowed"
+      timers.set(
+        button,
+        setTimeout(() => {
+          button.textContent = label
+        }, COPIED_MS),
+      )
+    }
+    button.addEventListener("click", () => void copy(), { signal })
   }
   copyButton("copylink", () => anchor("link").href)
   copyButton("copyaddress", () => anchor("address").href)

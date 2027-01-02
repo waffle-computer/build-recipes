@@ -78,7 +78,7 @@ export class SignIn {
     this.render({
       link: this.#link || undefined,
       device: code ? { address, code } : undefined,
-      sensitive: !!this.#link || hasSignIn(screen, issuer),
+      sensitive: Boolean(this.#link) || hasSignIn(screen, issuer),
     })
   }
   private bind(now: Handle | undefined): void {

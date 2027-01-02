@@ -1,3 +1,4 @@
+import type { RuntimeNetworkListener, RuntimeNetworkListenerRoute } from "@waffle-os/runtime"
 import { expect, test } from "bun:test"
 import {
   browserLink,
@@ -66,7 +67,8 @@ test("the link is the last one that leads back to this port", () => {
     expect(browserLink(raw, ISSUER, PORT)).toBeUndefined()
 })
 const over = new AbortController().signal,
-  passOn = (route: any, port: number, target: string) => pass(route, port, target, over)
+  passOn = (route: Parameters<typeof pass>[0], port: number, target: string) =>
+    pass(route, port, target, over)
 const screen = (address: string, code: string) =>
   `  Sign in\n\n  1. Open this link\n\n  ${address}\n\n  2. Enter this code\n\n  ${code}\n\n  Press Esc`
 test("a code counts only below the right address", () => {
@@ -112,22 +114,23 @@ test("the screen has a sign-in on it, also over several lines", () => {
 type Answer = { status: number; location?: string } | "silence" | "gone"
 function codex(answers: Answer[]) {
   const asked: string[] = []
-  const request = (one: any, sink: any, options: any) => {
-    asked.push(`${one.method} ${one.target} ${options.host}`)
+  const request: RuntimeNetworkListenerRoute["request"] = (one, sink, options) => {
+    asked.push(`${one.method} ${one.target} ${options?.host}`)
     const answer = answers.shift()!
     if (answer === "gone") return false
     queueMicrotask(() => {
       if (answer === "silence") return sink.error("closed SECRET-1")
       sink.head({
         status: answer.status,
+        statusText: "",
         headers: answer.location ? [["Location", answer.location]] : [],
       })
-      sink.data()
+      void sink.data(new Uint8Array())
       sink.end()
     })
     return true
   }
-  return { asked, route: { request } as any }
+  return { asked, route: { request } }
 }
 test("the second page is asked for too, and nothing else is followed", async () => {
   const good = codex([
@@ -169,11 +172,11 @@ test("what goes wrong is said without the address", async () => {
 function stage() {
   let state: SignInState = { sensitive: false }
   const said: string[] = [],
-    listeners: any[] = [],
+    listeners: RuntimeNetworkListener[] = [],
     asked: number[] = [],
     waiting: (() => void)[] = []
   let changed = () => {}
-  const network = {
+  const network: SignInOptions["network"] = {
     getListenerSnapshot: () => listeners,
     subscribeListeners: (then: () => void) => (
       (changed = then),
@@ -181,13 +184,14 @@ function stage() {
         changed = () => {}
       }
     ),
-    resolveListener: (handle: any) =>
+    resolveListener: (handle) =>
       listeners.some(({ route }) => route.generation === handle.generation)
         ? {
-            request: (_: any, sink: any) => {
+            connect: () => null,
+            request: (_, sink) => {
               asked.push(handle.generation)
               waiting.push(() => {
-                sink.head({ status: 400, headers: [] })
+                sink.head({ status: 400, statusText: "", headers: [] })
                 sink.end()
               })
               return true
@@ -197,7 +201,7 @@ function stage() {
   }
   const signIn = new SignIn(
     {
-      network: network as SignInOptions["network"],
+      network,
       issuer: ISSUER,
       say: (text) => said.push(text),
       press: async () => {},
@@ -210,7 +214,8 @@ function stage() {
   const listen = (pid: number, generation: number) => {
     listeners.splice(0, listeners.length, {
       address: "127.0.0.1",
-      owner: { kind: "process", pid },
+      family: "IPv4",
+      owner: { kind: "process", pid, job: pid },
       route: { runtimeId: "r", port: PORT, generation },
     })
     changed()
@@ -230,7 +235,7 @@ function stage() {
     },
   }
 }
-const settled = () => new Promise((next) => setTimeout(next, 5))
+
 test("the box belongs to one binding of this run's Codex", async () => {
   const { view, said, asked, waiting, signIn, listen, paste, closed } = stage(),
     write = (state: string) => {
@@ -241,7 +246,7 @@ test("the box belongs to one binding of this run's Codex", async () => {
   listen(8, 1)
   write("&state=1")
   expect(!view().link).toBe(true)
-  paste()
+  void paste()
   expect(said.at(-1)).toContain("isn't waiting")
   expect(asked).toEqual([])
   listen(7, 2)
@@ -251,23 +256,23 @@ test("the box belongs to one binding of this run's Codex", async () => {
   expect(!view().link).toBe(true)
   write("&state=2")
   expect(view().link ?? "").toBe(authorize("&state=2"))
-  paste()
+  const first = paste()
   expect(asked).toEqual([3])
   closed()
   listen(7, 4)
   closed()
   const before = said.length
   waiting[0]!()
-  await settled()
+  await first
   expect(said).toHaveLength(before)
   listen(7, 5)
   expect(!view().link).toBe(true)
   expect(view().link ?? "").toBe("")
   write("&state=3")
-  paste()
+  const second = paste()
   closed()
   waiting[1]!()
-  await settled()
+  await second
   expect(said.at(-1)).toContain("another try")
 })
 test("an answer that comes after the end is not said", async () => {
@@ -276,12 +281,12 @@ test("an answer that comes after the end is not said", async () => {
   listen(7, 1)
   signIn.wrote(bytes(link(authorize("&state=1"))))
   signIn.look()
-  paste()
+  const late = paste()
   signIn.dispose()
   const before = said.length
   waiting[0]!()
-  paste()
-  await settled()
+  void paste()
+  await late
   expect(said).toHaveLength(before)
   expect([view().link ?? "", !view().link]).toEqual(["", true])
 })

@@ -18,7 +18,7 @@ const DRAG = "data-drop-files"
 
 /** Raw line breaks and control keys must never reach a terminal, even outside bracketed paste. */
 export function quotePath(path: string): string {
-  // eslint-disable-next-line no-control-regex
+  // oxlint-disable-next-line no-control-regex -- Match the actual terminal control bytes.
   const safe = path.replace(/['\x00-\x1f\x7f]/g, (c) => {
     if (c === "'") return "'\\''"
     return `'$'\\x${c.charCodeAt(0).toString(16).padStart(2, "0")}''`
