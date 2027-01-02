@@ -4,17 +4,18 @@
 
 **It is tested against a fake model service only.** Nobody has signed in to a real one with this build yet.
 
-Use the Rust SDK in `@waffle-os/runtime` 0.0.214. This recipe is outside the set of programs that CI publishes.
+This recipe is outside the set of programs that CI publishes.
 
 ## Build
 
-Install the SDK with [`installRustSdk`](https://github.com/waffle-computer/kernel/blob/main/docs/sdk/rust.md#from-the-runtime-package) and pass the `root` that it returns:
+Run `bun install --frozen-lockfile` at the repository root. Put the Linux x86-64 `wasm-opt` from [Binaryen 133](https://github.com/WebAssembly/binaryen/releases/tag/version_133) on `PATH` or set `WASM_OPT` to its path. The build checks it against the SDK's pinned hash. From `packages/codex`, install the Rust SDK bundled with `@waffle-os/runtime` 0.0.214 and pass its root to the build.
 
 ```sh
-node scripts/build.ts --sdk PATH/TO/SDK
+sdk=$(bun -e 'import { installRustSdk } from "@waffle-os/runtime/tooling"; console.log((await installRustSdk({ directory: ".build/sdk" })).root)')
+node scripts/build.ts --sdk "$sdk"
 ```
 
-The build writes both programs to `.build` and keeps a `.named.wasm` copy of each for profiles and crash reports. Pass `--helper-only` to build just the script helper.
+The build writes both programs to `.build` and keeps a `.named.wasm` copy of each for profiles and crash reports. Pass `--helper-only` to build just the script helper without `wasm-opt`.
 
 Install both programs in the same guest directory and copy the [settings](config) to `/etc/codex`.
 
@@ -47,8 +48,11 @@ To test a prepared CLI, set `CODEX_PREPARED_WASM` to its path. The receipt goes 
 - [`direct-tools.patch`](patches/direct-tools.patch) supplies ordinary tools and a notice when Codex cannot find the helper. Set `features.code_mode_host.disable_in_process_fallback = true` to refuse this fallback.
 - [`compile.patch`](patches/compile.patch) lets two crates compile. What Codex does stays the same.
 - [`stacks.patch`](patches/stacks.patch) gives threads 8 MiB of stack where pointers have 32 bits, and not 16. Most of a stack is pointers and lengths, so the calls go about as deep as elsewhere. With 16 MiB each, about 40 threads and a login took the whole 1 GiB before the first message, and Codex ended.
+- [`threads.patch`](patches/threads.patch) limits the 32-bit runtime to two Tokio workers and eight blocking threads. Each WebKit thread gets its own copy of the program's function table. Reusing the pool between turns saves those copies. Listeners and producers that wait for other tasks run on separate threads so file operations can still finish.
 - [`lockfile.patch`](patches/lockfile.patch) selects the crate versions that the Rust SDK ports to Waffle.
 - The patches in [`patches/crates`](patches/crates) mostly add Waffle to lists of systems that a crate knows. Without them, several crates take Waffle for a browser. Some of those compile and then do nothing: Codex found no home folder, for example. Others end the program when they ask the browser for something, such as the date. The build refuses a program that still has such a call. After an update, search the new crates for `target_arch = "wasm32"` and `target_family = "wasm"`.
+
+Cargo builds the CLI and the helper separately so their features and optimization settings stay independent. The CLI uses `opt-level = "z"`. After linking, `wasm-opt` combines identical functions, inlines small functions with one caller, and combines any further duplicates. The [source lock](sources.lock.json) records the optimizer, its checksums and both invocations. The helper keeps Cargo's default release optimizations.
 
 After linking, the build raises the CLI's memory to 1 GiB. It begins with 272 MiB, because the runtime gives a program more than 256 MiB only if it begins with more. About 254 MiB of that stay unused, because malloc uses only the memory that the program had when it was linked, and what it asks for later. The SDK lets no program choose that size.
 

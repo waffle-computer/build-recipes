@@ -1,4 +1,4 @@
-/** Takes the names of the functions out of a program. They are a fifth of it, and the runtime starts no program above 256 MiB. */
+/** Takes the names of the functions out of a program. Keep the named file separately for profiles and crash reports. */
 import { Reader, sectionsOf, type Section } from "./shared-memory.ts"
 
 const SECTION_CUSTOM = 0

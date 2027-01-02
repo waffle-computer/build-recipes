@@ -8,7 +8,6 @@ const ALLOWED: ReadonlySet<string> = new Set([
   "RUSTUP_HOME",
   "CARGO_HOME",
   "WASI_SDK_PATH",
-  "WAFFLE_DEV_SYSROOT",
   "WAFFLE_WASI_LIBC_ARCHIVE",
   "CARGO_BUILD_JOBS",
   "CARGO_TERM_COLOR",

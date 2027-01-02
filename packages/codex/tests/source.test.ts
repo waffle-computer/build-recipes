@@ -2,7 +2,9 @@ import assert from "node:assert/strict"
 import { readdirSync, readFileSync } from "node:fs"
 import { join } from "node:path"
 import { test } from "node:test"
+import { programOptimizer } from "@waffle-os/runtime/tooling"
 import { pinnedSourceIdentity } from "../../../tools/pinned-source.ts"
+import lock from "../sources.lock.json" with { type: "json" }
 import { crates, mxc, prepareSources, root, SOURCES, sources, upstream } from "../scripts/source.ts"
 
 test("the lock names every patch, and gives a reason for each", () => {
@@ -32,4 +34,12 @@ test("the patched QuickJS bindings include the engine license", async () => {
   assert.equal(crates[index].spdx, "MIT")
   assert.match(readFileSync(join(path, "Cargo.toml"), "utf8"), /license = "MIT"/)
   assert.match(readFileSync(join(path, "quickjs/LICENSE"), "utf8"), /The MIT License/)
+})
+
+test("the folding tool matches the runtime's Binaryen release", () => {
+  const { optimizer } = lock
+  assert.equal(optimizer.linuxX64Sha256, programOptimizer.linuxX64Sha256)
+  assert.equal(optimizer.archiveSha256, programOptimizer.archiveSha256)
+  assert.equal(optimizer.archive, programOptimizer.archive)
+  assert.ok(programOptimizer.version.includes(`version ${optimizer.version} `))
 })

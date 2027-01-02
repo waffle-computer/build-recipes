@@ -47,6 +47,11 @@
         "file": "patches/lockfile.patch",
         "sha256": "656f69ecc52e16fce17acebb4f45c17118a60e994f4f1420466ad17abdf6dd32",
         "why": "Locks the crate versions that the Rust SDK ports to Waffle, and the crates patched here."
+      },
+      {
+        "file": "patches/threads.patch",
+        "sha256": "38912820e8de28585bb85dea112fd3e9192e12a88b782345fef0a562e0fcfeb6",
+        "why": "Each thread gets a copy of the WebAssembly function table. Limit the Tokio workers and blocking pool on 32-bit targets and keep listeners, producers and tasks that wait for async work out of that pool."
       }
     ]
   },
@@ -501,5 +506,38 @@
         "sha256": "5f16a27501df1c0eaa5493115527ff6d70f12a17cb4eb6d9ce0d87bd34e167ea"
       }
     }
-  ]
+  ],
+  "optimizer": {
+    "name": "Binaryen",
+    "version": "133",
+    "spdx": "Apache-2.0",
+    "archive": "binaryen-version_133-x86_64-linux.tar.gz",
+    "archiveSha256": "2dc9c7813f5375db93d96ead4b78222fcc3e2677bbb832297af4797782a37489",
+    "linuxX64Sha256": "8f25e9fd5db0fc5f210003aaa432922feb2e52d309e430def2f929e34da9466b",
+    "why": "The size profile leaves many small functions. Combine identical bodies, inline small single-use functions, then combine newly identical bodies in a separate invocation. Keep names through both passes for profiles.",
+    "flags": [
+      "-g",
+      "--enable-threads",
+      "--enable-bulk-memory",
+      "--enable-mutable-globals",
+      "--enable-sign-ext",
+      "--enable-nontrapping-float-to-int",
+      "--enable-multivalue",
+      "--enable-reference-types",
+      "--enable-simd",
+      "--enable-extended-const",
+      "--enable-exception-handling"
+    ],
+    "passes": [
+      [
+        "--duplicate-function-elimination",
+        "--inlining",
+        "--one-caller-inline-max-function-size=400",
+        "--flexible-inline-max-function-size=0",
+        "--always-inline-max-function-size=0",
+        "--remove-unused-module-elements"
+      ],
+      ["--duplicate-function-elimination"]
+    ]
+  }
 }

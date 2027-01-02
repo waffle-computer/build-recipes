@@ -5,6 +5,7 @@ import { dirname, join, resolve } from "node:path"
 import { parseArgs } from "node:util"
 import { assertNoBuildPaths, cargoHome, cPathMap } from "../../../tools/offline/build-paths.ts"
 import { buildEnvironment } from "./environment.ts"
+import { foldFunctions, pinnedOptimizer } from "./fold.ts"
 import { withoutNames } from "./names.ts"
 import { buildOpenssl, hiddenCompilerOptions } from "./openssl.ts"
 import { RustSdk, TARGET } from "./sdk.ts"
@@ -25,7 +26,12 @@ const HELPER = {
   memory: { initialBytes: 8 * MIB, maximumBytes: 192 * MIB },
 } as const
 const CLI = { name: "codex", crate: "codex-cli", memory: CODEX_MEMORY } as const
-type Program = typeof CLI | typeof HELPER
+interface Build {
+  readonly sdk: RustSdk
+  readonly sources: Awaited<ReturnType<typeof prepareSources>>
+  readonly configuration: readonly string[]
+  readonly target: string
+}
 
 /**
  * For WASI, SQLite locks a database with a folder beside it. That folder stays when a process ends in the middle of its work, and
@@ -52,14 +58,26 @@ async function build(
   target: string,
   helperOnly: boolean,
 ): Promise<void> {
+  const optimizer = helperOnly ? undefined : pinnedOptimizer()
   const sources = await prepareSources()
   const sdk = new RustSdk(sdkRoot, buildEnvironment(upstream.commit, process.env))
   const configuration = [sdk.ports(), sources.config].concat(PROFILE)
-  const programs: readonly Program[] = helperOnly ? [HELPER] : [HELPER, CLI]
+  // A single Cargo invocation would unify features and apply the CLI size profile to the helper.
+  const context = { sdk, sources, configuration, target }
+  buildProgram(HELPER, context, join(dirname(out), HOST + ".wasm"))
+  if (optimizer) buildProgram({ ...CLI, optimizer }, context, out)
+}
+
+function buildProgram(
+  program: typeof HELPER | (typeof CLI & { optimizer: string }),
+  { sdk, sources, configuration, target }: Build,
+  out: string,
+): void {
+  const profile =
+    "optimizer" in program ? configuration.concat('profile.release.opt-level="z"') : configuration
   // Reading the configuration runs Cargo too, so that must not change the lockfile either.
-  const options = ["--locked", "--target", TARGET].concat(
-    programs.flatMap(({ crate }) => ["-p", crate]),
-    configuration.flatMap((entry) => ["--config", entry]),
+  const options = ["--locked", "--target", TARGET, "-p", program.crate].concat(
+    profile.flatMap((entry) => ["--config", entry]),
   )
   const inputs = sdk.inputs(sources.workspace, options)
   const openssl = buildOpenssl(
@@ -74,16 +92,14 @@ async function build(
     join(BUILD, "openssl"),
   )
   // One run then names every crate that fails.
-  const args = ["waffle", "build", "--release", "--keep-going"].concat(
-    programs.flatMap(({ name }) => ["--bin", name]),
-  )
+  const args = ["waffle", "build", "--release", "--keep-going", "--bin", program.name]
   const unstable = ["-Zprofile-rustflags", "-Ztrim-paths"]
   execFileSync("cargo", args.concat(unstable, options), {
     cwd: sources.workspace,
     env: {
       ...sdk.env,
       ...hiddenCompilerOptions([
-        cPathMap(SOURCES, "sources"),
+        ...(program.name === HOST ? [cPathMap(SOURCES, "sources")] : []),
         cPathMap(sources.workspace, "codex"),
         cPathMap(target, "build"),
         cPathMap(cargoHome(sdk.env), "cargo"),
@@ -98,19 +114,26 @@ async function build(
     },
     stdio: "inherit",
   })
-  for (const program of programs) {
-    const path = program === CLI ? out : join(dirname(out), HOST + ".wasm")
-    writeProgram(program, sdk, path, target)
-  }
+  const linked = readFileSync(join(target, TARGET, "release", program.name + ".wasm"))
+  const resized = withSharedMemory(linked, program.memory)
+  const bytes =
+    "optimizer" in program
+      ? foldFunctions(program.optimizer, resized, BUILD)
+      : Buffer.from(resized.buffer, resized.byteOffset, resized.byteLength)
+  writeProgram(program.name, bytes, sdk, out, target)
 }
 
-function writeProgram({ name, memory }: Program, sdk: RustSdk, out: string, target: string): void {
-  const linked = readFileSync(join(target, TARGET, "release", name + ".wasm"))
-  const program = withSharedMemory(linked, memory)
-  assert.ok(!Buffer.from(program).includes(BROWSER_CALL), "A crate was built for a browser")
+function writeProgram(
+  name: string,
+  program: Buffer,
+  sdk: RustSdk,
+  out: string,
+  target: string,
+): void {
+  assert.ok(!program.includes(BROWSER_CALL), "A crate was built for a browser")
   assertNoBuildPaths(name, program, sdk.env)
   for (const folder of [sdk.root, target])
-    assert.ok(!Buffer.from(program).includes(folder), `The program contains a path in ${folder}`)
+    assert.ok(!program.includes(folder), `The program contains a path in ${folder}`)
   mkdirSync(dirname(out), { recursive: true })
   writeFileSync(out, withoutNames(program))
   writeFileSync(out.replace(/(\.wasm)?$/, ".named.wasm"), program)

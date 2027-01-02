@@ -13,6 +13,7 @@ test("what the host sets beside its tools doesn't reach the program", () => {
     GIT_COMMIT: "of-another-repository",
     CODEX_BUILD_COMMIT: "of-another-build",
     CODEX_BUNDLED_STATSIG_CLIENT_KEY: "a-key",
+    WAFFLE_DEV_SYSROOT: "/other/sysroot",
     RUSTFLAGS: "-Copt-level=0",
   }
   const environment = buildEnvironment("pinned", { ...host, ...extra })
