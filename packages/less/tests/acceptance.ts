@@ -46,6 +46,19 @@ async function page(pager: Pager, keys: string, expected: string) {
   assert(screen.includes(expected), `Missing ${expected} in ${JSON.stringify(screen)}`)
 }
 
+async function resize(pager: Pager) {
+  // SIGWINCH can arrive between flushing NEXT and starting the read. Change the width
+  // once more if less stays asleep, so it must redraw at the new height without a key.
+  pager.resize(64, 12)
+  const timer = setTimeout(() => pager.resize(65, 12), 500)
+  try {
+    const resized = await pager.until(ready)
+    assert(resized.includes("row-11") && !resized.includes("row-12"), JSON.stringify(resized))
+  } finally {
+    clearTimeout(timer)
+  }
+}
+
 async function navigate(runtime: Runtime) {
   await onTerminal(runtime, { args }, async (pager) => {
     const start = await pager.until(ready)
@@ -58,9 +71,7 @@ async function navigate(runtime: Runtime) {
     await page(pager, "?row-1[5]\n", "row-16")
     await page(pager, "G", last)
     await page(pager, "g", first)
-    pager.resize(64, 12)
-    const resized = await pager.until(ready)
-    assert(resized.includes("row-11") && !resized.includes("row-12"), JSON.stringify(resized))
+    await resize(pager)
     await pager.send("q")
     await pager.until("\x1b[?1049l")
   })
