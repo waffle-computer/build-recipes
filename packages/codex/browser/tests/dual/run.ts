@@ -82,10 +82,17 @@ async function run(page: Page, url: string, shell: boolean) {
       .catch(async () => {
         throw new Error("Timed out at " + previous)
       })
-    const { step, failed, processes, codex, reserved } = await page.evaluate(
+    const { step, failed, processes, codex, reserved, termination } = await page.evaluate(
       () => document.body.dataset,
     )
-    if (failed || !step) throw new Error("Failed in " + step)
+    if (failed || !step)
+      throw new Error("Failed in " + step + " (" + failed + ", " + termination + ")")
+    if (termination) {
+      console.log("terminal exit", termination)
+      await page.evaluate(() => {
+        delete document.body.dataset.termination
+      })
+    }
     if (processes === undefined || !["single", "pair", "base", "resumed", "ended"].includes(step))
       console.log(shell ? "shell" : "direct", step)
     else

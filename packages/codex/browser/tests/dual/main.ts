@@ -29,6 +29,7 @@ const receipt = async (file: string): Promise<PreparedReceipt> =>
 const wait = async (test: () => boolean) => {
   while (!test()) await new Promise((done) => setTimeout(done, 100))
 }
+const SIGINT = 2
 const KEY = { ENTER: "\r", INTERRUPT: "\x03" } as const
 const size = { cols: 82, rows: 30 }
 async function test() {
@@ -51,7 +52,7 @@ async function test() {
   }
   const runtime = createRuntime({
     onError: () => {
-      document.body.dataset.failed = "yes"
+      document.body.dataset.failed = "runtime"
     },
     programs: {
       onDemand: [
@@ -166,6 +167,7 @@ async function test() {
     }
     const until = (word: string) => wait(() => shown().includes(word))
     async function stop() {
+      mark("interrupt")
       press(KEY.INTERRUPT)
       await new Promise((done) => setTimeout(done, 550))
       if (!exited && !/bash-.*[$#]\s*$/.test(shown().trim())) press(KEY.INTERRUPT)
@@ -174,7 +176,10 @@ async function test() {
         if (!exited) press("exit 0" + KEY.ENTER)
       }
       const { exit } = await run.result
-      if (exit?.kind !== "exited") throw new Error("Unexpected termination")
+      // At the post-login prompt Ctrl+C can end the process by signal.
+      const interrupted = exit?.kind === "signaled" && exit.code === SIGINT
+      document.body.dataset.termination = exit ? exit.kind + " " + exit.code : "stopped"
+      if (exit?.kind !== "exited" && !interrupted) throw new Error("Unexpected termination")
       await terminal.closeAndDrain()
       await drained
       keys.dispose()
