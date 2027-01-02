@@ -14,8 +14,12 @@ import { folder, onTerminal, type Pager } from "./terminal.ts"
 const ready = "NEXT"
 const prompt = `-P${ready}`
 const first = "row-01"
-const last = "row-40"
-const log = Array.from({ length: 40 }, (_, i) => `row-${String(i + 1).padStart(2, "0")}\n`).join("")
+const logRows = 40
+const last = `row-${logRows}`
+const log = Array.from(
+  { length: logRows },
+  (_, i) => `row-${String(i + 1).padStart(2, "0")}\n`,
+).join("")
 const args = [prompt, "log"]
 const alternate = "\x1b[?1049h"
 
@@ -47,15 +51,24 @@ async function page(pager: Pager, keys: string, expected: string) {
 }
 
 async function resize(pager: Pager) {
-  // SIGWINCH can arrive between flushing NEXT and starting the read. Change the width
-  // once more if less stays asleep, so it must redraw at the new height without a key.
-  pager.resize(64, 12)
-  const timer = setTimeout(() => pager.resize(65, 12), 500)
+  // If SIGWINCH arrives between printing NEXT and starting the read, less records it
+  // but waits for a key to act on it. Give each resize a distinct height so we only
+  // send q after the latest redraw.
+  let rows = 12
+  pager.resize(64, rows)
+  const timer = setInterval(() => {
+    if (rows + 1 >= logRows) return
+    rows += 1
+    pager.resize(64, rows)
+  }, 500)
   try {
-    const resized = await pager.until(ready)
-    assert(resized.includes("row-11") && !resized.includes("row-12"), JSON.stringify(resized))
+    for (;;) {
+      const screen = await pager.until(ready)
+      assert(screen.includes("row-11") && !screen.includes(`row-${rows}`), JSON.stringify(screen))
+      if (screen.includes(`row-${rows - 1}`)) return
+    }
   } finally {
-    clearTimeout(timer)
+    clearInterval(timer)
   }
 }
 
