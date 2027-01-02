@@ -693,7 +693,10 @@ function rederiveFamilyLicenseClassification(
       component.declaredSpdx,
       expectedPolicy,
       `${family}:${component.name}`,
-      component.role === SPDX_COMPONENT_ROLE.UPSTREAM ? component.name : undefined,
+      {
+        upstream: component.role === SPDX_COMPONENT_ROLE.UPSTREAM ? component.name : undefined,
+        crate: component.role === SPDX_COMPONENT_ROLE.CARGO_DEPENDENCY ? component.name : undefined,
+      },
     )
     assert.equal(
       component.category,

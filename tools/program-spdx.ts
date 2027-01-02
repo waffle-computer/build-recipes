@@ -29,6 +29,8 @@ export type LicensePolicy = (typeof LICENSE_POLICY)[keyof typeof LICENSE_POLICY]
 export type LicenseCategory = (typeof LICENSE_CATEGORY)[keyof typeof LICENSE_CATEGORY]
 
 const LIBTIFF = "libtiff"
+const WEBPKI_ROOTS = new Set(["webpki-roots", "webpki-root-certs"])
+const CDLA_PERMISSIVE = "CDLA-Permissive-2.0"
 const PERMISSIVE_ORDER = [
   "MIT",
   "NCSA",
@@ -328,9 +330,13 @@ export function combineComponentLicenses(components: readonly ComponentLicense[]
   return { selectedBranches, effectiveSpdx: selectedBranches.join(" AND "), category }
 }
 
-interface EvaluationScope {
-  readonly policy: LicensePolicy
+interface LicenseSource {
   readonly upstream?: string
+  readonly crate?: string
+}
+
+interface EvaluationScope extends LicenseSource {
+  readonly policy: LicensePolicy
   readonly rejected: Set<string>
 }
 
@@ -342,11 +348,15 @@ interface BranchChoice {
 
 function chooseLeaf(
   id: string,
-  { policy, upstream, rejected }: EvaluationScope,
+  { policy, upstream, crate, rejected }: EvaluationScope,
 ): BranchChoice | undefined {
   // Only LibTIFF's tif_lzw.c carries this older Berkeley grant. Its advertising language
   // differs from the numbered clause withdrawn in 1999. GPL compatibility remains open.
   if (upstream === LIBTIFF && id === "BSD-4.3TAHOE") {
+    return { branches: [id], category: LICENSE_CATEGORY.PERMISSIVE, rank: PERMISSIVE_ORDER.length }
+  }
+  // The permissive license for Mozilla's CA data requires sharing the agreement with the data.
+  if (id === CDLA_PERMISSIVE && crate && WEBPKI_ROOTS.has(crate)) {
     return { branches: [id], category: LICENSE_CATEGORY.PERMISSIVE, rank: PERMISSIVE_ORDER.length }
   }
   const permissive = permissiveRank.get(id)
@@ -395,11 +405,11 @@ export function evaluateSpdxExpression(
   expression: string,
   policy: LicensePolicy,
   context = "SPDX expression",
-  upstream?: string,
+  source: LicenseSource = {},
 ): SpdxEvaluation {
   const ast = parseSpdxExpression(expression)
   const rejected = new Set<string>()
-  const choice = evaluateNode(ast, { policy, upstream, rejected })
+  const choice = evaluateNode(ast, { ...source, policy, rejected })
   if (!choice) {
     const deniedBranches = Array.from(rejected)
     deniedBranches.sort()
