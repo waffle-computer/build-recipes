@@ -138,6 +138,7 @@ jobs:
           set -euo pipefail
           bun run --cwd packages/codex typecheck
           bun run --cwd packages/codex test:source
+          bun run --cwd packages/codex test:browser
           sdk=$(bun -e 'import { installRustSdk } from "@waffle-os/runtime/tooling"; console.log((await installRustSdk({ directory: ".build/sdk" })).root)')
           bun run --cwd packages/codex test:rust --sdk "$sdk"
 

@@ -38,7 +38,7 @@ For a browser, prepare each program with `withPinnedProgramPreparation` from [th
 
 ## Checks
 
-Hosted CI runs the type, lint, format, source and native Rust checks. The full build takes over an hour and needs about 12 GB for a single crate, so the build and the Waffle tests run separately.
+Hosted CI runs the type, lint, format, source and native Rust checks. It also runs the browser module tests with Bun. The full build takes over an hour and needs about 12 GB for a single crate, so the build and the Waffle tests run separately.
 
 - `bun run test:source` caches the 31 pinned archives in `.build/archives`, checks their sizes and hashes, and applies the patches offline. Set `WAFFLE_UPSTREAM_ARCHIVE_DIR` to use an existing archive directory without downloading anything. The tests also check the declared licenses and exercise function folding with the pinned `wasm-opt`.
 - `bun run test:rust --sdk "$sdk"` tests the worker limits and independent threads. It copies the patched `async-utils` crate into a temporary workspace so Cargo can skip V8 and its submodules. It checks the resolved packages against the patched Codex lock before compiling.
