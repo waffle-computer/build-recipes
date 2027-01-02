@@ -465,6 +465,7 @@ function buildCargoSpdxComponent(
     declaredSpdx,
     policy,
     `${family} crate ${pkgName}@${pkgVersion}`,
+    { crate: pkgName },
   )
   assertCategoryPermitted(evaluation.category, policy, `${family} crate ${pkgName}`)
   const refs = matchCargoAdmittedNotices(
@@ -641,7 +642,7 @@ export function collectFamilySpdxClosure(options: CollectSpdxClosureOptions): Pa
       normalized,
       policy,
       `${options.family} upstream ${upstream.name}`,
-      upstream.name,
+      { upstream: upstream.name },
     )
     assertCategoryPermitted(
       evaluation.category,

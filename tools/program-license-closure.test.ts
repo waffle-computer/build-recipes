@@ -54,15 +54,15 @@ function buildMockCargoMetadata(crateDir: string, extraCrateDir?: string) {
   const nodes: Record<string, unknown>[] = [{ id: "demo-root 0.1.0", deps }]
   if (extraCrateDir) {
     packages.push({
-      id: "thread-only-dep 1.2.3",
-      name: "thread-only-dep",
-      version: "1.2.3",
-      license: "Apache-2.0",
+      id: "webpki-roots 1.0.10",
+      name: "webpki-roots",
+      version: "1.0.10",
+      license: "CDLA-Permissive-2.0",
       source: "registry+https://github.com/rust-lang/crates.io-index",
       manifest_path: join(extraCrateDir, "Cargo.toml"),
     })
-    deps.push({ pkg: "thread-only-dep 1.2.3", dep_kinds: [{ kind: null }] })
-    nodes.push({ id: "thread-only-dep 1.2.3", deps: [] })
+    deps.push({ pkg: "webpki-roots 1.0.10", dep_kinds: [{ kind: null }] })
+    nodes.push({ id: "webpki-roots 1.0.10", deps: [] })
   }
   return { packages, resolve: { nodes } }
 }
@@ -96,7 +96,7 @@ function assertInvalidCargoNoticesRejected(
         cargoGraphs: [{ manifestRoot: scratch, roots: ["demo-root"], metadataByTarget }],
       }),
     ).toThrow(
-      /admitted notices missing exact section or license text for Cargo crate thread-only-dep@1\.2\.3/,
+      /admitted notices missing exact section or license text for Cargo crate webpki-roots@1\.0\.10/,
     )
   }
 }
@@ -214,9 +214,10 @@ describe("family SPDX license closure", () => {
       mkdirSync(crateDir, { recursive: true })
       mkdirSync(threadCrateDir, { recursive: true })
       const demoLicenseText = "MIT Demo Root License Text"
-      const threadLicenseText = "Apache 2.0 Thread-Only Dependency License Text"
+      const agreementTitle = "Community Data License Agreement - Permissive - Version 2.0"
+      const threadLicenseText = agreementTitle + "\n\nFixture agreement terms"
       writeFileSync(join(crateDir, "LICENSE"), `${demoLicenseText}\n`)
-      writeFileSync(join(threadCrateDir, "LICENSE-APACHE"), `${threadLicenseText}\n`)
+      writeFileSync(join(threadCrateDir, "LICENSE"), `${threadLicenseText}\n`)
       const metadataByTarget = new Map<WasiTarget, unknown>([
         [wasiTarget, buildMockCargoMetadata(crateDir)],
         [WASI_THREADS_TARGET, buildMockCargoMetadata(crateDir, threadCrateDir)],
@@ -227,10 +228,11 @@ describe("family SPDX license closure", () => {
       const rgCompleteNotice = [
         "# Third-party notices",
         `## demo-root 0.1.0 / LICENSE\n\n${demoLicenseText}`,
-        `## thread-only-dep 1.2.3 / LICENSE-APACHE\n\n${threadLicenseText}`,
+        `## webpki-roots 1.0.10 / LICENSE\n\n${threadLicenseText}`,
         rustStdNotices(),
         wasiLibcNotices(),
       ].join("\n\n")
+      const rgTitleOnlyNotice = rgCompleteNotice.replace(threadLicenseText, agreementTitle)
       const rgMissingThreadNotice = [
         "# Third-party notices",
         `## demo-root 0.1.0 / LICENSE\n\n${demoLicenseText}`,
@@ -240,15 +242,15 @@ describe("family SPDX license closure", () => {
       const rgWrongVersionPrefixNotice = [
         "# Third-party notices",
         `## demo-root 0.1.0 / LICENSE\n\n${demoLicenseText}`,
-        `## thread-only-dep 1.2.30 / LICENSE-APACHE\n\n${threadLicenseText}`,
+        `## webpki-roots 1.0.100 / LICENSE\n\n${threadLicenseText}`,
         rustStdNotices(),
         wasiLibcNotices(),
       ].join("\n\n")
       const rgMisplacedTextNotice = [
         "# Third-party notices",
         `## demo-root 0.1.0 / LICENSE\n\n${demoLicenseText}`,
-        "## thread-only-dep 1.2.3 / LICENSE-APACHE\n",
-        `## unrelated-crate 9.9.9 / LICENSE-APACHE\n\n${threadLicenseText}`,
+        "## webpki-roots 1.0.10 / LICENSE\n",
+        `## unrelated-crate 9.9.9 / LICENSE\n\n${threadLicenseText}`,
         rustStdNotices(),
         wasiLibcNotices(),
       ].join("\n\n")
@@ -256,6 +258,7 @@ describe("family SPDX license closure", () => {
       writeFileSync(join(scratch, "rg-threads.wasm"), rgThreadsWasm)
       writeFileSync(join(scratch, "ripgrep-NOTICES.txt"), rgCompleteNotice)
       writeFileSync(join(scratch, "ripgrep-partial-NOTICES.txt"), rgMissingThreadNotice)
+      writeFileSync(join(scratch, "ripgrep-title-NOTICES.txt"), rgTitleOnlyNotice)
       writeFileSync(join(scratch, "ripgrep-version-NOTICES.txt"), rgWrongVersionPrefixNotice)
       writeFileSync(join(scratch, "ripgrep-misplaced-NOTICES.txt"), rgMisplacedTextNotice)
 
@@ -319,13 +322,14 @@ describe("family SPDX license closure", () => {
         }),
       ).toThrow(/targets must be non-empty/)
 
-      // Rejects missing section, version-prefix mismatch (1.2.30 vs 1.2.3), and empty section borrowing another crate's text.
+      // Rejects missing section, version-prefix mismatch (1.0.100 vs 1.0.10), and empty section borrowing another crate's text.
       assertInvalidCargoNoticesRejected(
         scratch,
         [rgArtifacts[0]!, rgArtifacts[1]!, rgArtifacts[2]!],
         metadataByTarget,
         [
           ["ripgrep-partial-NOTICES.txt", rgMissingThreadNotice],
+          ["ripgrep-title-NOTICES.txt", rgTitleOnlyNotice],
           ["ripgrep-version-NOTICES.txt", rgWrongVersionPrefixNotice],
           ["ripgrep-misplaced-NOTICES.txt", rgMisplacedTextNotice],
         ],
@@ -369,8 +373,8 @@ describe("family SPDX license closure", () => {
           cargoGraphs: [{ manifestRoot: scratch, roots: ["demo-root"], metadataByTarget }],
         }),
       ).toThrow(/lacks the rust-std notice for/)
-      const threadDep = multiTargetClosure.components.find((c) => c.name === "thread-only-dep")
-      expect(threadDep).toBeDefined()
+      const threadDep = multiTargetClosure.components.find((c) => c.name === "webpki-roots")
+      expect(threadDep?.selectedBranches).toEqual(["CDLA-Permissive-2.0"])
       expect(threadDep?.licenseTexts).toEqual([
         { path: "ripgrep-NOTICES.txt", sha256: sha256(rgCompleteNotice) },
       ])

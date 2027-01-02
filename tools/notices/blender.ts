@@ -363,7 +363,9 @@ export function blenderComponents(root: string = DEFAULT_REPO_ROOT): readonly Li
 
 export function blenderLicenseClosure(root: string = DEFAULT_REPO_ROOT) {
   const components = blenderComponents(root).map(({ name, spdx }) =>
-    evaluateSpdxExpression(spdx, LICENSE_POLICY.COPYLEFT_OPT_IN, `blender upstream ${name}`, name),
+    evaluateSpdxExpression(spdx, LICENSE_POLICY.COPYLEFT_OPT_IN, `blender upstream ${name}`, {
+      upstream: name,
+    }),
   )
   return combineComponentLicenses(components)
 }
