@@ -26,7 +26,10 @@ fn main() -> ExitCode {
     };
     let code = match resolve_action(argv0, rest) {
         Ok(HostctlAction::Help) => {
-            println!("Usage: hostctl <pkg|status|save|reset> [args...]");
+            println!(
+                "Usage: hostctl <{}> [args...]",
+                dispatch::COMMANDS.join("|")
+            );
             EXIT_OK
         }
         Ok(HostctlAction::Version) => {

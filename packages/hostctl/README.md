@@ -1,8 +1,8 @@
 # `@waffle-os/hostctl`
 
-Zero-external-dependency multi-call CLI (`/usr/bin/hostctl`, aliased to `/usr/bin/pkg`, `/usr/bin/status`, `/usr/bin/save`, `/usr/bin/reset`) for communicating with a Waffle browser host over `/run/waffle-host.sock` (or `WAFFLE_HOST_SOCK`).
+The guest uses `hostctl` to send commands to the browser over `/run/waffle-host.sock`. Set `WAFFLE_HOST_SOCK` to use a different socket.
 
-Kept completely separate from `@waffle-os/init` so PID 1 remains 100% browser-agnostic.
+Run `hostctl --help` to list its aliases. Each alias sends the same request as `hostctl` followed by the alias and its arguments. For example, `pkg list` and `hostctl pkg list` both send the request below. The host handles the arguments, including requests for help.
 
 ## Wire protocol (NDJSON over `AF_UNIX` `SOCK_STREAM`)
 
