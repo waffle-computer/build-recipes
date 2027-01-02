@@ -6,6 +6,7 @@ import {
   BROWSER_ENGINES,
   CANONICAL_FAMILIES,
   expandRequiredProviderFamilies,
+  FAMILY,
   FAMILY_PAYLOAD_REQUIRES,
   GUEST_CRATES,
   type BrowserEngine,
@@ -14,6 +15,7 @@ import {
   type KnownFamily,
   type ReleasePayloadRequirement,
 } from "../tools/release-schema.ts"
+import { TERMINFO_INPUTS } from "../tools/terminfo-inputs.ts"
 import { affectsBlenderChecks, affectsBlenderJob } from "./blender-inputs.ts"
 import { HARDWARE_RECEIPT_ROOT } from "./hardware-qualification-receipt.ts"
 import { SEPARATE_LIBRARY_TESTS } from "./separate-library-tests.ts"
@@ -40,14 +42,6 @@ export const CI_EVENTS = {
   workflowDispatch: "workflow_dispatch",
 } as const
 
-export const PAIR_PEERS = {
-  none: "none",
-  coreutils: "coreutils",
-  findutils: "findutils",
-} as const
-
-export type MissingPairPeer = (typeof PAIR_PEERS)[keyof typeof PAIR_PEERS]
-
 export const SELECTION_REASONS = {
   fullEvent: "full-event",
   incompleteDiff: "incomplete-diff",
@@ -72,12 +66,11 @@ export const CI_CONCURRENCY_BUDGET = {
   ciStaticLibsMaxParallel: 3,
   ciOpenExrTestsMaxParallel: 3,
   ciBrowserJobs: 3,
-  ciPairJobs: 1,
   ciBlenderJobs: 1,
   ciPeakSlots: 12,
-  ciTotalJobsFull: 36,
+  ciTotalJobsFull: 47,
   releasePeakSlots: 11,
-  releaseTotalJobsFull: 24,
+  releaseTotalJobsFull: 35,
 } as const
 
 const DOCS_ONLY_FILES = new Set(["README.md", "AGENTS.md", "LICENSE"])
@@ -110,7 +103,6 @@ const STATIC_LIBS_LIBRARY_PREFIX = `${STATIC_LIBS_PREFIX}libraries/`
 const ALL_STATIC_LIBRARY_GROUPS = Object.keys(STATIC_LIBRARY_GROUPS) as StaticLibraryGroup[]
 const GUEST_CRATE_PREFIXES = GUEST_CRATES.map((crate) => `packages/${crate}/`)
 const CANONICAL_FAMILY_SET: ReadonlySet<string> = new Set(CANONICAL_FAMILIES)
-const PAIR_FAMILIES = new Set<string>([PAIR_PEERS.coreutils, PAIR_PEERS.findutils])
 const SINGLE_PATH_STATUS_PATTERN = /^[AMDTUXB]$/
 const DUAL_PATH_STATUS_PATTERN = /^[RC](?:100|0?\d{1,2})$/
 
@@ -148,8 +140,6 @@ export type CiPlanResult = {
   /** Run the parts of OpenEXR's tests, each in its own job, against the image group's store. */
   readonly has_openexr_tests: boolean
   readonly has_browser: boolean
-  readonly has_pair_qualify: boolean
-  readonly missing_pair_peer: MissingPairPeer
   readonly selection_reason: SelectionReason
 }
 
@@ -244,24 +234,6 @@ function filterGuestCrates(selected: boolean, onboarded: readonly GuestCrate[]):
   return GUEST_CRATES.filter((crate) => onboardedSet.has(crate))
 }
 
-function computePairSelection(
-  selectedFamilies: readonly CanonicalFamily[],
-  onboarded: readonly CanonicalFamily[],
-): { readonly hasPair: boolean; readonly missingPeer: MissingPairPeer } {
-  const onboardedSet = new Set<CanonicalFamily>(onboarded)
-  if (!onboardedSet.has(PAIR_PEERS.coreutils) || !onboardedSet.has(PAIR_PEERS.findutils)) {
-    return { hasPair: false, missingPeer: PAIR_PEERS.none }
-  }
-  const hasCoreutils = selectedFamilies.includes(PAIR_PEERS.coreutils)
-  const hasFindutils = selectedFamilies.includes(PAIR_PEERS.findutils)
-  if (hasCoreutils && hasFindutils) {
-    return { hasPair: true, missingPeer: PAIR_PEERS.none }
-  }
-  if (hasCoreutils) return { hasPair: true, missingPeer: PAIR_PEERS.findutils }
-  if (hasFindutils) return { hasPair: true, missingPeer: PAIR_PEERS.coreutils }
-  return { hasPair: false, missingPeer: PAIR_PEERS.none }
-}
-
 type PlanSelection = {
   readonly families: readonly CanonicalFamily[]
   readonly guests: boolean
@@ -296,7 +268,6 @@ function buildPlan(
   const selectedFamilies = selection.families
   const guests = filterGuestCrates(selection.guests, onboarded.guestCrates)
   const browsers = selectedFamilies.length > 0 ? [...BROWSER_ENGINES] : []
-  const pair = computePairSelection(selectedFamilies, onboarded.families)
   const openExrTests = selection.staticLibGroups.includes(SEPARATE_LIBRARY_TESTS.group)
   return {
     families: { family: selectedFamilies },
@@ -316,8 +287,6 @@ function buildPlan(
     has_static_libs: selection.staticLibGroups.length > 0,
     has_openexr_tests: openExrTests,
     has_browser: browsers.length > 0,
-    has_pair_qualify: pair.hasPair,
-    missing_pair_peer: pair.missingPeer,
     selection_reason: reason,
   }
 }
@@ -373,6 +342,7 @@ function classifyPath(filePath: string, changes: ScopedChanges): ScopedPathResul
   const family = familyFromPath(filePath)
   if (family === null) return SCOPED_PATH.unknown
   changes.families.add(family)
+  if (TERMINFO_INPUTS.includes(filePath)) changes.families.add(FAMILY.LESS)
   return SCOPED_PATH.matched
 }
 
@@ -471,7 +441,7 @@ export function planCiMatrix(input: CiPlanInput): CiPlanResult {
   )
   const selection: PlanSelection = {
     families,
-    guests: families.some((family) => PAIR_FAMILIES.has(family)),
+    guests: families.includes(FAMILY.COREUTILS),
     tools: true,
     // The GPU stack job builds Wink and tests libepoxy over it, so a Wink change runs it.
     webGpuSdk: changes.webGpuSdk || changes.wink,
@@ -561,8 +531,6 @@ export function formatGithubOutputs(plan: CiPlanResult): string {
     `has_static_libs=${String(plan.has_static_libs)}`,
     `has_openexr_tests=${String(plan.has_openexr_tests)}`,
     `has_browser=${String(plan.has_browser)}`,
-    `has_pair_qualify=${String(plan.has_pair_qualify)}`,
-    `missing_pair_peer=${plan.missing_pair_peer}`,
     `selection_reason=${plan.selection_reason}`,
   ]
   return `${lines.join("\n")}\n`

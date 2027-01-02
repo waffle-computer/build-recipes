@@ -20,19 +20,45 @@ import {
 import { rustStdNotices, wasiLibcNotices } from "./notices/library-notices.ts"
 import { formatNoticeSections, type NoticeSection } from "./notices/source-notices.ts"
 import { withCargoHome } from "./offline/build-paths.ts"
+import { LICENSE_POLICY, evaluateSpdxExpression } from "./program-spdx.ts"
 
-/** Crates that leave out a license text their code needs, with the version `tools/licenses` covers. */
-const PINNED_CRATE_LICENSES: ReadonlyMap<string, string> = new Map([
-  ["fluent-langneg", "0.13.1"],
-  ["intl_pluralrules", "7.0.2"],
-  ["base64-simd", "0.8.0"],
-  ["vsimd", "0.8.0"],
-  ["blake2b_simd", "1.0.5"],
+/** Crates that leave out a license text their code needs, with the versions `tools/licenses` covers. */
+const PINNED_CRATE_LICENSES: ReadonlyMap<string, readonly string[]> = new Map([
+  ["fluent-langneg", ["0.13.1"]],
+  ["intl_pluralrules", ["7.0.2"]],
+  ["base64-simd", ["0.8.0"]],
+  ["vsimd", ["0.8.0"]],
+  ["blake2b_simd", ["1.0.5"]],
   // A port of https://github.com/vitaut/zmij, whose copyright line the crate's license lacks.
-  ["zmij", "1.0.23"],
+  ["zmij", ["1.0.21", "1.0.23"]],
+  ["atoi_simd", ["0.17.0"]],
+  ["bgzip", ["0.3.1"]],
+  ["debug_unsafe", ["0.1.3"]],
+  ["match_token", ["0.1.0"]],
+  ["phylacter", ["0.1.0"]],
+])
+
+/**
+ * Crates whose authors name a license but publish no text, neither in the crate nor in its repository. They get the
+ * text of https://github.com/spdx/license-list-data/tree/v3.29.0/text from `tools/licenses/standard`.
+ */
+const STANDARD_CRATE_LICENSES: ReadonlyMap<string, string> = new Map([
+  ["encoding-index-japanese 1.20141219.5", "CC0-1.0"],
+  ["encoding-index-korean 1.20141219.5", "CC0-1.0"],
+  ["encoding-index-simpchinese 1.20141219.5", "CC0-1.0"],
+  ["encoding-index-singlebyte 1.20141219.5", "CC0-1.0"],
+  ["encoding-index-tradchinese 1.20141219.5", "CC0-1.0"],
+  ["encoding_index_tests 0.1.4", "CC0-1.0"],
+  ["fxhash 0.2.1", "MIT"],
+  ["mac 0.1.1", "MIT"],
+  ["npyz 0.9.1", "MIT"],
+  ["paltoquet 0.12.0", "MIT"],
+  ["pariter 0.6.0", "MIT"],
+  ["selectors 0.26.0", "MPL-2.0"],
 ])
 
 const CARGO_MANIFEST = "Cargo.toml"
+const REUSE_LICENSES = "LICENSES"
 
 /** Files carrying license or notice text in a family's logical artifact tree. */
 export const noticeFile = /(?:^|\/)(?:[^/]*NOTICES?[^/]*|licenses\/[^/]+\.txt)$/i
@@ -61,15 +87,15 @@ function text(value: unknown): string {
 
 function pinnedLicense(pkg: Record<string, unknown>, directory: string): string | undefined {
   const name = text(pkg.name)
-  const pinnedVersion = PINNED_CRATE_LICENSES.get(name)
-  if (pinnedVersion === undefined) return undefined
+  const version = text(pkg.version)
+  const pinned = PINNED_CRATE_LICENSES.get(name)
+  if (pinned === undefined) return undefined
   // Without this, an update would drop the text unnoticed from a crate that has other licenses.
-  assert.equal(
-    text(pkg.version),
-    pinnedVersion,
-    `tools/licenses pins the license of ${name} ${pinnedVersion}; pin the one of this version`,
+  assert.ok(
+    pinned.includes(version),
+    `tools/licenses pins the license of ${name} ${pinned.join(", ")}; pin the one of ${version}`,
   )
-  const identity = `${name}-${pinnedVersion}`
+  const identity = `${name}-${version}`
   const receipt = record(
     JSON.parse(readFileSync(new URL(`./licenses/${identity}.json`, import.meta.url), "utf8")),
   )
@@ -85,29 +111,62 @@ function pinnedLicense(pkg: Record<string, unknown>, directory: string): string 
   return fileURLToPath(path)
 }
 
+/** The standard text, and the README, which has the authors' copyright line if there is one. */
+function standardLicense(pkg: Record<string, unknown>, directory: string): string[] {
+  const identity = `${text(pkg.name)} ${text(pkg.version)}`
+  const license = STANDARD_CRATE_LICENSES.get(identity)
+  if (license === undefined) return []
+  const declared = text(pkg.license)
+  const { COPYLEFT_OPT_IN } = LICENSE_POLICY
+  const { selectedBranches } = evaluateSpdxExpression(declared, COPYLEFT_OPT_IN, identity)
+  assert.deepEqual(selectedBranches, [license], `${identity} declares ${declared}`)
+  const standard = new URL(`./licenses/standard/${license}.txt`, import.meta.url)
+  return [resolve(directory, "README.md")].filter(existsSync).concat(fileURLToPath(standard))
+}
+
 /** Whether a directory inside a crate can hold that crate's own files. */
 function belongsToCrate(directory: string, entry: Dirent): boolean {
   if (!entry.isDirectory() || entry.name.startsWith(".")) return false
   return !existsSync(resolve(directory, entry.name, CARGO_MANIFEST))
 }
 
+/** REUSE puts a text file for each SPDX identifier directly in the crate's LICENSES directory. */
+function reuseLicenseFiles(directory: string): string[] {
+  return readdirSync(directory, { withFileTypes: true })
+    .filter((entry) => entry.isFile() && (isLicenseFile(entry.name) || entry.name.endsWith(".txt")))
+    .map((entry) => resolve(directory, entry.name))
+}
+
 function licenseFilesUnder(directory: string, nested: boolean): string[] {
   return readdirSync(directory, { withFileTypes: true }).flatMap((entry) => {
     const path = resolve(directory, entry.name)
+    if (!nested && entry.name === REUSE_LICENSES && belongsToCrate(directory, entry)) {
+      return reuseLicenseFiles(path)
+    }
     if (nested && belongsToCrate(directory, entry)) return licenseFilesUnder(path, nested)
     return isLicenseFile(entry.name) && !entry.isDirectory() ? [path] : []
   })
 }
 
+/** The texts that a crate has for its own license: in its root or LICENSES directory, or named explicitly. */
+function ownLicenseFiles(pkg: Record<string, unknown>, directory: string): string[] {
+  const named = typeof pkg.license_file === "string" ? [resolve(directory, pkg.license_file)] : []
+  const root = licenseFilesUnder(directory, false).toSorted()
+  return root.concat(named, pinnedLicense(pkg, directory) ?? [], standardLicense(pkg, directory))
+}
+
+/** A downloaded crate can bundle third-party code in a subdirectory, with a license that isn't the crate's own. */
+function bundledLicenseFiles(pkg: Record<string, unknown>, directory: string): string[] {
+  // A local package's directory also holds build output.
+  return pkg.source === null ? [] : licenseFilesUnder(directory, true)
+}
+
 export function cargoLicenseFiles(pkg: Record<string, unknown>): string[] {
   const directory = dirname(text(pkg.manifest_path))
-  // A downloaded crate can bundle third-party code with a license of its own in a subdirectory.
-  // A local package's directory also holds build output, so only its root counts.
-  const files = licenseFilesUnder(directory, pkg.source !== null).toSorted()
-  if (typeof pkg.license_file === "string") files.push(resolve(directory, pkg.license_file))
-  const pinned = pinnedLicense(pkg, directory)
-  if (pinned) files.push(pinned)
-  if (files.length > 0) return Array.from(new Set(files))
+  const own = ownLicenseFiles(pkg, directory)
+  if (own.length > 0) {
+    return Array.from(new Set(bundledLicenseFiles(pkg, directory).toSorted().concat(own)))
+  }
   assert.ok(
     pkg.source === null || (typeof pkg.source === "string" && pkg.source.startsWith("git+")),
     `Missing license text for ${text(pkg.name)} ${text(pkg.version)}`,

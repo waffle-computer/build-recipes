@@ -33,13 +33,10 @@ function manifestPrograms(): readonly StagedProgramSpec[] {
 
 export function loadCoreutilsPrograms(
   options: {
-    readonly distDir?: string
     readonly only?: readonly string[]
   } = {},
 ): ProgramCatalog {
-  const distDir = resolve(
-    options.distDir ?? process.env.COREUTILS_DIST_DIR ?? resolve(packageRoot, "dist"),
-  )
+  const distDir = resolve(process.env.COREUTILS_DIST_DIR ?? resolve(packageRoot, "dist"))
   const all = manifestPrograms()
   const selected = options.only
     ? all.filter((entry) => options.only!.includes(entry.id))

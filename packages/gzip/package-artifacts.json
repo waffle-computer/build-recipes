@@ -1,0 +1,18 @@
+{
+  "files": [
+    "dist/gzip.wasm",
+    "dist/gzip-program.json",
+    "dist/gzip.wasm.gz",
+    "dist/gzip.wasm.br",
+    "dist/gzip.sizes.json",
+    "dist/THIRD_PARTY_NOTICES.txt"
+  ],
+  "programs": [
+    {
+      "id": "gzip",
+      "target": "wasm32-wasip1",
+      "path": "/usr/bin/gzip",
+      "aliases": ["/bin/gzip", "/usr/bin/gunzip", "/bin/gunzip", "/usr/bin/zcat", "/bin/zcat"]
+    }
+  ]
+}

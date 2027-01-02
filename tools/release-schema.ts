@@ -12,7 +12,7 @@ import {
   expectedRuntimeTarballUrl,
 } from "./sdk-lock.ts"
 
-export const RELEASE_SCHEMA_VERSION = "waffle-program-release/6" as const
+export const RELEASE_SCHEMA_VERSION = "waffle-program-release/7" as const
 export const SOURCE_RECEIPT_SCHEMA = "waffle-corresponding-source/1" as const
 export const CATALOG_MAX_BYTES = 16 * 1024 * 1024
 export const REGISTRY_ORIGIN = "https://packages.waffleos.dev"
@@ -21,22 +21,34 @@ export const REGISTRY_RELEASE_PREFIX = `${REGISTRY_ORIGIN}/v1/program-releases/`
 export const FAMILY = {
   AWK: "awk",
   BASH: "bash",
+  BINUTILS: "binutils",
   BLENDER: "blender",
   BTOP: "btop",
   COREUTILS: "coreutils",
   DASH: "dash",
   DIFFUTILS: "diffutils",
   FASTFETCH: "fastfetch",
+  FILE: "file",
   FINDUTILS: "findutils",
   GIT_WASI: "git-wasi",
   GREP: "grep",
+  GZIP: "gzip",
   HOSTCTL: "hostctl",
   INIT: "init",
   JQ: "jq",
+  LESS: "less",
+  LIBARCHIVE: "libarchive",
+  MAKE: "make",
+  PATCH: "patch",
   PYTHON: "python",
   RIPGREP: "ripgrep",
   SED: "sed",
+  SQLITE3: "sqlite3",
   TAR: "tar",
+  TREE: "tree",
+  UTIL_LINUX: "util-linux",
+  XAN: "xan",
+  YQ: "yq",
 } as const
 
 export type KnownFamily = (typeof FAMILY)[keyof typeof FAMILY]
@@ -44,21 +56,33 @@ export type KnownFamily = (typeof FAMILY)[keyof typeof FAMILY]
 export const CANONICAL_FAMILIES = [
   FAMILY.AWK,
   FAMILY.BASH,
+  FAMILY.BINUTILS,
   FAMILY.BTOP,
   FAMILY.COREUTILS,
   FAMILY.DASH,
   FAMILY.DIFFUTILS,
   FAMILY.FASTFETCH,
+  FAMILY.FILE,
   FAMILY.FINDUTILS,
   FAMILY.GIT_WASI,
   FAMILY.GREP,
+  FAMILY.GZIP,
   FAMILY.HOSTCTL,
   FAMILY.INIT,
   FAMILY.JQ,
+  FAMILY.LESS,
+  FAMILY.LIBARCHIVE,
+  FAMILY.MAKE,
+  FAMILY.PATCH,
   FAMILY.PYTHON,
   FAMILY.RIPGREP,
   FAMILY.SED,
+  FAMILY.SQLITE3,
   FAMILY.TAR,
+  FAMILY.TREE,
+  FAMILY.UTIL_LINUX,
+  FAMILY.XAN,
+  FAMILY.YQ,
 ] as const
 
 export type CanonicalFamily = (typeof CANONICAL_FAMILIES)[number]
@@ -66,21 +90,27 @@ export type CanonicalFamily = (typeof CANONICAL_FAMILIES)[number]
 const releaseFamilies = Object.values(FAMILY)
 releaseFamilies.sort()
 
-/** Every family accepted by the `waffle-program-release/6` schema, in canonical alphabetical order. */
+/** Every family a release catalog accepts, in canonical alphabetical order. */
 export const RELEASE_FAMILIES: readonly KnownFamily[] = releaseFamilies
 
 export const BLENDER_PROGRAM_ID = FAMILY.BLENDER
 export const BLENDER_LINKED_ROUTE_ID = "blender-upstream-cxx"
 export const BTOP_PROGRAM_ID = FAMILY.BTOP
 export const GIT_PROGRAM_ID = "git"
+export const DIFFUTILS_PROGRAM_IDS = ["diff", "cmp", "diff3", "sdiff"] as const
+/** They start `diff` with `fork`. */
+export const DIFFUTILS_FORK_PROGRAM_IDS = ["diff3", "sdiff"] as const
 export const DASH_PROGRAM_ID = "dash"
 export const BASH_PROGRAM_ID = "bash"
+export const FINDUTILS_PROGRAM_IDS = ["find", "xargs"] as const
 export const HOSTCTL_PROGRAM_ID = "hostctl"
 export const INIT_PROGRAM_ID = "init"
+export const STRINGS_PROGRAM_ID = "strings"
 
 export const CANONICAL_PROGRAMS: Readonly<Record<CanonicalFamily, readonly string[]>> = {
   awk: ["awk"],
   [FAMILY.BASH]: [BASH_PROGRAM_ID],
+  [FAMILY.BINUTILS]: [STRINGS_PROGRAM_ID],
   [FAMILY.BTOP]: [BTOP_PROGRAM_ID],
   coreutils: [
     "b2sum",
@@ -131,21 +161,32 @@ export const CANONICAL_PROGRAMS: Readonly<Record<CanonicalFamily, readonly strin
     "which",
   ],
   [FAMILY.DASH]: [DASH_PROGRAM_ID],
-  diffutils: ["cmp", "diff"],
+  diffutils: DIFFUTILS_PROGRAM_IDS.toSorted(),
   [FAMILY.FASTFETCH]: [FAMILY.FASTFETCH],
-  findutils: ["find", "xargs"],
+  [FAMILY.FILE]: [FAMILY.FILE],
+  [FAMILY.FINDUTILS]: FINDUTILS_PROGRAM_IDS,
   [FAMILY.GIT_WASI]: [GIT_PROGRAM_ID],
   grep: ["grep"],
+  [FAMILY.GZIP]: [FAMILY.GZIP],
   [FAMILY.HOSTCTL]: [HOSTCTL_PROGRAM_ID],
   [FAMILY.INIT]: [INIT_PROGRAM_ID],
   jq: ["jq"],
+  [FAMILY.LESS]: [FAMILY.LESS, "lessecho"],
+  [FAMILY.LIBARCHIVE]: ["unzip"],
+  [FAMILY.MAKE]: [FAMILY.MAKE],
+  [FAMILY.PATCH]: [FAMILY.PATCH],
   python: ["python"],
   ripgrep: ["rg", "rg-threads"],
   sed: ["sed"],
+  [FAMILY.SQLITE3]: [FAMILY.SQLITE3],
   tar: ["tar"],
+  [FAMILY.TREE]: [FAMILY.TREE],
+  [FAMILY.UTIL_LINUX]: ["column", "rev"],
+  [FAMILY.XAN]: [FAMILY.XAN],
+  [FAMILY.YQ]: [FAMILY.YQ],
 } as const
 
-export const CANONICAL_PROGRAM_COUNT = 65
+export const CANONICAL_PROGRAM_COUNT = 81
 
 export const RELEASE_PROGRAMS: Readonly<Record<KnownFamily, readonly string[]>> = {
   ...CANONICAL_PROGRAMS,
@@ -168,20 +209,96 @@ export const BROWSER_ENGINES = [
 ] as const
 export type BrowserEngine = (typeof BROWSER_ENGINES)[number]
 
-export const BASE_FAMILIES = [
-  FAMILY.COREUTILS,
-  FAMILY.FINDUTILS,
-  FAMILY.GREP,
-  FAMILY.RIPGREP,
-  FAMILY.SED,
-] as const
+/** Sets of families a release can be installed by. */
+export const FAMILY_GROUP = {
+  /** Permissive licenses only, which the license gate enforces. */
+  BASE: "base",
+  /** What a person and an ordinary script expect of a Unix shell, under any license. */
+  SHELL: "shell",
+} as const
+export type FamilyGroup = (typeof FAMILY_GROUP)[keyof typeof FAMILY_GROUP]
+
+const { BASE, SHELL } = FAMILY_GROUP
+
+/** The groups each family belongs to, if any. Only a family in every release can be in one. */
+export const FAMILY_GROUPS: Readonly<Record<CanonicalFamily, readonly FamilyGroup[]>> = {
+  [FAMILY.AWK]: [SHELL],
+  [FAMILY.BASH]: [SHELL],
+  [FAMILY.BINUTILS]: [],
+  [FAMILY.BTOP]: [],
+  [FAMILY.COREUTILS]: [BASE, SHELL],
+  // The system's /bin/sh, which configure, system(), popen() and every #!/bin/sh script start.
+  [FAMILY.DASH]: [SHELL],
+  [FAMILY.DIFFUTILS]: [SHELL],
+  [FAMILY.FASTFETCH]: [],
+  [FAMILY.FILE]: [],
+  [FAMILY.FINDUTILS]: [SHELL],
+  [FAMILY.GIT_WASI]: [],
+  [FAMILY.GREP]: [SHELL],
+  [FAMILY.GZIP]: [SHELL],
+  [FAMILY.HOSTCTL]: [],
+  [FAMILY.INIT]: [],
+  [FAMILY.JQ]: [],
+  [FAMILY.LESS]: [SHELL],
+  [FAMILY.LIBARCHIVE]: [SHELL],
+  [FAMILY.MAKE]: [],
+  [FAMILY.PATCH]: [SHELL],
+  [FAMILY.PYTHON]: [],
+  [FAMILY.RIPGREP]: [BASE],
+  [FAMILY.SED]: [SHELL],
+  [FAMILY.SQLITE3]: [],
+  [FAMILY.TAR]: [SHELL],
+  [FAMILY.TREE]: [],
+  [FAMILY.UTIL_LINUX]: [SHELL],
+  [FAMILY.XAN]: [],
+  [FAMILY.YQ]: [],
+}
+
+function familiesInGroup(group: FamilyGroup): readonly CanonicalFamily[] {
+  return CANONICAL_FAMILIES.filter((family) => FAMILY_GROUPS[family].includes(group))
+}
+
+export const BASE_FAMILIES = familiesInGroup(BASE)
+export const SHELL_FAMILIES = familiesInGroup(SHELL)
 export const COPYLEFT_OPT_IN_FAMILIES = [
   FAMILY.BASH,
+  FAMILY.BINUTILS,
   FAMILY.BLENDER,
   FAMILY.DASH,
   FAMILY.DIFFUTILS,
+  FAMILY.FINDUTILS,
   FAMILY.GIT_WASI,
+  FAMILY.GREP,
+  FAMILY.GZIP,
+  FAMILY.LESS,
+  FAMILY.MAKE,
+  FAMILY.PATCH,
+  FAMILY.SED,
+  FAMILY.TREE,
+  FAMILY.UTIL_LINUX,
+  // Its crate `namedlock` is under the GPL.
+  FAMILY.XAN,
+  FAMILY.YQ,
 ] as const
+
+/** Families that `cargo waffle` of the locked runtime compiles, together with the standard library. */
+const RUST_SDK_FAMILIES: ReadonlySet<KnownFamily> = new Set([FAMILY.XAN])
+
+export function usesRustSdk(family: KnownFamily): boolean {
+  return RUST_SDK_FAMILIES.has(family)
+}
+
+/** What the SDK builds the standard library from. Its patches are in the archive of the runtime. */
+export const RUST_SDK_LIBRARY = {
+  version: "nightly-2026-09-15",
+  commit: "574ff7d98bd6d037e5236a8453029173b32631fd",
+  archive: {
+    label: "rust-src nightly-2026-09-15",
+    url: "https://static.rust-lang.org/dist/2026-09-15/rust-src-nightly.tar.xz",
+    sha256: "dee5c574fab79b4b45aa24f7260613977d820e62013a7923647c066c10bdaec5",
+    bytes: 5_927_464,
+  },
+} as const
 
 export const WASI_TARGETS = {
   wasip1: "wasm32-wasip1",
@@ -195,7 +312,10 @@ export const ORDINARY_PROFILE = "ordinary"
 export const ORDINARY_CONTINUATION_PROGRAM_IDS: ReadonlySet<string> = new Set([
   DASH_PROGRAM_ID,
   BASH_PROGRAM_ID,
+  FAMILY.FILE,
   INIT_PROGRAM_ID,
+  ...DIFFUTILS_FORK_PROGRAM_IDS,
+  ...FINDUTILS_PROGRAM_IDS,
 ])
 export const THREADED_PROGRAM_IDS: ReadonlySet<string> = new Set([
   BLENDER_PROGRAM_ID,
@@ -203,6 +323,7 @@ export const THREADED_PROGRAM_IDS: ReadonlySet<string> = new Set([
   "dd",
   GIT_PROGRAM_ID,
   "rg-threads",
+  FAMILY.XAN,
 ])
 export const REQUIRED_SYMBOL_PROGRAM_IDS: ReadonlySet<string> = new Set(["echo"])
 
@@ -259,6 +380,7 @@ export function isConfigFamily(family: KnownFamily): family is ConfigFamily {
 }
 
 const FASTFETCH_CONFIG = { name: "config", mountPath: "/etc/xdg/fastfetch" } as const
+export const FILE_MAGIC = { name: "magic", mountPath: "/usr/share/misc" } as const
 export const PYTHON_STDLIB_PAYLOAD = "stdlib"
 
 export type ReleasePayloadSpec = {
@@ -275,22 +397,34 @@ export type ReleasePayloadRequirement = {
 export const FAMILY_PAYLOADS: Readonly<Record<KnownFamily, readonly ReleasePayloadSpec[]>> = {
   awk: [],
   [FAMILY.BASH]: [],
+  [FAMILY.BINUTILS]: [],
   [FAMILY.BLENDER]: [{ name: BLENDER_RESOURCES_PAYLOAD, mountPath: BLENDER_RESOURCES_MOUNT_PATH }],
   [FAMILY.BTOP]: [BTOP_HOME_DEFAULTS],
   coreutils: [],
   [FAMILY.DASH]: [],
   diffutils: [],
   [FAMILY.FASTFETCH]: [FASTFETCH_CONFIG],
+  [FAMILY.FILE]: [FILE_MAGIC],
   findutils: [],
   [FAMILY.GIT_WASI]: [],
   grep: [],
+  [FAMILY.GZIP]: [],
   [FAMILY.HOSTCTL]: [],
   [FAMILY.INIT]: [],
   jq: [],
+  [FAMILY.LESS]: [],
+  [FAMILY.LIBARCHIVE]: [],
+  [FAMILY.MAKE]: [],
+  [FAMILY.PATCH]: [],
   [FAMILY.PYTHON]: [{ name: PYTHON_STDLIB_PAYLOAD, mountPath: "/" }],
   ripgrep: [],
   sed: [],
+  [FAMILY.SQLITE3]: [],
   tar: [],
+  [FAMILY.TREE]: [],
+  [FAMILY.UTIL_LINUX]: [],
+  [FAMILY.XAN]: [],
+  [FAMILY.YQ]: [],
 }
 
 /** Payloads a family needs from other families before its programs can run. */
@@ -299,22 +433,34 @@ export const FAMILY_PAYLOAD_REQUIRES: Readonly<
 > = {
   awk: [],
   [FAMILY.BASH]: [],
+  [FAMILY.BINUTILS]: [],
   [FAMILY.BLENDER]: [{ family: FAMILY.PYTHON, payload: PYTHON_STDLIB_PAYLOAD }],
   [FAMILY.BTOP]: [],
   coreutils: [],
   [FAMILY.DASH]: [],
   diffutils: [],
   [FAMILY.FASTFETCH]: [],
+  [FAMILY.FILE]: [],
   findutils: [],
   [FAMILY.GIT_WASI]: [],
   grep: [],
+  [FAMILY.GZIP]: [],
   [FAMILY.HOSTCTL]: [],
   [FAMILY.INIT]: [],
   jq: [],
+  [FAMILY.LESS]: [],
+  [FAMILY.LIBARCHIVE]: [],
+  [FAMILY.MAKE]: [],
+  [FAMILY.PATCH]: [],
   [FAMILY.PYTHON]: [],
   ripgrep: [],
   sed: [],
+  [FAMILY.SQLITE3]: [],
   tar: [],
+  [FAMILY.TREE]: [],
+  [FAMILY.UTIL_LINUX]: [],
+  [FAMILY.XAN]: [],
+  [FAMILY.YQ]: [],
 }
 
 /**
@@ -382,7 +528,7 @@ const PROGRAM_ID_PATTERN = /^[a-z0-9][a-z0-9._+-]*$/
 const SAFE_FILENAME_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._+-]*$/
 const RELEASE_TAG_PATTERN = /^programs-v(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/
 const EXACT_VERSION_PATTERN = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/
-const INSTALL_PATH_PATTERN = /^\/(?:usr\/)?s?bin\/[A-Za-z0-9._+-]+$/
+const INSTALL_PATH_PATTERN = /^\/(?:(?:usr\/)?s?bin|usr\/libexec)\/[A-Za-z0-9._+-]+$/
 const SOURCE_ARCHIVE_PATTERN = /^([a-z0-9-]+)-source-([0-9a-f]{64})\.tar\.gz$/
 const FAMILY_NOTICES_PATTERN = /^([a-z0-9-]+)-NOTICES\.txt$/
 const FAMILY_LICENSE_TEXT_PATTERN = /^([a-z0-9-]+?)-license-[A-Za-z0-9._+-]+\.txt$/
@@ -507,7 +653,9 @@ export type ProgramReleaseCatalog = {
   readonly runtime: ReleaseRuntime
   readonly wafflify: ReleaseWafflify
   readonly licenseGate: Readonly<Record<string, unknown>>
+  /** Both groups are whole in every catalog, also in a dry run that has only some of `families`. */
   readonly baseFamilies: readonly CanonicalFamily[]
+  readonly shellFamilies: readonly CanonicalFamily[]
   readonly families: readonly ReleaseFamily[]
 }
 
@@ -580,6 +728,7 @@ const RELEASE_KEYS = [
   "wafflify",
   "licenseGate",
   "baseFamilies",
+  "shellFamilies",
   "families",
 ] as const
 
@@ -622,7 +771,7 @@ export function assertInstallPath(value: unknown, label: string): string {
   const installPath = assertNonEmptyString(value, label)
   if (!INSTALL_PATH_PATTERN.test(installPath) || installPath.includes("..")) {
     throw new Error(
-      `${label} must be an absolute /bin, /sbin, /usr/bin, or /usr/sbin path: "${installPath}"`,
+      `${label} must be an absolute /bin, /sbin, /usr/bin, /usr/sbin, or /usr/libexec path: "${installPath}"`,
     )
   }
   const leaf = installPath.slice(installPath.lastIndexOf("/") + 1)
@@ -665,20 +814,39 @@ export function expectedAssetBase(tag: string): string {
   return `${REGISTRY_RELEASE_PREFIX}${tag}/`
 }
 
+function assertFamilyGroup(
+  value: unknown,
+  label: string,
+  expected: readonly CanonicalFamily[],
+): void {
+  if (!Array.isArray(value)) throw new Error(`${label} must be an array`)
+  const isExpected =
+    value.length === expected.length && expected.every((family, index) => value[index] === family)
+  if (isExpected) return
+  throw new Error(`${label} must be exactly ${expected.join(", ")}, got ${value.join(", ")}`)
+}
+
+/** Refuses a catalog of another version, before anything else of it is read. */
+export function assertReleaseSchemaVersion(catalog: unknown): void {
+  const { schema } = Object(catalog) as { readonly schema?: unknown }
+  if (schema === RELEASE_SCHEMA_VERSION) return
+  throw new Error(
+    `Unsupported release catalog version "${String(schema)}", this reader takes only "${RELEASE_SCHEMA_VERSION}"`,
+  )
+}
+
+/** Both groups must name exactly the families that `FAMILY_GROUPS` puts in them. */
+export function assertFamilyGroups(catalog: {
+  readonly baseFamilies?: unknown
+  readonly shellFamilies?: unknown
+}): void {
+  assertFamilyGroup(catalog.baseFamilies, "baseFamilies", BASE_FAMILIES)
+  assertFamilyGroup(catalog.shellFamilies, "shellFamilies", SHELL_FAMILIES)
+}
+
 export function validateBaseLicensePolicy(
   classifications: readonly FamilyLicenseClassification[],
-  baseFamilies: readonly string[] = BASE_FAMILIES,
 ): void {
-  if (baseFamilies.length !== BASE_FAMILIES.length) {
-    throw new Error(
-      `baseFamilies must match the fixed ${BASE_FAMILIES.length}-family base set exactly`,
-    )
-  }
-  for (let index = 0; index < BASE_FAMILIES.length; index += 1) {
-    if (baseFamilies[index] !== BASE_FAMILIES[index]) {
-      throw new Error(`baseFamilies mismatch at index ${index}: expected "${BASE_FAMILIES[index]}"`)
-    }
-  }
   const seen = new Set<string>()
   for (const entry of classifications) {
     if (seen.has(entry.family)) throw new Error(`Duplicate license entry for "${entry.family}"`)
@@ -1454,10 +1622,8 @@ export function validateReleaseCatalog(
   value: unknown,
   options: { readonly requireFullSet?: boolean } = {},
 ): ProgramReleaseCatalog {
+  assertReleaseSchemaVersion(value)
   const root = assertPlainObject(value, "release catalog", RELEASE_KEYS)
-  if (root.schema !== RELEASE_SCHEMA_VERSION) {
-    throw new Error(`schema must be "${RELEASE_SCHEMA_VERSION}"`)
-  }
   const operation = assertNonEmptyString(root.operation, "operation")
   if (operation !== RELEASE_OPERATIONS.dryRun && operation !== RELEASE_OPERATIONS.publish) {
     throw new Error(`operation must be "dry-run" or "publish", got "${operation}"`)
@@ -1494,11 +1660,7 @@ export function validateReleaseCatalog(
   if (operation === RELEASE_OPERATIONS.publish) {
     assertPublishInvariants(root.dirty, tagState, licenseGate)
   }
-  if (!Array.isArray(root.baseFamilies)) throw new Error("baseFamilies must be an array")
-  const baseFamilies = root.baseFamilies.map((item, index) =>
-    assertNonEmptyString(item, `baseFamilies[${index}]`),
-  )
-  validateBaseLicensePolicy([], baseFamilies)
+  assertFamilyGroups(root)
   if (!Array.isArray(root.families) || root.families.length === 0) {
     throw new Error("families must be a non-empty array")
   }
@@ -1523,6 +1685,7 @@ export function validateReleaseCatalog(
     wafflify,
     licenseGate,
     baseFamilies: BASE_FAMILIES,
+    shellFamilies: SHELL_FAMILIES,
     families,
   }
 }

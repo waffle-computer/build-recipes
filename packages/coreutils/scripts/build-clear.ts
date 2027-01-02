@@ -21,16 +21,21 @@ import { dirname, resolve } from "node:path"
 import { fileURLToPath, pathToFileURL } from "node:url"
 import {
   verifyWasiGuest,
-  wasiBuildConfiguration,
   wasiSysrootCommand,
   wasiTarget,
   type WasiBuildRecipe,
 } from "@waffle-os/runtime/tooling"
+import { compileTraceEnvironment, readCompileTrace } from "../../../tools/notices/compile-trace.ts"
 import { cPathMap } from "../../../tools/offline/build-paths.ts"
 import { readOrDownloadPinnedArchive } from "../../../tools/offline/archive-download.ts"
 import { pinnedArchive } from "../../../tools/offline/upstream-archives.ts"
 import clearProvenance from "../provenance/clear.source.json" with { type: "json" }
-import { familyUpstream, verifyCompiledNotices } from "../../../tools/notices/compiled-sources.ts"
+import {
+  assertCompiledSourcesListed,
+  familyUpstream,
+  verifyCompiledNotices,
+} from "../../../tools/notices/compiled-sources.ts"
+import { programBuildConfiguration } from "../../../tools/threads/program-stack.ts"
 import { FAMILY } from "../../../tools/release-schema.ts"
 import { familyRecipe, packageRoot, releaseDirectory, workspaceRoot } from "./build-config.ts"
 import { stageFamilyPrograms } from "./build-family.ts"
@@ -412,7 +417,7 @@ interface ClearBuildPaths {
 /** The compiler and configure environment the ncurses WASI build runs under. */
 function clearWasiEnvironment(
   config: Pick<
-    ReturnType<typeof wasiBuildConfiguration>,
+    ReturnType<typeof programBuildConfiguration>,
     "sysroot" | "sdk" | "linker" | "cFlags" | "cLinkFlags"
   >,
   paths: ClearBuildPaths,
@@ -469,41 +474,73 @@ export interface ClearBuildOptions {
   readonly verifier?: typeof verifyWasiGuest
 }
 
-async function prepareClearSource(source: string, execute: ClearExecute): Promise<void> {
+async function prepareClearSource(
+  source: string,
+  execute: ClearExecute,
+  libraryOnly: boolean,
+): Promise<void> {
   const archive = await ensureArchive()
   extractArchive(archive, source)
   execute("patch", ["--batch", "--forward", "-p1"], {
     cwd: source,
     input: readFileSync(patchPath),
   })
-  verifyCompiledNotices(familyUpstream(FAMILY.COREUTILS), {
+  const upstream = familyUpstream(FAMILY.COREUTILS)
+  verifyCompiledNotices(libraryOnly ? { ...upstream, recordDirectory: undefined } : upstream, {
     pin: clearSourceLock.upstream.archiveSha256,
     root: source,
   })
 }
 
 export async function buildClear(options: ClearBuildOptions = {}): Promise<string> {
-  verifyClearSourceFiles()
   const recipe = options.recipe ?? familyRecipe
   const execute = options.execute ?? runCommand
   const verifier = options.verifier ?? verifyWasiGuest
-  const oracleBinDir = options.oracleBinDir ?? (await ensureNativeClearOracle()).binDir
-  const config = wasiBuildConfiguration(recipe, { profile: true })
+  const config = programBuildConfiguration(recipe, { profile: true })
   const [command, args] = wasiSysrootCommand(recipe)
   execute(command, args, { cwd: recipe.root, inherit: true })
 
+  return withTerminfo(
+    config,
+    ({ build, env }) => {
+      execute("make", ["-C", resolve(build, "progs"), "-j4", "clear"], { cwd: build, env })
+
+      const guest = resolve(options.releaseDir ?? releaseDirectory, "clear.wasm")
+      mkdirSync(dirname(guest), { recursive: true })
+      copyFileSync(resolve(build, "progs/clear"), guest)
+      verifier(guest, { sdk: config.sdk, profile: "shared" })
+      return guest
+    },
+    options,
+  )
+}
+
+type TerminfoBuild = { build: string; env: NodeJS.ProcessEnv }
+
+/** Link a consumer while libtinfo, its generated headers and the fallback entries are available. */
+export async function withTerminfo<T>(
+  config: ReturnType<typeof programBuildConfiguration>,
+  link: (library: TerminfoBuild) => T,
+  options?: ClearBuildOptions,
+): Promise<T> {
+  verifyClearSourceFiles()
+  const execute = options?.execute ?? runCommand
+  const oracleBinDir = options?.oracleBinDir ?? (await ensureNativeClearOracle()).binDir
   const baseScratch = existsSync(scratchRoot()) ? scratchRoot() : tmpdir()
   mkdirSync(baseScratch, { recursive: true })
   const work = mkdtempSync(resolve(baseScratch, "waffle-clear-wasi-"))
   try {
     const source = resolve(work, "source")
     const build = resolve(work, "build")
-    if (options.prepareSource) await options.prepareSource(source)
-    else await prepareClearSource(source, execute)
+    if (options?.prepareSource) await options.prepareSource(source)
+    else await prepareClearSource(source, execute, !options)
     mkdirSync(build, { recursive: true })
 
+    // A consuming family records its own source tree. Check the library against clear's list separately.
+    const trace = !options && process.env.CCC_OVERRIDE_OPTIONS ? compileTraceEnvironment(work) : {}
     const env: NodeJS.ProcessEnv = {
       ...process.env,
+      ...trace,
       ...clearWasiEnvironment(config, { source, work, oracleBinDir }),
     }
 
@@ -538,13 +575,11 @@ export async function buildClear(options: ClearBuildOptions = {}): Promise<strin
       cwd: build,
       env,
     })
-    execute("make", ["-C", resolve(build, "progs"), "-j4", "clear"], { cwd: build, env })
-
-    const guest = resolve(options.releaseDir ?? releaseDirectory, "clear.wasm")
-    mkdirSync(dirname(guest), { recursive: true })
-    copyFileSync(resolve(build, "progs/clear"), guest)
-    verifier(guest, { sdk: config.sdk, profile: "shared" })
-    return guest
+    if (!options && process.env.CCC_OVERRIDE_OPTIONS) {
+      const compiled = readCompileTrace(work, [config.sdk, config.sysroot, "/usr"])
+      assertCompiledSourcesListed(familyUpstream(FAMILY.COREUTILS), compiled)
+    }
+    return link({ build, env })
   } finally {
     rmSync(work, { recursive: true, force: true })
   }

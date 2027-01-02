@@ -3,6 +3,7 @@ import { execFileSync } from "node:child_process"
 import { writeFileSync } from "node:fs"
 import { dirname, join, resolve } from "node:path"
 import {
+  hasSysrootOutputs,
   runtimeBuildInputs,
   wasiBuildConfiguration,
   wasiSysrootCommand,
@@ -52,11 +53,19 @@ export function wasmToolchain(
   env: NodeJS.ProcessEnv,
   host: StaticLibraryHost,
   maxMemoryBytes: number,
+  hydratedSysroot?: string,
 ): Toolchain {
   const recipe = { root: repoRoot, waffle: runtimeBuildInputs().root, target, cpp: true }
-  const [command, args] = wasiSysrootCommand({ ...recipe, env })
-  execFileSync(command, args, { cwd: repoRoot, env, stdio: "inherit" })
-  const config = wasiBuildConfiguration({ ...recipe, env: host.env })
+  if (hydratedSysroot === undefined) {
+    const [command, args] = wasiSysrootCommand({ ...recipe, env })
+    execFileSync(command, args, { cwd: repoRoot, env, stdio: "inherit" })
+  } else {
+    assert(
+      hasSysrootOutputs(hydratedSysroot, target, true),
+      `Incomplete offline sysroot for ${target}`,
+    )
+  }
+  const config = wasiBuildConfiguration({ ...recipe, env: host.env, sysroot: hydratedSysroot })
   return {
     cmakeArgs: [
       `-DCMAKE_MAKE_PROGRAM=${host.tools.ninja}`,

@@ -1,0 +1,168 @@
+{
+  "source": "2649b27c0e90e632eadcd757be06c6e9a4f48d941de51e7c0f83ff76408a07b9",
+  "cases": [
+    {
+      "name": "a full device is an error for counts, file names and lines",
+      "definition": "97cc9edd1417229094bb58dce9ce27312cca508ce570b9009285008478d7ef3f",
+      "run": [
+        {
+          "argv": ["dash", "-c", "grep -c hit h >/dev/full"],
+          "status": 2,
+          "stdout": "",
+          "stderr": "grep: write error: No space left on device\n"
+        },
+        {
+          "argv": ["dash", "-c", "grep -c absent h >/dev/full"],
+          "status": 2,
+          "stdout": "",
+          "stderr": "grep: write error: No space left on device\n"
+        },
+        {
+          "argv": ["dash", "-c", "grep -l hit h >/dev/full"],
+          "status": 2,
+          "stdout": "",
+          "stderr": "grep: write error: No space left on device\n"
+        },
+        {
+          "argv": ["dash", "-c", "grep -L absent h >/dev/full"],
+          "status": 2,
+          "stdout": "",
+          "stderr": "grep: write error: No space left on device\n"
+        },
+        {
+          "argv": ["dash", "-c", "grep hit h >/dev/full"],
+          "status": 2,
+          "stdout": "",
+          "stderr": "grep: write error: No space left on device\n"
+        },
+        {
+          "argv": ["dash", "-c", "grep -l absent h >/dev/full"],
+          "status": 1,
+          "stdout": "",
+          "stderr": ""
+        },
+        {
+          "argv": ["dash", "-c", "grep -q hit h >/dev/full"],
+          "status": 0,
+          "stdout": "",
+          "stderr": ""
+        }
+      ],
+      "files": [
+        ["blob", "file 644 time 1767323045000000000 \"a\\u0000hit\\n\""],
+        ["dir", "directory 755 time 1767323045000000000"],
+        ["dir/file", "file 644 time 1767323045000000000 \"hit\\n\""],
+        ["h", "file 644 time 1767323045000000000 \"hit\\nmiss\\nhit\\n\""]
+      ]
+    },
+    {
+      "name": "a closed output is an error for counts, file names and lines",
+      "definition": "bb0583b2cd707d77f445512672062c5db93374e902653815f51d9cf1c543c679",
+      "run": [
+        {
+          "argv": ["dash", "-c", "grep -c hit h >&-"],
+          "status": 2,
+          "stdout": "",
+          "stderr": "grep: write error: Bad file descriptor\n"
+        },
+        {
+          "argv": ["dash", "-c", "grep -c absent h >&-"],
+          "status": 2,
+          "stdout": "",
+          "stderr": "grep: write error: Bad file descriptor\n"
+        },
+        {
+          "argv": ["dash", "-c", "grep -l hit h >&-"],
+          "status": 2,
+          "stdout": "",
+          "stderr": "grep: write error: Bad file descriptor\n"
+        },
+        {
+          "argv": ["dash", "-c", "grep -L absent h >&-"],
+          "status": 2,
+          "stdout": "",
+          "stderr": "grep: write error: Bad file descriptor\n"
+        },
+        {
+          "argv": ["dash", "-c", "grep hit h >&-"],
+          "status": 2,
+          "stdout": "",
+          "stderr": "grep: write error: Bad file descriptor\n"
+        },
+        {
+          "argv": ["dash", "-c", "grep -l absent h >&-"],
+          "status": 1,
+          "stdout": "",
+          "stderr": ""
+        },
+        {
+          "argv": ["dash", "-c", "grep -q hit h >&-"],
+          "status": 0,
+          "stdout": "",
+          "stderr": ""
+        }
+      ],
+      "files": [
+        ["blob", "file 644 time 1767323045000000000 \"a\\u0000hit\\n\""],
+        ["dir", "directory 755 time 1767323045000000000"],
+        ["dir/file", "file 644 time 1767323045000000000 \"hit\\n\""],
+        ["h", "file 644 time 1767323045000000000 \"hit\\nmiss\\nhit\\n\""]
+      ]
+    },
+    {
+      "name": "lines and messages that share one output keep their order",
+      "definition": "9e2d485e832c72d76a11f972e0a3b4a338ed1bb6f3cd0e312413e0b8079eac26",
+      "run": [
+        {
+          "argv": ["dash", "-c", "grep -n hit h missing h 2>&1"],
+          "status": 2,
+          "stdout": "h:1:hit\nh:3:hit\ngrep: missing: No such file or directory\nh:1:hit\nh:3:hit\n",
+          "stderr": ""
+        },
+        {
+          "argv": ["dash", "-c", "grep -c hit h missing h 2>&1"],
+          "status": 2,
+          "stdout": "h:2\ngrep: missing: No such file or directory\nh:2\n",
+          "stderr": ""
+        },
+        {
+          "argv": ["dash", "-c", "grep -l hit h dir h 2>&1"],
+          "status": 2,
+          "stdout": "h\ngrep: dir: Is a directory\nh\n",
+          "stderr": ""
+        },
+        {
+          "argv": ["dash", "-c", "grep -L absent missing h blob 2>&1"],
+          "status": 2,
+          "stdout": "grep: missing: No such file or directory\nh\nblob\n",
+          "stderr": ""
+        },
+        {
+          "argv": ["dash", "-c", "grep hit h blob h 2>&1"],
+          "status": 0,
+          "stdout": "h:hit\nh:hit\ngrep: blob: binary file matches\nh:hit\nh:hit\n",
+          "stderr": ""
+        },
+        {
+          "argv": ["dash", "-c", "grep -c hit h missing >out 2>&1"],
+          "status": 2,
+          "stdout": "",
+          "stderr": ""
+        },
+        {
+          "argv": ["dash", "-c", "{ echo before; grep -c hit h missing; echo after; } 2>&1"],
+          "status": 0,
+          "stdout": "before\nh:2\ngrep: missing: No such file or directory\nafter\n",
+          "stderr": ""
+        }
+      ],
+      "files": [
+        ["blob", "file 644 time 1767323045000000000 \"a\\u0000hit\\n\""],
+        ["dir", "directory 755 time 1767323045000000000"],
+        ["dir/file", "file 644 time 1767323045000000000 \"hit\\n\""],
+        ["h", "file 644 time 1767323045000000000 \"hit\\nmiss\\nhit\\n\""],
+        ["out", "file 644 \"h:2\\ngrep: missing: No such file or directory\\n\""]
+      ]
+    }
+  ]
+}

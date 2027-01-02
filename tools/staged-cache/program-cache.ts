@@ -23,10 +23,13 @@ import { readProgramLocaleProof } from "../program-locales/prepare.ts"
 import {
   BASH_PROGRAM_ID,
   BTOP_PROGRAM_ID,
+  CANONICAL_PROGRAMS,
   DASH_PROGRAM_ID,
+  DIFFUTILS_PROGRAM_IDS,
   FAMILY,
   HOSTCTL_PROGRAM_ID,
   INIT_PROGRAM_ID,
+  STRINGS_PROGRAM_ID,
 } from "../release-schema.ts"
 import { assertNoSymlinkPath } from "../runtime-bootstrap.ts"
 import {
@@ -119,6 +122,15 @@ export const familySnapshotSpecs: Readonly<Record<StagedProgramFamily, FamilySna
       receipt: `${BASH_PROGRAM_ID}.json`,
     },
   },
+  [FAMILY.BINUTILS]: {
+    family: FAMILY.BINUTILS,
+    packageDir: `packages/${FAMILY.BINUTILS}`,
+    rawDir: `packages/${FAMILY.BINUTILS}/.build`,
+    rawPrograms: [{ name: STRINGS_PROGRAM_ID, rawFile: `${STRINGS_PROGRAM_ID}.wasm` }],
+    usesLocales: false,
+    excludedDistFiles: ["dist/THIRD_PARTY_NOTICES.txt"],
+    recreatePublic: false,
+  },
   [FAMILY.BTOP]: {
     family: FAMILY.BTOP,
     packageDir: `packages/${FAMILY.BTOP}`,
@@ -135,6 +147,24 @@ export const familySnapshotSpecs: Readonly<Record<StagedProgramFamily, FamilySna
     packageDir: "packages/fastfetch",
     rawDir: "packages/fastfetch/.build",
     rawPrograms: [{ name: FAMILY.FASTFETCH, rawFile: "fastfetch.wasm" }],
+    usesLocales: false,
+    excludedDistFiles: ["dist/THIRD_PARTY_NOTICES.txt"],
+    recreatePublic: false,
+  },
+  [FAMILY.FILE]: {
+    family: FAMILY.FILE,
+    packageDir: "packages/file",
+    rawDir: "packages/file/.build",
+    rawPrograms: [{ name: FAMILY.FILE, rawFile: "file.wasm" }],
+    usesLocales: false,
+    excludedDistFiles: ["dist/THIRD_PARTY_NOTICES.txt"],
+    recreatePublic: false,
+  },
+  [FAMILY.GZIP]: {
+    family: FAMILY.GZIP,
+    packageDir: "packages/gzip",
+    rawDir: "packages/gzip/.build",
+    rawPrograms: [{ name: FAMILY.GZIP, rawFile: "gzip.wasm" }],
     usesLocales: false,
     excludedDistFiles: ["dist/THIRD_PARTY_NOTICES.txt"],
     recreatePublic: false,
@@ -156,11 +186,8 @@ export const familySnapshotSpecs: Readonly<Record<StagedProgramFamily, FamilySna
   diffutils: {
     family: "diffutils",
     packageDir: "packages/diffutils",
-    rawDir: "packages/diffutils/.build/build/src",
-    rawPrograms: [
-      { name: "diff", rawFile: "diff" },
-      { name: "cmp", rawFile: "cmp" },
-    ],
+    rawDir: "packages/diffutils/.build/raw",
+    rawPrograms: DIFFUTILS_PROGRAM_IDS.map((name) => ({ name, rawFile: name })),
     usesLocales: false,
     excludedDistFiles: ["dist/THIRD_PARTY_NOTICES.txt"],
     recreatePublic: false,
@@ -168,12 +195,12 @@ export const familySnapshotSpecs: Readonly<Record<StagedProgramFamily, FamilySna
   findutils: {
     family: "findutils",
     packageDir: "packages/findutils",
-    rawDir: ".build/findutils/wasm32-wasip1/release",
+    rawDir: "packages/findutils/.build",
     rawPrograms: [
       { name: "find", rawFile: "find.wasm" },
       { name: "xargs", rawFile: "xargs.wasm" },
     ],
-    usesLocales: true,
+    usesLocales: false,
     excludedDistFiles: ["dist/THIRD_PARTY_NOTICES.txt"],
     recreatePublic: false,
   },
@@ -191,11 +218,11 @@ export const familySnapshotSpecs: Readonly<Record<StagedProgramFamily, FamilySna
       receipt: "git.json",
     },
   },
-  grep: {
-    family: "grep",
+  [FAMILY.GREP]: {
+    family: FAMILY.GREP,
     packageDir: "packages/grep",
-    rawDir: ".build/grep/wasm32-wasip1/release",
-    rawPrograms: [{ name: "grep", rawFile: "grep.wasm" }],
+    rawDir: "packages/grep/.build",
+    rawPrograms: [{ name: FAMILY.GREP, rawFile: "grep.wasm" }],
     usesLocales: false,
     excludedDistFiles: ["dist/THIRD_PARTY_NOTICES.txt"],
     recreatePublic: false,
@@ -227,6 +254,48 @@ export const familySnapshotSpecs: Readonly<Record<StagedProgramFamily, FamilySna
     excludedDistFiles: ["dist/THIRD_PARTY_NOTICES.txt"],
     recreatePublic: false,
   },
+  [FAMILY.LESS]: {
+    family: FAMILY.LESS,
+    packageDir: "packages/less",
+    rawDir: "packages/less/.build",
+    rawPrograms: [
+      { name: FAMILY.LESS, rawFile: "less.wasm" },
+      { name: "lessecho", rawFile: "lessecho.wasm" },
+    ],
+    usesLocales: false,
+    excludedDistFiles: ["dist/THIRD_PARTY_NOTICES.txt"],
+    recreatePublic: false,
+  },
+  [FAMILY.LIBARCHIVE]: {
+    family: FAMILY.LIBARCHIVE,
+    packageDir: "packages/libarchive",
+    rawDir: "packages/libarchive/.build",
+    rawPrograms: CANONICAL_PROGRAMS[FAMILY.LIBARCHIVE].map((name) => ({
+      name,
+      rawFile: `${name}.wasm`,
+    })),
+    usesLocales: false,
+    excludedDistFiles: ["dist/THIRD_PARTY_NOTICES.txt"],
+    recreatePublic: false,
+  },
+  [FAMILY.MAKE]: {
+    family: FAMILY.MAKE,
+    packageDir: "packages/make",
+    rawDir: "packages/make/.build",
+    rawPrograms: [{ name: FAMILY.MAKE, rawFile: "make.wasm" }],
+    usesLocales: false,
+    excludedDistFiles: ["dist/THIRD_PARTY_NOTICES.txt"],
+    recreatePublic: false,
+  },
+  [FAMILY.PATCH]: {
+    family: FAMILY.PATCH,
+    packageDir: "packages/patch",
+    rawDir: "packages/patch/.build",
+    rawPrograms: [{ name: FAMILY.PATCH, rawFile: "patch.wasm" }],
+    usesLocales: false,
+    excludedDistFiles: ["dist/THIRD_PARTY_NOTICES.txt"],
+    recreatePublic: false,
+  },
   python: {
     family: "python",
     packageDir: "packages/python",
@@ -254,12 +323,21 @@ export const familySnapshotSpecs: Readonly<Record<StagedProgramFamily, FamilySna
     excludedDistFiles: ["dist/rg.NOTICES.txt"],
     recreatePublic: false,
   },
-  sed: {
-    family: "sed",
+  [FAMILY.SED]: {
+    family: FAMILY.SED,
     packageDir: "packages/sed",
-    rawDir: ".build/sed/wasm32-wasip1/release",
-    rawPrograms: [{ name: "sed", rawFile: "sed.wasm" }],
-    usesLocales: true,
+    rawDir: "packages/sed/.build",
+    rawPrograms: [{ name: FAMILY.SED, rawFile: "sed.wasm" }],
+    usesLocales: false,
+    excludedDistFiles: ["dist/THIRD_PARTY_NOTICES.txt"],
+    recreatePublic: false,
+  },
+  [FAMILY.SQLITE3]: {
+    family: FAMILY.SQLITE3,
+    packageDir: `packages/${FAMILY.SQLITE3}`,
+    rawDir: `packages/${FAMILY.SQLITE3}/.build`,
+    rawPrograms: [{ name: FAMILY.SQLITE3, rawFile: `${FAMILY.SQLITE3}.wasm` }],
+    usesLocales: false,
     excludedDistFiles: ["dist/THIRD_PARTY_NOTICES.txt"],
     recreatePublic: false,
   },
@@ -276,6 +354,45 @@ export const familySnapshotSpecs: Readonly<Record<StagedProgramFamily, FamilySna
       executable: "tar",
       receipt: "tar.json",
     },
+  },
+  [FAMILY.TREE]: {
+    family: FAMILY.TREE,
+    packageDir: "packages/tree",
+    rawDir: "packages/tree/.build",
+    rawPrograms: [{ name: FAMILY.TREE, rawFile: "tree.wasm" }],
+    usesLocales: false,
+    excludedDistFiles: ["dist/THIRD_PARTY_NOTICES.txt"],
+    recreatePublic: false,
+  },
+  [FAMILY.UTIL_LINUX]: {
+    family: FAMILY.UTIL_LINUX,
+    packageDir: "packages/util-linux",
+    rawDir: "packages/util-linux/.build",
+    rawPrograms: [
+      { name: "column", rawFile: "column.wasm" },
+      { name: "rev", rawFile: "rev.wasm" },
+    ],
+    usesLocales: false,
+    excludedDistFiles: ["dist/THIRD_PARTY_NOTICES.txt"],
+    recreatePublic: false,
+  },
+  [FAMILY.XAN]: {
+    family: FAMILY.XAN,
+    packageDir: "packages/xan",
+    rawDir: "packages/xan/.build",
+    rawPrograms: [{ name: FAMILY.XAN, rawFile: "xan.wasm", target: WASI_THREADS_TARGET }],
+    usesLocales: false,
+    excludedDistFiles: ["dist/THIRD_PARTY_NOTICES.txt"],
+    recreatePublic: false,
+  },
+  [FAMILY.YQ]: {
+    family: FAMILY.YQ,
+    packageDir: "packages/yq",
+    rawDir: "packages/yq/.build",
+    rawPrograms: [{ name: FAMILY.YQ, rawFile: "yq.wasm" }],
+    usesLocales: false,
+    excludedDistFiles: ["dist/THIRD_PARTY_NOTICES.txt"],
+    recreatePublic: false,
   },
 }
 
@@ -399,7 +516,7 @@ function verifyRawProgram(
   const rawBytes = assertRegularFile(rawPath, `Raw ${spec.family} guest ${program.name}`)
   const route = findLinkedRoute(spec.family, program.name, program.target)
   assert.ok(route, `Missing route for ${spec.family}/${program.name}`)
-  verifier(rawPath, guestVerification(route))
+  if (!route.packedMaximumPages) verifier(rawPath, guestVerification(route))
   if (!options.verifier) {
     verifyProgramImports(spec.family, program.name, rawPath, program.target)
   }

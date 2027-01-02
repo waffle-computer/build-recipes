@@ -11,18 +11,9 @@
     "licenseSha256": "200230e6fbeee50b17faec485fe3018dac0d224e02ef5eda6ed65e4c809d933b"
   },
   "localFiles": {
-    "patch": {
-      "path": "patches/wasi-unsupported-ops.patch",
-      "sha256": "cd60f4a0bc968fcf188ca15915b2878c65bb0bacbd6beb4eab7a94adc1c28dfd"
-    },
     "sharedBuildTools": {
       "path": "@waffle-os/runtime/tooling",
-      "purpose": "pinned wasi-sdk, patched wasi-libc, Wasm memory cap and name-section verification"
+      "purpose": "Pinned wasi-sdk, Waffle wasi-libc, Wasm memory cap and name-section verification"
     }
-  },
-  "adaptation": {
-    "supported": "The upstream evaluator, parser, CLI, stdin and file processing are compiled unchanged apart from explicit WASI host-operation guards.",
-    "rejected": "system() and input/output command pipes fail with diagnostics because Waffle has no host process API for them.",
-    "notClaimed": "This package does not claim complete POSIX, GNU awk, locale, or host-process parity."
   }
 }

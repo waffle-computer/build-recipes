@@ -1,4 +1,5 @@
 import { describe, expect, setDefaultTimeout, test } from "bun:test"
+import assert from "node:assert/strict"
 import { execFileSync } from "node:child_process"
 import {
   existsSync,
@@ -25,6 +26,7 @@ import {
   verifyProgramSnapshot,
 } from "./program-cache.ts"
 import {
+  familyKeyPaths,
   familyKeySpecs,
   programStagedCacheKey,
   stagedProgramFamilies,
@@ -32,7 +34,7 @@ import {
 } from "./program-key.ts"
 import { stageThreadedFixture, stageThreadedForkFixture } from "../threads/threaded-fork-fixture.ts"
 import { configFilename } from "../payloads/stock-config.ts"
-import { FAMILY, STOCK_CONFIGS } from "../release-schema.ts"
+import { CANONICAL_FAMILIES, FAMILY, STOCK_CONFIGS, usesRustSdk } from "../release-schema.ts"
 import { configPayloadFixture } from "../payloads/config-fixture.ts"
 import { namedWasiFixture } from "../program-symbols-fixture.ts"
 import { copyTreeFile } from "./snapshot.ts"
@@ -193,6 +195,7 @@ function makeFailingBackupRemove(): {
 describe("staged program cache keys and snapshots", () => {
   test("invalidates on job defaults, action input defaults, mode-only file changes, threaded sysroot drift, and env/tool changes", () => {
     expect(stagedProgramFamilies).toContain("bash")
+    expect(stagedProgramFamilies).toContain(FAMILY.BINUTILS)
     expect(stagedProgramFamilies).toContain("dash")
     expect(stagedProgramFamilies).toContain("grep")
     expect(stagedProgramFamilies).toContain("hostctl")
@@ -200,7 +203,18 @@ describe("staged program cache keys and snapshots", () => {
     expect(stagedProgramFamilies).toContain("python")
     expect(stagedProgramFamilies).toContain(FAMILY.BTOP)
     expect(stagedProgramFamilies).toContain(FAMILY.FASTFETCH)
-    expect(stagedProgramFamilies.length).toBe(16)
+    expect(stagedProgramFamilies).toContain(FAMILY.FILE)
+    expect(stagedProgramFamilies).toContain(FAMILY.GZIP)
+    expect(stagedProgramFamilies).toContain(FAMILY.LIBARCHIVE)
+    expect(stagedProgramFamilies).toContain(FAMILY.MAKE)
+    expect(stagedProgramFamilies).toContain(FAMILY.PATCH)
+    expect(stagedProgramFamilies).toContain(FAMILY.SED)
+    expect(stagedProgramFamilies).toContain(FAMILY.SQLITE3)
+    // Coreutils has a staged cache of its own.
+    assert.deepEqual(
+      stagedProgramFamilies,
+      CANONICAL_FAMILIES.filter((item) => item !== FAMILY.COREUTILS),
+    )
 
     const baseOpts = {
       root: REPO_ROOT,
@@ -336,6 +350,26 @@ describe("staged program cache keys and snapshots", () => {
     expect(programStagedCacheKey(spec.family, { ...options, env })).not.toBe(key)
   })
 
+  test.each(stagedProgramFamilies.filter(usesRustSdk))(
+    "each file that decides how the Rust SDK builds %s changes its key",
+    (family) => {
+      const files = hashTrackedInputs(REPO_ROOT, familyKeyPaths(family), family)
+      const options = { env: MOCK_ENV, toolchains: MOCK_TOOLCHAINS, fileHashes: files }
+      const key = programStagedCacheKey(family, options)
+      for (const path of [
+        "tools/offline/rust-sdk.ts",
+        "tools/linked-artifacts.ts",
+        "tools/release-schema.ts",
+        `packages/${family}/Cargo.lock`,
+      ]) {
+        const fileHashes = files.map((file) =>
+          file.path === path ? { ...file, sha256: "0".repeat(64) } : file,
+        )
+        expect(programStagedCacheKey(family, { ...options, fileHashes }), path).not.toBe(key)
+      }
+    },
+  )
+
   test("a new Python driver archive changes the Python key, even when python3 reports the same version", () => {
     const driver = ".github/actions/python-driver/action.yml"
     const tracked = hashTrackedInputs(REPO_ROOT, familyKeySpecs.python.trackedInputPaths, "python")
@@ -373,7 +407,7 @@ describe("staged program cache keys and snapshots", () => {
 
       const fakeRoot = join(scratch, "workspace")
       const pkgRoot = join(fakeRoot, "packages", "grep")
-      const rawDir = join(fakeRoot, ".build", "grep", "wasm32-wasip1", "release")
+      const rawDir = join(pkgRoot, ".build")
       const distDir = join(pkgRoot, "dist")
       mkdirSync(rawDir, { recursive: true })
       mkdirSync(distDir, { recursive: true })

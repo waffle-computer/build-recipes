@@ -1,10 +1,12 @@
 import { expect, test } from "bun:test"
 import { linkedImports } from "./linked-imports/programs.ts"
-import { CANONICAL_PROGRAMS } from "./release-schema.ts"
+import { FINDUTILS_PROGRAM_IDS, RELEASE_PROGRAMS } from "./release-schema.ts"
 
 /** Calls of older C libraries. The kernel refuses a program that imports one, or answers only for old programs. */
 const retired = new Set([
   "runtime_fs.cwd_route",
+  "runtime_fs.mmap_shared_attach",
+  "runtime_fs.mmap_shared_detach",
   "runtime_proc.exec_access",
   "runtime_proc.inherited_fd",
   "runtime_proc.interrupted",
@@ -17,8 +19,8 @@ const retired = new Set([
   "runtime_proc.start_status",
 ])
 
-test("release commands omit the retired process imports", () => {
-  const commands = new Set(Object.values(CANONICAL_PROGRAMS).flat())
+test("release commands omit retired filesystem and process imports", () => {
+  const commands = new Set(Object.values(RELEASE_PROGRAMS).flat())
   for (const [key, imports] of linkedImports) {
     const command = key.slice(key.lastIndexOf("/") + 1)
     if (!commands.has(command)) continue
@@ -31,9 +33,11 @@ test("release commands omit the retired process imports", () => {
   expect(Array.from(commands)).toEqual([])
 })
 
-test("env replaces its image and xargs starts and waits for a child", () => {
+test("env replaces its image, and find and xargs start and wait for a child", () => {
   expect(linkedImports.get("coreutils-env-rust/env")).toContain("runtime_proc.exec")
-  const xargs = linkedImports.get("findutils-xargs-rust/xargs")
-  expect(xargs).toContain("runtime_proc.spawn")
-  expect(xargs).toContain("runtime_proc.waitid")
+  const calls = ["runtime_proc.fork_reserve", "runtime_proc.exec", "runtime_proc.waitid"]
+  for (const name of FINDUTILS_PROGRAM_IDS) {
+    const imports = linkedImports.get(`findutils-gnu-c/${name}`)
+    expect(imports).toEqual(expect.arrayContaining(calls))
+  }
 })

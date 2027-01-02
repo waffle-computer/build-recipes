@@ -46,7 +46,10 @@ test("clear source lock, license, and patch match pinned ncurses 6.6", () => {
     clearSourceLock.upstream.archiveSha256,
     "355b4cbbed880b0381a04c46617b7656e362585d52e9cf84a67e2009b749ff11",
   )
-  assert.equal(clearSourceLock.license.spdx, "X11-distribute-modifications-variant")
+  assert.equal(
+    clearSourceLock.license.spdx,
+    "X11-distribute-modifications-variant AND BSD-3-Clause AND BSD-4-Clause-UC",
+  )
   assert.equal(
     clearSourceLock.license.sha256,
     "708999f95527e1ffa670c6fce288c6c600cb477dd04afcc1171422b3dd4ee226",
@@ -80,7 +83,7 @@ test("obsolete Rust clear producer is removed and clear uses the common wasi-lib
   assert.doesNotMatch(notices, /waffle-clear/)
   assert.match(notices, /clear\.source\.json/)
   const builder = readFileSync(resolve(packageRoot, "scripts/build-clear.ts"), "utf8")
-  assert.match(builder, /wasiBuildConfiguration/)
+  assert.match(builder, /programBuildConfiguration/)
   assert.match(builder, /wasiSysrootCommand/)
   assert.match(builder, /verifyWasiGuest/)
   assert.match(builder, /profile:\s*true/)

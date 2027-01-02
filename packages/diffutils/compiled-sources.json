@@ -91,7 +91,6 @@
     "lib/getopt1.c",
     "lib/getopt_int.h",
     "lib/getprogname.c",
-    "lib/getrandom.c",
     "lib/gettext.h",
     "lib/gettime.c",
     "lib/glthread/lock.c",
@@ -149,8 +148,6 @@
     "lib/openat.c",
     "lib/openat.h",
     "lib/pathmax.h",
-    "lib/pclose.c",
-    "lib/popen.c",
     "lib/progname.c",
     "lib/progname.h",
     "lib/propername-lite.c",
@@ -286,11 +283,13 @@
     "src/context.c",
     "src/diff.c",
     "src/diff.h",
+    "src/diff3.c",
     "src/dir.c",
     "src/ed.c",
     "src/ifdef.c",
     "src/io.c",
     "src/normal.c",
+    "src/sdiff.c",
     "src/side.c",
     "src/system.c",
     "src/system.h",
@@ -321,6 +320,7 @@
       "<working directory>/../lib/sys/stat.h": ["lib/sys_stat.in.h"],
       "<working directory>/../lib/sys/time.h": ["lib/sys_time.in.h"],
       "<working directory>/../lib/sys/types.h": ["lib/sys_types.in.h"],
+      "<working directory>/../lib/sys/wait.h": ["lib/sys_wait.in.h"],
       "<working directory>/../lib/time.h": ["lib/time.in.h"],
       "<working directory>/../lib/uchar.h": ["lib/uchar.in.h"],
       "<working directory>/../lib/unistd.h": ["lib/unistd.in.h"],
@@ -367,7 +367,8 @@
       "<working directory>/wctype.h": ["lib/wctype.in.h"]
     },
     "written": {
-      "<repository>/packages/diffutils/.build/build/src/version.c": "The version number, written by Make",
+      "<repository>/packages/diffutils/.build/diffutils-gnu-c/src/version.c": "The version number, written by Make",
+      "<repository>/packages/diffutils/.build/diffutils-gnu-fork-c/src/version.c": "The version number, written by Make",
       "<working directory>/paths.h": "The installation directories, written by Make",
       "<working directory>/version.h": "The version number, written by Make"
     }

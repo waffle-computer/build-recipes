@@ -3,8 +3,10 @@ import { readFileSync } from "node:fs"
 import { resolve } from "node:path"
 import { runtimeBuildInputs } from "@waffle-os/runtime/tooling"
 import { assertLowerHex40, assertLowerHex64, assertNonEmptyString } from "../json-strict.ts"
+import { LINKED_LIBRARY, systemLibrary } from "../notices/library-notices.ts"
+import { goModuleUrl, type GoModulePin, type GoSourceLock } from "./go-archives.ts"
 import { PYTHON_UPSTREAM_ARCHIVE } from "../payloads/python-descriptor.ts"
-import { FAMILY, type KnownFamily } from "../release-schema.ts"
+import { FAMILY, RUST_SDK_LIBRARY, usesRustSdk, type KnownFamily } from "../release-schema.ts"
 import {
   FAMILY_STATIC_LIBRARIES,
   STATIC_LIBS_ARCHIVE_SOURCE,
@@ -16,16 +18,31 @@ import {
 
 export const UPSTREAM_ARCHIVE_FAMILIES = [
   FAMILY.BASH,
+  FAMILY.BINUTILS,
   FAMILY.BLENDER,
   FAMILY.BTOP,
   FAMILY.COREUTILS,
   FAMILY.DASH,
   FAMILY.DIFFUTILS,
   FAMILY.FASTFETCH,
+  FAMILY.FILE,
+  FAMILY.FINDUTILS,
   FAMILY.GIT_WASI,
+  FAMILY.GREP,
+  FAMILY.GZIP,
   FAMILY.JQ,
+  FAMILY.LESS,
+  FAMILY.LIBARCHIVE,
+  FAMILY.MAKE,
+  FAMILY.PATCH,
   FAMILY.PYTHON,
+  FAMILY.SED,
+  FAMILY.SQLITE3,
   FAMILY.TAR,
+  FAMILY.TREE,
+  FAMILY.UTIL_LINUX,
+  FAMILY.XAN,
+  FAMILY.YQ,
 ] as const
 
 /** What every GPU stack build fetches as an archive: libepoxy and the Wayland SDK's upstreams. */
@@ -49,6 +66,19 @@ interface ArchivePin {
   readonly archive: string
   readonly archiveSha256: string
   readonly archiveBytes?: number
+}
+
+/** Families built from GitHub's archive of one commit. */
+const COMMIT_ARCHIVE_REPOSITORIES = {
+  [FAMILY.BTOP]: "aristocratos/btop",
+  [FAMILY.FASTFETCH]: "fastfetch-cli/fastfetch",
+  [FAMILY.TREE]: "Old-Man-Programmer/tree",
+} as const
+
+function isCommitArchiveFamily(
+  family: UpstreamArchiveFamily,
+): family is keyof typeof COMMIT_ARCHIVE_REPOSITORIES {
+  return Object.hasOwn(COMMIT_ARCHIVE_REPOSITORIES, family)
 }
 
 export function isUpstreamArchiveFamily(value: string): value is UpstreamArchiveFamily {
@@ -117,6 +147,7 @@ export function pinnedUpstreamArchivesForFamily(
   if (family === FAMILY.BLENDER) return pinnedBlenderArchives(repoRoot)
   return familyOwnArchives(family, repoRoot).concat(
     pinnedStaticLibraryArchives(repoRoot, FAMILY_STATIC_LIBRARIES[family] ?? []),
+    usesRustSdk(family) ? [RUST_SDK_LIBRARY.archive] : [],
   )
 }
 
@@ -134,6 +165,23 @@ function pinnedArchives(
   const entries = Object.entries(pins)
   entries.sort(([left], [right]) => left.localeCompare(right))
   return entries.map(([key, pin]) => pinnedArchive(`${owner}/${key}`, pin))
+}
+
+/** The archive of one Go module, from Go's module proxy. */
+export function goModuleArchive(module: GoModulePin): PinnedUpstreamArchive {
+  const { path, version } = module
+  return pinnedArchive(`${path} ${version}`, { ...module, archive: goModuleUrl(module) })
+}
+
+/** Everything a Go program is built from: its source, the compiler and every module it links. */
+function goProgramArchives(
+  family: UpstreamArchiveFamily,
+  { upstream, go, modules }: GoSourceLock,
+): readonly PinnedUpstreamArchive[] {
+  const commit = assertLowerHex40(upstream.commit, `${family} commit`)
+  const { url } = upstream.archive
+  assert.ok(url.endsWith(`/tar.gz/${commit}`), `${family} archive ${url} isn't ${commit}`)
+  return [upstream.archive, pinnedArchive(go.version, go)].concat(modules.map(goModuleArchive))
 }
 
 function familyOwnArchives(
@@ -176,12 +224,21 @@ function familyOwnArchives(
     ]
   }
   const lock = readPackageJson(repoRoot, family, "sources.lock.json")
-  if (family === FAMILY.BTOP || family === FAMILY.FASTFETCH) {
+  if (family === FAMILY.LESS) {
+    const clear = readPackageJson(repoRoot, FAMILY.COREUTILS, "provenance/clear.source.json") as {
+      upstream: ArchivePin
+    }
+    return [
+      pinnedArchive(family, (lock as { upstream: ArchivePin }).upstream),
+      pinnedArchive("coreutils/ncurses", clear.upstream),
+    ]
+  }
+  if (isCommitArchiveFamily(family)) {
     const { upstream } = lock as { upstream: { commit: string; archive: PinnedUpstreamArchive } }
     const commit = assertLowerHex40(upstream.commit, `${family} commit`)
     const { label, url, sha256, bytes } = upstream.archive
-    const repo = family === FAMILY.BTOP ? "aristocratos/btop" : "fastfetch-cli/fastfetch"
-    assert.equal(url, `https://codeload.github.com/${repo}/tar.gz/${commit}`)
+    const repository = COMMIT_ARCHIVE_REPOSITORIES[family]
+    assert.equal(url, `https://codeload.github.com/${repository}/tar.gz/${commit}`)
     return [
       {
         label: assertNonEmptyString(label, `${family} archive label`),
@@ -191,8 +248,25 @@ function familyOwnArchives(
       },
     ]
   }
-  if (family === FAMILY.JQ || family === FAMILY.DIFFUTILS) {
+  if (systemLibrary(family) === LINKED_LIBRARY.GO_STD) {
+    return goProgramArchives(family, lock as GoSourceLock)
+  }
+  if (
+    family === FAMILY.BINUTILS ||
+    family === FAMILY.DIFFUTILS ||
+    family === FAMILY.FINDUTILS ||
+    family === FAMILY.GZIP ||
+    family === FAMILY.JQ ||
+    family === FAMILY.MAKE ||
+    family === FAMILY.PATCH ||
+    family === FAMILY.SED ||
+    family === FAMILY.SQLITE3
+  ) {
     return [pinnedArchive(family, (lock as { upstream: ArchivePin }).upstream)]
+  }
+  if (family === FAMILY.UTIL_LINUX || family === FAMILY.XAN) {
+    const { archive } = (lock as { upstream: { archive: PinnedUpstreamArchive } }).upstream
+    return [{ ...archive, bytes: assertPositiveArchiveBytes(archive.bytes, family) }]
   }
   const { upstream } = lock as { readonly upstream: Readonly<Record<string, ArchivePin>> }
   return pinnedArchives(family, upstream)

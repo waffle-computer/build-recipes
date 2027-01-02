@@ -39,6 +39,7 @@ import {
   expectedMediaTypeForFilename,
   FAMILY,
   RELEASE_OPERATIONS,
+  RELEASE_SCHEMA_VERSION,
   WASI_TARGETS,
   type CanonicalFamily,
 } from "../tools/release-schema.ts"
@@ -56,7 +57,6 @@ import {
   type FamilyConsumerQualificationReceipt,
   type QualificationPolicyTable,
 } from "./browser-qualification-receipt.ts"
-import { PAIR_PEERS } from "./ci-plan.ts"
 import {
   HARDWARE_RECEIPT_ROOT,
   HARDWARE_RECEIPT_SCHEMA,
@@ -79,13 +79,11 @@ import type { GitHubArtifact } from "./download-family-bundles.ts"
 import {
   assembledArtifactName,
   browserArtifactName,
-  pairArtifactName,
   RELEASE_DOWNLOAD_RECEIPT_SCHEMA,
   selectAssembleArtifacts,
   selectAssembledArtifactForPublish,
 } from "./download-release-artifacts.ts"
-import { PAIR_QUALIFICATION_SCHEMA } from "./pair-qualify.ts"
-import { assembleProgramRelease, verifyPairQualificationReceipt } from "./program-release.ts"
+import { assembleProgramRelease } from "./program-release.ts"
 import { computeReleaseSums, releaseFiles } from "./program-registry.ts"
 import {
   parseReleaseFamiliesSelection,
@@ -415,7 +413,6 @@ function runAttemptArtifactSelectionChecks(): void {
     makeArtifact(3, browserArtifactName("chromium", sha, runId, attempt)),
     makeArtifact(4, browserArtifactName("firefox", sha, runId, attempt)),
     makeArtifact(5, browserArtifactName("webkit", sha, runId, attempt)),
-    makeArtifact(6, pairArtifactName(sha, runId, attempt)),
   ]
   const selected = selectAssembleArtifacts(validArtifacts, {
     sha,
@@ -425,7 +422,6 @@ function runAttemptArtifactSelectionChecks(): void {
   })
   expect(selected.families).toHaveLength(2)
   expect(selected.browsers).toHaveLength(3)
-  expect(selected.pair?.id).toBe(6)
 
   // Stale prior-attempt release artifacts in the same run must be rejected with fresh-dispatch guidance.
   assert.throws(
@@ -1113,7 +1109,7 @@ async function runAssemblyDeterminismAndTamperChecks(): Promise<void> {
     )
 
     const awkEntry = JSON.parse(catalog1).families[0]
-    expect(JSON.parse(catalog1).schema).toBe("waffle-program-release/6")
+    expect(JSON.parse(catalog1).schema).toBe(RELEASE_SCHEMA_VERSION)
     expect([awkEntry.payloads, awkEntry.requires]).toEqual([[], []])
 
     // A required hardware profile without a committed receipt blocks assembly.
@@ -1158,7 +1154,7 @@ async function runAssemblyDeterminismAndTamperChecks(): Promise<void> {
           skipTagCheckoutCheck: true,
           sourceCommitOverride: sourceCommit,
         }),
-      /Live publication requires all 17 canonical families/,
+      /Live publication requires all \d+ canonical families/,
     )
 
     // A bundle names its release in its notices, so another release can't take it.
@@ -1682,22 +1678,21 @@ describe("program-release preflight, artifact selection, and deterministic assem
   test("parses tags and enforces full-set selection for live publish", () => {
     expect(parseReleaseTagVersion("programs-v0.0.32")).toBe("0.0.32")
     assert.throws(() => parseReleaseTagVersion("v0.0.32"), /Invalid release tag/)
-    expect(parseReleaseFamiliesSelection("all", true)).toHaveLength(17)
-    // Preflight emits expanded canonical CSV; live publish MUST accept all 17 canonical families!
+    expect(parseReleaseFamiliesSelection("all", true)).toHaveLength(CANONICAL_FAMILIES.length)
+    // Preflight emits expanded canonical CSV; live publish MUST accept all of them!
     expect(parseReleaseFamiliesSelection(CANONICAL_FAMILIES.join(","), true)).toEqual(
       Array.from(CANONICAL_FAMILIES),
     )
     expect(parseReleaseFamiliesSelection("sed,awk", false)).toEqual([FAMILY.AWK, FAMILY.SED])
     assert.throws(
       () => parseReleaseFamiliesSelection("awk", true),
-      /Live publication requires all 17 canonical families/,
+      /Live publication requires all \d+ canonical families/,
     )
     assert.throws(
       () => parseReleaseFamiliesSelection(CANONICAL_FAMILIES.slice(0, 14).join(","), true),
-      /Live publication requires all 17 canonical families/,
+      /Live publication requires all \d+ canonical families/,
     )
     assert.throws(() => parseReleaseFamiliesSelection("awk,awk", false), /Duplicate family/)
-    expect(PAIR_QUALIFICATION_SCHEMA).toBe("waffle-pair-qualification/1")
   })
 
   test(
@@ -1712,96 +1707,6 @@ describe("program-release preflight, artifact selection, and deterministic assem
     "selects exact run-attempt release artifacts and rejects mixed or extra artifacts",
     runAttemptArtifactSelectionChecks,
   )
-  test("enforces pair qualification receipt bindings for dual and single-half selections", () => {
-    const scratch = mkdtempSync(join(tmpdir(), "waffle-pair-receipt-check-"))
-    try {
-      const receiptPath = join(scratch, "pair-qualification.json")
-      const coreDir = join(scratch, "coreutils")
-      const findDir = join(scratch, "findutils")
-      mkdirSync(join(coreDir, "evidence", "pair-evidence"), { recursive: true })
-      mkdirSync(join(findDir, "evidence", "pair-evidence"), { recursive: true })
-      const echoBytes = Buffer.from("echo-raw-guest")
-      const xargsBytes = Buffer.from("xargs-raw-guest")
-      const echoSha = sha256Hex(echoBytes)
-      const xargsSha = sha256Hex(xargsBytes)
-      writeFileSync(join(coreDir, "evidence", "pair-evidence", "echo.wasm"), echoBytes)
-      writeFileSync(
-        join(coreDir, "evidence", "pair-evidence", "receipt.json"),
-        JSON.stringify({ echoGuest: { bytes: echoBytes.byteLength, sha256: echoSha } }),
-      )
-      writeFileSync(join(findDir, "evidence", "pair-evidence", "xargs.wasm"), xargsBytes)
-      writeFileSync(
-        join(findDir, "evidence", "pair-evidence", "receipt.json"),
-        JSON.stringify({ guest: { bytes: xargsBytes.byteLength, sha256: xargsSha } }),
-      )
-
-      const coreSha = "1".repeat(64)
-      const findSha = "2".repeat(64)
-      const lockSha = "3".repeat(64)
-      const commitSha = "a".repeat(40)
-      const baseReceipt = {
-        schema: PAIR_QUALIFICATION_SCHEMA,
-        sourceCommit: commitSha,
-        runId: "55",
-        runAttempt: "1",
-        missingPeer: PAIR_PEERS.none,
-        sdkLockSha256: lockSha,
-        coreutilsBundleManifestSha256: coreSha,
-        findutilsBundleManifestSha256: findSha,
-        echoGuestSha256: echoSha,
-        xargsGuestSha256: xargsSha,
-        passed: true,
-      }
-      const fakeBundles = new Map([
-        [
-          FAMILY.COREUTILS,
-          { bundleDir: coreDir, manifest: { family: FAMILY.COREUTILS }, manifestSha256: coreSha },
-        ],
-        [
-          FAMILY.FINDUTILS,
-          { bundleDir: findDir, manifest: { family: FAMILY.FINDUTILS }, manifestSha256: findSha },
-        ],
-      ]) as unknown as Parameters<typeof verifyPairQualificationReceipt>[1]
-
-      writeFileSync(receiptPath, JSON.stringify(baseReceipt))
-      verifyPairQualificationReceipt(receiptPath, fakeBundles, commitSha, lockSha, "55", "1")
-
-      writeFileSync(
-        receiptPath,
-        JSON.stringify({ ...baseReceipt, echoGuestSha256: "f".repeat(64) }),
-      )
-      assert.throws(
-        () => verifyPairQualificationReceipt(receiptPath, fakeBundles, commitSha, lockSha),
-        /echo\.wasm sha256 disagrees/,
-      )
-
-      writeFileSync(
-        receiptPath,
-        JSON.stringify({ ...baseReceipt, missingPeer: PAIR_PEERS.findutils }),
-      )
-      assert.throws(
-        () => verifyPairQualificationReceipt(receiptPath, fakeBundles, commitSha, lockSha),
-        /must verify both bundles/,
-      )
-
-      writeFileSync(receiptPath, JSON.stringify({ ...baseReceipt, passed: false }))
-      assert.throws(
-        () => verifyPairQualificationReceipt(receiptPath, fakeBundles, commitSha, lockSha),
-        /did not pass/,
-      )
-
-      writeFileSync(
-        receiptPath,
-        JSON.stringify({ ...baseReceipt, coreutilsBundleManifestSha256: "9".repeat(64) }),
-      )
-      assert.throws(
-        () => verifyPairQualificationReceipt(receiptPath, fakeBundles, commitSha, lockSha),
-        /coreutils manifestSha256 mismatch/,
-      )
-    } finally {
-      rmSync(scratch, { recursive: true, force: true })
-    }
-  })
   test("round-trips multi-family consumer probe entries and rejects omitted or malformed entries", () => {
     const subset: readonly CanonicalFamily[] = [FAMILY.AWK, FAMILY.GREP, FAMILY.SED]
     const serializedSubset = JSON.stringify(
@@ -1815,7 +1720,7 @@ describe("program-release preflight, artifact selection, and deterministic assem
     expect(verifiedSubset.map((entry) => entry.family)).toEqual(Array.from(subset))
     expect(verifiedSubset.map((entry) => entry.programId)).toEqual(["awk", "grep", "sed"])
 
-    // All 13 canonical families round-trip cleanly in canonical order.
+    // The full set round-trips in canonical order.
     const serializedAll = JSON.stringify(
       CANONICAL_FAMILIES.map((family) => makeFamilyConsumerReceipt(family)),
     )
@@ -1826,14 +1731,16 @@ describe("program-release preflight, artifact selection, and deterministic assem
     )
     expect(verifiedAll.map((entry) => entry.family)).toEqual(Array.from(CANONICAL_FAMILIES))
 
-    // Omitting either shell's consumer probe fails full-release qualification.
-    for (const omittedShell of [FAMILY.DASH, FAMILY.BASH] as const) {
-      const missingShell = CANONICAL_FAMILIES.filter((family) => family !== omittedShell).map(
-        (family) => makeFamilyConsumerReceipt(family),
-      )
+    // The full set fails when one probe is missing.
+    for (const [omitted, engine] of [
+      [FAMILY.BASH, "chromium"],
+      [FAMILY.DASH, "chromium"],
+      [FAMILY.TAR, "webkit"],
+    ] as const) {
+      const incomplete = verifiedAll.filter((entry) => entry.family !== omitted)
       assert.throws(
-        () => verifyConsumerQualificationEntries(missingShell, "chromium", CANONICAL_FAMILIES),
-        new RegExp(`missing required probes: ${omittedShell}/smoke`),
+        () => verifyConsumerQualificationEntries(incomplete, engine, CANONICAL_FAMILIES),
+        new RegExp(`missing required probes: ${omitted}/smoke`),
       )
     }
 

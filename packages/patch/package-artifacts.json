@@ -1,0 +1,18 @@
+{
+  "files": [
+    "dist/patch.wasm",
+    "dist/patch-program.json",
+    "dist/patch.wasm.gz",
+    "dist/patch.wasm.br",
+    "dist/patch.sizes.json",
+    "dist/THIRD_PARTY_NOTICES.txt"
+  ],
+  "programs": [
+    {
+      "id": "patch",
+      "target": "wasm32-wasip1",
+      "path": "/usr/bin/patch",
+      "aliases": ["/bin/patch"]
+    }
+  ]
+}

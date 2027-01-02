@@ -7,12 +7,12 @@ import { pathToFileURL } from "node:url"
 import {
   stageProgram,
   verifyWasiGuest,
-  wasiBuildConfiguration,
   wasiSysrootCommand,
   type WasiBuildRecipe,
 } from "@waffle-os/runtime/tooling"
 import { cPathMap } from "../../../tools/offline/build-paths.ts"
 import { familyUpstream, verifyCompiledNotices } from "../../../tools/notices/compiled-sources.ts"
+import { programBuildConfiguration } from "../../../tools/threads/program-stack.ts"
 import { FAMILY } from "../../../tools/release-schema.ts"
 import { withPinnedProgramPreparation } from "../../../tools/wafflify-cli.ts"
 import { familyRecipe, packageRoot, releaseDirectory, scratchRoot } from "./build-config.ts"
@@ -30,13 +30,11 @@ const files = [
   "run.c",
   "lex.c",
 ]
-const patch = resolve(packageRoot, "patches/wasi-unsupported-ops.patch")
 const sha256 = (bytes: Uint8Array) => createHash("sha256").update(bytes).digest("hex")
 
-function run(command: string, args: readonly string[], cwd: string, input?: Uint8Array) {
+function run(command: string, args: readonly string[], cwd: string) {
   return execFileSync("timeout", ["--kill-after=2s", "600s", command].concat(args), {
     cwd,
-    input,
     env: { ...process.env, TMPDIR: scratchRoot() },
     stdio: ["pipe", "pipe", "inherit"],
     maxBuffer: 16 * 1024 * 1024,
@@ -55,7 +53,6 @@ async function prepareSource(work: string): Promise<string> {
   const path = resolve(work, "source.tar.gz")
   writeFileSync(path, archive)
   run("tar", ["-xzf", path, "--strip-components=1", "-C", source], work)
-  run("patch", ["--batch", "--forward", "-p1"], source, readFileSync(patch))
   assert.equal(sha256(readFileSync(resolve(source, "LICENSE"))), sourceLock.upstream.licenseSha256)
   assert.equal(
     sha256(readFileSync(resolve(packageRoot, "LICENSE"))),
@@ -84,7 +81,6 @@ function buildNative(source: string): void {
       {
         revision: sourceLock.upstream.revision,
         archiveSha256: sourceLock.upstream.archiveSha256,
-        patchSha256: sha256(readFileSync(patch)),
         executableSha256: sha256(readFileSync(output)),
         compiler: run("cc", ["--version"], source).toString().split("\n")[0],
       },
@@ -94,12 +90,7 @@ function buildNative(source: string): void {
   )
 }
 
-export type AwkExecute = (
-  command: string,
-  args: readonly string[],
-  cwd: string,
-  input?: Uint8Array,
-) => unknown
+export type AwkExecute = (command: string, args: readonly string[], cwd: string) => unknown
 
 export interface AwkWasiBuildOptions {
   readonly recipe?: WasiBuildRecipe
@@ -112,7 +103,7 @@ export function buildAwkWasi(source: string, options: AwkWasiBuildOptions = {}):
   const recipe = options.recipe ?? familyRecipe
   const execute = options.execute ?? run
   const verifier = options.verifier ?? verifyWasiGuest
-  const config = wasiBuildConfiguration(recipe, { profile: true })
+  const config = programBuildConfiguration(recipe, { profile: true })
   const [command, args] = wasiSysrootCommand(recipe)
   execute(command, args, recipe.root)
   const guest = resolve(options.releaseDir ?? releaseDirectory, "awk.wasm")
@@ -138,7 +129,7 @@ async function stage(guest: string): Promise<void> {
   const directory = resolve(packageRoot, "dist")
   mkdirSync(directory, { recursive: true })
   const output = resolve(directory, "awk.wasm")
-  const config = wasiBuildConfiguration(familyRecipe, { profile: true })
+  const config = programBuildConfiguration(familyRecipe, { profile: true })
   const derivation = await withPinnedProgramPreparation((prepare) =>
     stageProgram(guest, output, { sdk: config.sdk, profile: "shared" }, undefined, {
       prepare: prepare("awk"),
@@ -153,7 +144,6 @@ async function stage(guest: string): Promise<void> {
     schemaVersion: 1,
     revision: sourceLock.upstream.revision,
     archiveSha256: sourceLock.upstream.archiveSha256,
-    patchSha256: sha256(readFileSync(patch)),
     libcRecipeIdentity: config.identity,
     libcSha256: sha256(readFileSync(resolve(config.sysroot, "lib/wasm32-wasip1/libc.a"))),
     libsetjmpSha256: sha256(readFileSync(resolve(config.sysroot, "lib/wasm32-wasip1/libsetjmp.a"))),

@@ -61,8 +61,7 @@ const checksumCommon = new Set([
   "sha512sum",
 ])
 const registryUtilities = new Set(["sort", "uniq"])
-const commonOnly = new Set(["clear", "which", "find", "xargs", "sed"])
-const registryCommonOnly = new Set(["find", "xargs", "sed"])
+const commonOnly = new Set(["clear", "which"])
 const sharedCoreutilsManifest = new Set([
   "env",
   "ls",
@@ -111,9 +110,6 @@ export function expectedProgramLocalePolicy(program: string): ExpectedProgramLoc
       versions: [UUCORE_VERSION.REGISTRY, UUCORE_VERSION.GIT],
       requiresOwnedSource: false,
     }
-  }
-  if (registryCommonOnly.has(program)) {
-    return { versions: [UUCORE_VERSION.REGISTRY], requiresOwnedSource: false }
   }
   if (gitUtilities.has(program)) {
     return {

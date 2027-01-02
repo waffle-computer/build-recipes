@@ -17,7 +17,7 @@ import { PYTHON_REQUIRED_IMPORTS } from "../linked-imports/programs.ts"
 import type { AdmittedFamilyResult } from "../program-admission.ts"
 import type { PackageSpdxClosure } from "../program-license-closure.ts"
 import { verifyBtopCxxLicenses, verifyBtopNotices } from "../notices/btop.ts"
-import { wasiLibcNoticePaths } from "../notices/library-notices.ts"
+import { systemLibraryNoticePaths } from "../notices/library-notices.ts"
 import { publicBytes, publicFilename } from "../notices/public-notices.ts"
 import { noticeFile } from "../program-notices.ts"
 import {
@@ -30,6 +30,7 @@ import {
   type HydratedOfflineBuild,
   type PublicArtifactSummary,
 } from "../program-source-archive.ts"
+import { crateArchiveEntries } from "./crate-archives.ts"
 import { prepareConfigReplay, type SingleFilePayloadReplay } from "./config-payload.ts"
 import { requiresCxxSysroot } from "./sysroot-archives.ts"
 import { requiredSourceInputsForFamily } from "../staged-cache/program-key.ts"
@@ -83,11 +84,7 @@ const REPLAY_RUNNER = {
 
 type ReplayRunnerKind = (typeof REPLAY_RUNNER)[keyof typeof REPLAY_RUNNER]
 
-const BUN_BUILT_FAMILIES = new Set<KnownFamily>([
-  FAMILY.BLENDER,
-  FAMILY.COREUTILS,
-  FAMILY.FINDUTILS,
-])
+const BUN_BUILT_FAMILIES = new Set<KnownFamily>([FAMILY.BLENDER, FAMILY.COREUTILS])
 const EVIDENCE_JSON_PATTERN = /\.(?:sizes|source)\.json$/
 /** Below the root of the archived source. */
 const REPLAY_SCRIPT = "tools/offline/replay-stage-program.ts"
@@ -105,6 +102,8 @@ export interface FamilyOfflineProofOptions {
   readonly admitted: AdmittedFamilyResult
   readonly rawRoutes: readonly RawRouteInput[]
   readonly rebuildRaw?: OfflineRawRebuildCallback
+  /** A folder with archives of crates that the source archive has to contain. */
+  readonly crateArchives?: string
   readonly probeNetworkNamespace?: NetworkNamespaceProbe
   readonly evidenceDir?: string
   readonly sdkCacheDir?: string
@@ -370,6 +369,7 @@ function runArchivedStageProgramReplay(params: {
       destWasmPath: join(replayDir, program.wasmPath),
       verification: options.verificationOverride ?? verificationForProgram(options.family, route),
       optimizationLevel: route.optimizationLevel,
+      oneCallerInlineMaxNodes: route.oneCallerInlineMaxNodes,
       ...(producerReceiptPath ? { producerReceiptPath } : {}),
       emitSymbols: program.symbolsPath !== undefined,
     }
@@ -549,7 +549,8 @@ function verifyCompleteInventoryAgainstAdmitted(
   }
 
   if (noticeInputs.length > 0) {
-    wasiLibcNoticePaths(noticeInputs, `Offline proof pass-through notices for ${options.family}`)
+    const context = `Offline proof pass-through notices for ${options.family}`
+    systemLibraryNoticePaths(options.family, noticeInputs, context)
   }
   if (options.family === FAMILY.BTOP) {
     assert.equal(noticeInputs.length, 1, "btop requires exactly one notices file")
@@ -698,7 +699,7 @@ export async function verifyFamilyOfflineProof(
     spdx: options.spdx,
     publicArtifacts: options.publicArtifacts,
     trackedPaths,
-    extraEntries,
+    extraEntries: extraEntries.concat(crateArchiveEntries(options.crateArchives)),
   })
 
   const hydrated = prepareExtractedOfflineBuild({

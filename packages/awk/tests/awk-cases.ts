@@ -23,6 +23,16 @@ export const awkCases: readonly AwkCase[] = [
     stdin: "first\n",
   },
   { name: "END exit replaces BEGIN exit", args: ['BEGIN {exit 4} END {print "end";exit 5}'] },
+  {
+    name: "function that calls itself 500 times",
+    args: ["function count(n) { return n ? 1 + count(n - 1) : 0 } BEGIN { print count(500) }"],
+  },
+  {
+    name: "function whose arguments call it again",
+    args: [
+      "function ack(m, n) { return !m ? n + 1 : ack(m - 1, n ? ack(m, n - 1) : 1) } BEGIN { print ack(3, 5) }",
+    ],
+  },
   { name: "field selection", args: ["{print $2}"], stdin: "alpha 10\nbeta 20\n" },
   { name: "last field and field count", args: ["{print NF, $NF}"], stdin: "a b c\nx\n\n" },
   {
@@ -165,18 +175,4 @@ export const awkCases: readonly AwkCase[] = [
   { name: "invalid program", args: ["{ print $1"], stdin: "value\n" },
   { name: "division by zero", args: ["BEGIN { print 1/0 }"] },
   { name: "negative field", args: ["{print $(-1)}"], stdin: "value\n" },
-]
-
-export const unsupportedCases = [
-  { name: "system", program: 'BEGIN { system("printf no") }', diagnostic: "system is unavailable" },
-  {
-    name: "input command pipe",
-    program: 'BEGIN { "printf no" | getline value }',
-    diagnostic: "command pipes are unavailable",
-  },
-  {
-    name: "output command pipe",
-    program: 'BEGIN { print "no" | "cat" }',
-    diagnostic: "command pipes are unavailable",
-  },
 ]

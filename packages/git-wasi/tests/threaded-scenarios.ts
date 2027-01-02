@@ -7,6 +7,8 @@ import {
   FETCH_ARGS,
   FILTER_CONFIG,
   FILTER_FILES,
+  REMOVE_FILTERED,
+  SLOW_CHECKOUT,
   type EntryMaskValue,
 } from "./threaded-inputs.ts"
 
@@ -120,6 +122,59 @@ export const THREADED_SCENARIOS: readonly GitScenario[] = Object.values(EntryMas
         },
         { ...git("show", ":big.txt"), expectStdoutPrefix: "closed\n" },
       ]),
+    },
+    {
+      name: "checkout updates the terminal while smudge children run",
+      area: "filters",
+      steps: filterSetup.concat(
+        [git(...FILTER_CONFIG, "add", "."), git("commit", "-q", "-m", "filtered")],
+        REMOVE_FILTERED.map((args) => git(...args)),
+        [
+          {
+            ...git(...SLOW_CHECKOUT.args),
+            env: SLOW_CHECKOUT.env,
+            pty: true,
+            expectStdoutPrefix: SLOW_CHECKOUT.progress,
+            checkFiles: FILTER_FILES,
+          },
+        ],
+        // Without a delay every meter that is on prints at once, so these three are really off.
+        [
+          { args: [], expectStderrExact: "Switched to branch 'main'\n" },
+          {
+            args: ["--no-progress"],
+            pty: true,
+            expectStdoutPrefix: "Switched to branch 'main'\r\n",
+          },
+          { args: ["-q"], pty: true },
+        ].flatMap(({ args, ...expected }) => [
+          git(...FILTER_CONFIG, "checkout", "-q", "without-files"),
+          {
+            ...git(...FILTER_CONFIG, "checkout", ...args, "main"),
+            env: { GIT_PROGRESS_DELAY: "0" },
+            checkFiles: FILTER_FILES,
+            ...expected,
+          },
+        ]),
+        [
+          { ...git(...FILTER_CONFIG, "status"), env: { GIT_TEST_UF_DELAY_WARNING: "1" } },
+          {
+            ...git(...FILTER_CONFIG, "-c", "advice.statusUoption=false", "status"),
+            env: { GIT_TEST_UF_DELAY_WARNING: "1" },
+          },
+          {
+            ...git("log", "--graph", "--all", "--format=%s"),
+            env: { GIT_PAGER: FixtureName.PAGER },
+            pty: true,
+            markerFile: "/tmp/graph.txt",
+          },
+        ],
+      ),
+    },
+    {
+      name: "generated configuration names match native Git",
+      area: "help",
+      steps: [git("help", "--config")],
     },
     transportScenario(1),
     preloadBoundary(),

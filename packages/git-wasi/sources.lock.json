@@ -17,5 +17,5 @@
   },
   "patches": [],
   "spdxClosure": "GPL-2.0-only AND LGPL-2.1-or-later AND Zlib AND Apache-2.0 WITH LLVM-exception AND Apache-2.0 AND MIT AND BSD-2-Clause AND BSD-3-Clause",
-  "adaptation": "Unmodified Git 2.56.0 links the shared static zlib from packages/static-libs and uses the Waffle wasm32-wasip1-threads sysroot, waffle-process.o, waffle-continuation-fork.o and exnref SjLj."
+  "adaptation": "Unmodified Git 2.56.0 links the shared static zlib from packages/static-libs and uses the Waffle wasm32-wasip1-threads sysroot, waffle-process.o, waffle-continuation-fork.o, waffle-sockets.o and exnref SjLj."
 }

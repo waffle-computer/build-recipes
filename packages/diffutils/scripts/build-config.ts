@@ -21,9 +21,17 @@ export const sourceLock: SourceLock = JSON.parse(
 export const upstreamArchive = pinnedArchive(FAMILY.DIFFUTILS, sourceLock.upstream)
 export const workspaceRoot = resolve(packageRoot, "../..")
 export const source = resolve(packageRoot, ".sources/diffutils")
-export const buildDirectory = resolve(packageRoot, ".build/build")
-export const releaseDirectory = resolve(buildDirectory, "src")
+export const buildRoot = resolve(packageRoot, ".build")
 export const familyRecipe = {
   root: workspaceRoot,
   waffle: runtimeBuildInputs().root,
 } satisfies WasiBuildRecipe
+
+// Both builds resolve the pager in the shell's PATH, independent of the build machine.
+export const configureOptions = [
+  "--disable-nls",
+  "--disable-rpath",
+  "--without-libiconv-prefix",
+  "--without-libintl-prefix",
+  "ac_cv_path_PR_PROGRAM=pr",
+]

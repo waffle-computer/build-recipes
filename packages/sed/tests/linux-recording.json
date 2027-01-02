@@ -1,0 +1,483 @@
+{
+  "source": "6e226b732e1cd739464ad6862bd1a1aba42d7982922da7a53519631d24975181",
+  "cases": [
+    {
+      "name": "edit a file in place without adding a final newline",
+      "definition": "3567160221b06c185b486df164f4bd49aa7a67c82ce428c096802691e0d28589",
+      "run": [
+        {
+          "argv": ["sed", "-i", "s/alpha/NO/", "input"],
+          "status": 0,
+          "stdout": "",
+          "stderr": ""
+        }
+      ],
+      "files": [["input", "file 644 \"NO\\nbeta\""]]
+    },
+    {
+      "name": "edit several files with separate line numbers and backups",
+      "definition": "cf0a5901743beee6ddff5c85db88785266279e06d8979113b03fd70c6c302094",
+      "run": [
+        {
+          "argv": ["sed", "-i.bak", "1s/^/first: /;$s/$/!/", "a", "b"],
+          "status": 0,
+          "stdout": "",
+          "stderr": ""
+        }
+      ],
+      "files": [
+        ["a", "file 644 \"first: one\\ntwo!\\n\""],
+        ["a.bak", "file 644 time 1767323045000000000 \"one\\ntwo\\n\""],
+        ["b", "file 644 \"first: three\\nfour!\""],
+        ["b.bak", "file 644 time 1767323045000000000 \"three\\nfour\""]
+      ]
+    },
+    {
+      "name": "replace an existing backup and copy its permissions",
+      "definition": "20591211b919b86f42cc708ac24487a8fd0b5c7e47952a9459258f7fecf87c0c",
+      "run": [
+        {
+          "argv": ["sed", "-iold *", "s/old/new/", "copy"],
+          "status": 0,
+          "stdout": "",
+          "stderr": ""
+        }
+      ],
+      "files": [
+        ["copy", "file 751 \"new\\n\""],
+        ["old copy", "file 6751 time 1767323045000000000 \"old\\n\""]
+      ]
+    },
+    {
+      "name": "edit a read-only file in a writable directory",
+      "definition": "b538c3e69546a823f5eee918e4bd3790ba5daa45422ff5e4fe0ffda4b183011f",
+      "run": [
+        {
+          "argv": ["sed", "-i", "s/one/two/", "café/- my file"],
+          "status": 0,
+          "stdout": "",
+          "stderr": ""
+        }
+      ],
+      "files": [
+        ["cafÃ©", "directory 755"],
+        ["cafÃ©/- my file", "file 444 \"two\\n\""]
+      ]
+    },
+    {
+      "name": "replace a link, leaving its target alone",
+      "definition": "47fae5322f57f41adfaf2eabe6ba2c50660aa090bfcab0f49bff0ebf75ef7da4",
+      "run": [
+        {
+          "argv": ["sed", "-i", "s/old/new/", "alias"],
+          "status": 0,
+          "stdout": "",
+          "stderr": ""
+        }
+      ],
+      "files": [
+        ["alias", "file 644 \"new\\n\""],
+        ["d", "directory 755 time 1767323045000000000"],
+        ["d/file", "file 644 time 1767323045000000000 \"old\\n\""],
+        ["next", "symlink 777 time 1767323045000000000 \"alias\""]
+      ]
+    },
+    {
+      "name": "follow a chain of relative links and back up the target",
+      "definition": "e7fb58077d416224f69882683a43aeda004b4d5875253da0634e8dad07675654",
+      "run": [
+        {
+          "argv": ["sed", "--follow-symlinks", "-i.bak", "s/old/new/", "next"],
+          "status": 0,
+          "stdout": "",
+          "stderr": ""
+        }
+      ],
+      "files": [
+        ["alias", "symlink 777 time 1767323045000000000 \"d/file\""],
+        ["d", "directory 755"],
+        ["d/file", "file 644 \"new\\n\""],
+        ["d/file.bak", "file 644 time 1767323045000000000 \"old\\n\""],
+        ["next", "symlink 777 time 1767323045000000000 \"alias\""]
+      ]
+    },
+    {
+      "name": "continue past a missing input and report failure",
+      "definition": "6ea857905c51ab7152c9ba752b71a4178efb9f5c280698ea15e95b2aa074eb6d",
+      "run": [
+        {
+          "argv": ["sed", "-i", "s/^/#/", "a", "missing", "b"],
+          "status": 2,
+          "stdout": "",
+          "stderr": "/usr/bin/sed: can't read missing: No such file or directory\n"
+        }
+      ],
+      "files": [
+        ["a", "file 644 \"#one\\n#two\\n\""],
+        ["b", "file 644 \"#three\\n#four\""]
+      ]
+    },
+    {
+      "name": "keep the original when it cannot move to the backup's place",
+      "definition": "db7d8bba5ee3722f03a665b4e522704a7c4929ef1a90ce46307608417d06e4ae",
+      "run": [
+        {
+          "argv": ["sed", "-i.bak", "s/old/new/", "note"],
+          "status": 4,
+          "stdout": "",
+          "stderr": "/usr/bin/sed: cannot rename note: Is a directory\n"
+        },
+        {
+          "argv": ["sed", "-iabsent/*", "s/old/new/", "note"],
+          "status": 4,
+          "stdout": "",
+          "stderr": "/usr/bin/sed: cannot rename note: No such file or directory\n"
+        }
+      ],
+      "files": [
+        ["note", "file 644 time 1767323045000000000 \"old\\n\""],
+        ["note.bak", "directory 755 time 1767323045000000000"],
+        ["note.bak/inside", "file 644 time 1767323045000000000 \"kept\\n\""]
+      ]
+    },
+    {
+      "name": "refuse to follow a broken link",
+      "definition": "d51c20c87b965065751e213e409865f7a7df22ab72cdc957eb37df19b30e7047",
+      "run": [
+        {
+          "argv": ["sed", "--follow-symlinks", "-i", "s/old/new/", "broken"],
+          "status": 4,
+          "stdout": "",
+          "stderr": "/usr/bin/sed: couldn't readlink absent: No such file or directory\n"
+        }
+      ],
+      "files": [["broken", "symlink 777 time 1767323045000000000 \"absent\""]]
+    },
+    {
+      "name": "quit in the first of two files",
+      "definition": "88444b286b49ee786d5a7716674a0fe0a59b2246037802bba8a10d82cf0f9abb",
+      "run": [
+        {
+          "argv": ["sed", "-i", "1q", "a", "b"],
+          "status": 0,
+          "stdout": "",
+          "stderr": ""
+        }
+      ],
+      "files": [
+        ["a", "file 644 \"one\\n\""],
+        ["b", "file 644 time 1767323045000000000 \"three\\nfour\""]
+      ]
+    },
+    {
+      "name": "a failed w command leaves only the original file",
+      "definition": "ded45a95dcadc643038d8b2fb82175ae9e88bfe5d50cdc4dc9f2a6ab2bb5a3ee",
+      "run": [
+        {
+          "argv": ["sed", "-i.bak", "-e", "s/a/b/g", "-e", "w /dev/full", "input"],
+          "status": 4,
+          "stdout": "",
+          "stderr": "/usr/bin/sed: couldn't write 16384 items to /dev/full: No space left on device\n"
+        }
+      ],
+      "files": [
+        [
+          "input",
+          "file 644 time 1767323045000000000 \"…16385 bytes, sha256 9f5d309b490710c8348e3b620373646cd2b9a148d3bbf0edb2262004d9d03f9c\""
+        ]
+      ]
+    },
+    {
+      "name": "refuse in-place editing on a directory",
+      "definition": "82916ff310c69f3038117c63d9bc6846f8fde16d03afe69260bc4bf3985b5a1a",
+      "run": [
+        {
+          "argv": ["sed", "-i", "d", "dir"],
+          "status": 4,
+          "stdout": "",
+          "stderr": "/usr/bin/sed: couldn't edit dir: not a regular file\n"
+        }
+      ],
+      "files": [
+        ["dir", "directory 755 time 1767323045000000000"],
+        ["dir/inside", "file 644 time 1767323045000000000 \"text\""]
+      ]
+    },
+    {
+      "name": "reset ranges, line numbers and hold space between files",
+      "definition": "29ee47e6ed0bdb75dde14b1777425b7ba06f51ba145ede7dfd3c69f7fd078d96",
+      "run": [
+        {
+          "argv": ["sed", "-sn", "1h;$G;=;p", "a", "b"],
+          "status": 0,
+          "stdout": "1\none\n2\ntwo\none\n1\nthree\n2\nfour\nthree\n",
+          "stderr": ""
+        },
+        {
+          "argv": ["sed", "-n", "1h;$G;=;p", "a", "b"],
+          "status": 0,
+          "stdout": "1\none\n2\ntwo\n3\nthree\n4\nfour\none\n",
+          "stderr": ""
+        }
+      ],
+      "files": [
+        ["a", "file 644 time 1767323045000000000 \"one\\ntwo\\n\""],
+        ["b", "file 644 time 1767323045000000000 \"three\\nfour\""]
+      ]
+    },
+    {
+      "name": "read, write and run a script with relative paths",
+      "definition": "7da84993f273ac54c40999f5b65079c882135f76c92b8fb646b5bd909409c047",
+      "run": [
+        {
+          "argv": ["sed", "-f", "script.sed", "input.txt"],
+          "status": 0,
+          "stdout": "ONE\nbeta\n",
+          "stderr": ""
+        },
+        {
+          "argv": ["sed", "-e", "1r extra.txt", "-e", "s/alpha/WRITTEN/w out", "input.txt"],
+          "status": 0,
+          "stdout": "WRITTEN\nextra\nbeta\n",
+          "stderr": ""
+        },
+        {
+          "argv": ["sed", "-n", "s/alpha/WRITTEN/w silent", "input.txt"],
+          "status": 0,
+          "stdout": "",
+          "stderr": ""
+        },
+        {
+          "argv": ["sed", "-f", "script.sed", "input.txt"],
+          "status": 0,
+          "stdout": "ONE\nbeta\n",
+          "stderr": ""
+        },
+        {
+          "argv": ["sed", "-e", "1r extra.txt", "-e", "s/alpha/WRITTEN/w out", "input.txt"],
+          "status": 0,
+          "stdout": "WRITTEN\nextra\nbeta\n",
+          "stderr": ""
+        },
+        {
+          "argv": ["sed", "-n", "s/alpha/WRITTEN/w silent", "input.txt"],
+          "status": 0,
+          "stdout": "",
+          "stderr": ""
+        }
+      ],
+      "files": [
+        ["extra.txt", "file 644 time 1767323045000000000 \"extra\\n\""],
+        ["input.txt", "file 644 time 1767323045000000000 \"alpha\\nbeta\\n\""],
+        ["out", "file 644 \"WRITTEN\\n\""],
+        ["script.sed", "file 644 time 1767323045000000000 \"s/alpha/ONE/\\n\""],
+        ["silent", "file 644 \"WRITTEN\\n\""]
+      ]
+    },
+    {
+      "name": "NUL records with embedded newlines",
+      "definition": "b76097425cf27ce055956dee3f2acabd1829c5d2b1835447086a7269dd12cc9d",
+      "run": [
+        {
+          "argv": ["sed", "-z", "s/^/[/;s/$/]/"],
+          "status": 0,
+          "stdout": "[a\nb]\u0000[]\u0000[c]\u0000[last]",
+          "stderr": ""
+        }
+      ],
+      "files": []
+    },
+    {
+      "name": "pass through invalid UTF-8 and embedded NUL",
+      "definition": "c29c72d94dee28588037a91b271f99f832739fca3f98e09dcbbb081ad230fc58",
+      "run": [
+        {
+          "argv": ["sed", "s/a/X/g"],
+          "status": 0,
+          "stdout": "ÿ\u0000X\nÀ",
+          "stderr": ""
+        }
+      ],
+      "files": []
+    },
+    {
+      "name": "UTF-8 transliteration and case conversion",
+      "definition": "f2945e52946bb25643172cb2e66353251aaa20de5a670da85fe9e910923803f5",
+      "run": [
+        {
+          "argv": ["sed", "y/猫éβ/犬àδ/"],
+          "status": 0,
+          "stdout": "ç¬ cafÃ  Î´\n",
+          "stderr": ""
+        },
+        {
+          "argv": ["sed", "s/école/\\U&/;s/ÅNGSTRÖM/\\L&/"],
+          "status": 0,
+          "stdout": "ÃCOLE Ã¥ngstrÃ¶m\n",
+          "stderr": ""
+        }
+      ],
+      "files": []
+    },
+    {
+      "name": "extended patterns, captures and substitutions",
+      "definition": "7aa724978dbbdf026e4afa7d3b5e64446aa59445ac0e42d8e7b76e3505763cff",
+      "run": [
+        {
+          "argv": ["sed", "-En", "s/^([a-z]+)=([0-9]+)$/\\2:\\1/p"],
+          "status": 0,
+          "stdout": "123:x\n4:abc\n",
+          "stderr": ""
+        }
+      ],
+      "files": []
+    },
+    {
+      "name": "patterns that nest or repeat groups hundreds of times",
+      "definition": "67dd5ef5b21ef531905e02616f7f4cf1a9278f71175a03af4c65a1ce67149252",
+      "run": [
+        {
+          "argv": ["sed", "-E", "s/(((a?)?)?){226}/<&>/"],
+          "status": 0,
+          "stdout": "<aa>b\n",
+          "stderr": ""
+        },
+        {
+          "argv": ["sed", "-E", "s/(([^,]*),?){339}/<&>/"],
+          "status": 0,
+          "stdout": "<one,two,three>\n",
+          "stderr": ""
+        },
+        {
+          "argv": ["sed", "-E", "s/([a-z]* ?){509}/<&>/"],
+          "status": 0,
+          "stdout": "<one two three>\n",
+          "stderr": ""
+        },
+        {
+          "argv": ["sed", "-E", "s/(a?){678}/<&>/"],
+          "status": 0,
+          "stdout": "<aa>b\n",
+          "stderr": ""
+        },
+        {
+          "argv": ["sed", "-E", "s/^(.{0,2031})/<&>/"],
+          "status": 0,
+          "stdout": "<a line>\n",
+          "stderr": ""
+        },
+        {
+          "argv": [
+            "sed",
+            "-E",
+            "s/(((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((a)))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))/<&>/"
+          ],
+          "status": 0,
+          "stdout": "<a>ab\n",
+          "stderr": ""
+        }
+      ],
+      "files": []
+    },
+    {
+      "name": "branch after substitutions and print a range",
+      "definition": "1b9b5b8d7347fd89d797f0f11cced3074186c3ec964267ab290699797b274867",
+      "run": [
+        {
+          "argv": ["sed", "-n", ":again;s/  / /g;t again;/start/,/end/p"],
+          "status": 0,
+          "stdout": "start\nx y\nend\n",
+          "stderr": ""
+        },
+        {
+          "argv": ["sed", "-n", "N;P;D"],
+          "status": 0,
+          "stdout": "one\ntwo\n",
+          "stderr": ""
+        },
+        {
+          "argv": ["sed", "-n", "2~3p"],
+          "status": 0,
+          "stdout": "b\ne\n",
+          "stderr": ""
+        }
+      ],
+      "files": []
+    },
+    {
+      "name": "grow the pattern space for a long line and preserve its tail",
+      "definition": "e366f92fec06af7b41ce9dde02fa027718f9e8f7dcb85ede2310b0ec61640dc6",
+      "run": [
+        {
+          "argv": ["sed", "-i", "s/end$/done/", "input"],
+          "status": 0,
+          "stdout": "",
+          "stderr": ""
+        }
+      ],
+      "files": [
+        [
+          "input",
+          "file 644 \"…300004 bytes, sha256 7e0c3cbc7c0128027dc3d48a5fe75ed3638de1d1d574653323f482feaaddf506\""
+        ]
+      ]
+    },
+    {
+      "name": "quit with a requested status",
+      "definition": "a6e2e0b12c18555becd55bc243e75006d835eee16f3fa7bc7f32be72e28b8e97",
+      "run": [
+        {
+          "argv": ["sed", "2q17"],
+          "status": 17,
+          "stdout": "one\ntwo\n",
+          "stderr": ""
+        }
+      ],
+      "files": []
+    },
+    {
+      "name": "syntax errors and a missing script",
+      "definition": "ce4fa71e7bfd74e04347fa9f851450c21bd769eaae6b4f079c508e362812c074",
+      "run": [
+        {
+          "argv": ["sed", "s/abc/"],
+          "status": 1,
+          "stdout": "",
+          "stderr": "/usr/bin/sed: -e expression #1, char 6: unterminated `s' command\n"
+        },
+        {
+          "argv": ["sed", "/[/p"],
+          "status": 1,
+          "stdout": "",
+          "stderr": "/usr/bin/sed: -e expression #1, char 4: unterminated address regex\n"
+        },
+        {
+          "argv": ["sed", "-f", "absent"],
+          "status": 4,
+          "stdout": "",
+          "stderr": "/usr/bin/sed: couldn't open file absent: No such file or directory\n"
+        }
+      ],
+      "files": []
+    },
+    {
+      "name": "sandbox rejects command execution and file writes",
+      "definition": "abb688fbb34a6369a44448f447d10f58caf5f2d9f2997f50b09467543210db03",
+      "run": [
+        {
+          "argv": ["sed", "--sandbox", "e echo unsafe"],
+          "status": 1,
+          "stdout": "",
+          "stderr": "/usr/bin/sed: -e expression #1, char 1: e/r/w commands disabled in sandbox mode\n"
+        },
+        {
+          "argv": ["sed", "--sandbox", "w result"],
+          "status": 1,
+          "stdout": "",
+          "stderr": "/usr/bin/sed: -e expression #1, char 1: e/r/w commands disabled in sandbox mode\n"
+        }
+      ],
+      "files": []
+    }
+  ]
+}

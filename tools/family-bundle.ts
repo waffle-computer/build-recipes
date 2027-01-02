@@ -26,6 +26,7 @@ import {
   assertCanonicalLogicalPath,
   type PreparedReceipt,
 } from "./program-admission.ts"
+import { systemLibrary } from "./notices/library-notices.ts"
 import { SPDX_CLOSURE_SCHEMA, SPDX_COMPONENT_ROLE } from "./program-license-closure.ts"
 import { normalizeUpstreamLicenseLabel } from "./program-spdx.ts"
 import {
@@ -542,10 +543,9 @@ function verifySpdxClosureBindings(
   verifySpdxUpstreamComponents(spdx.components, expectedFamily, repoRoot)
   const hasWasm = Array.from(publicByName.keys()).some((filename) => filename.endsWith(".wasm"))
   if (hasWasm) {
-    const libcComponent = spdx.components.find(
-      (component) => component.role === SPDX_COMPONENT_ROLE.WASI_LIBC,
-    )
-    assert.ok(libcComponent, `Family bundle ${expectedFamily} SPDX closure missing wasi-libc`)
+    const library = systemLibrary(expectedFamily)
+    const component = spdx.components.find(({ role }) => role === library)
+    assert.ok(component, `Family bundle ${expectedFamily} SPDX closure missing ${library}`)
   }
 
   assert.ok(Array.isArray(spdx.artifacts), `SPDX closure missing artifacts array`)

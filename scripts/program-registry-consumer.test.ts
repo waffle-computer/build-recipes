@@ -12,11 +12,13 @@ import {
 } from "../tools/browser/recording-page-fixture.ts"
 import { describePayloadArchive } from "../tools/payloads/archive.ts"
 import {
+  BASE_FAMILIES,
   BROWSER_ENGINE,
   FAMILY,
   MEDIA_TYPES,
   PYTHON_STDLIB_PAYLOAD,
   RELEASE_SCHEMA_VERSION,
+  SHELL_FAMILIES,
   type ReleasePayload,
 } from "../tools/release-schema.ts"
 import {
@@ -153,13 +155,21 @@ async function runViteConsumerBuildCheck(): Promise<void> {
   }
 }
 
+/** All that the browser reader checks in a catalog. */
+const MINIMAL_CATALOG = {
+  schema: RELEASE_SCHEMA_VERSION,
+  baseFamilies: BASE_FAMILIES,
+  shellFamilies: SHELL_FAMILIES,
+  families: [],
+}
+
+function encodeCatalog(catalog: unknown): Uint8Array {
+  return new TextEncoder().encode(JSON.stringify(catalog))
+}
+
 describe("program-registry-consumer Vite build and verification", () => {
   test("verifies catalog SHA-256 before parsing and rejects tampered bytes or schema drift", async () => {
-    const validCatalog = JSON.stringify({
-      schema: RELEASE_SCHEMA_VERSION,
-      families: [],
-    })
-    const bytes = new TextEncoder().encode(validCatalog)
+    const bytes = encodeCatalog(MINIMAL_CATALOG)
     const digest = sha256Hex(bytes)
 
     const parsed = await verifyAndParseCatalogBytes(bytes, digest)
@@ -172,12 +182,30 @@ describe("program-registry-consumer Vite build and verification", () => {
       /Catalog SHA-256 mismatch before parse/,
     )
 
-    const wrongSchema = new TextEncoder().encode(JSON.stringify({ schema: "wrong/1" }))
+    const wrongSchema = encodeCatalog({ ...MINIMAL_CATALOG, schema: "wrong/1" })
     await assert.rejects(
       verifyAndParseCatalogBytes(wrongSchema, sha256Hex(wrongSchema)),
-      /Unexpected catalog schema/,
+      /Unsupported release catalog version "wrong\/1"/,
     )
   })
+
+  for (const group of ["baseFamilies", "shellFamilies"] as const) {
+    test(`refuses a catalog with the right digest and missing or wrong ${group}`, async () => {
+      const families = MINIMAL_CATALOG[group]
+      const missing = encodeCatalog({ ...MINIMAL_CATALOG, [group]: undefined })
+      await assert.rejects(
+        verifyAndParseCatalogBytes(missing, sha256Hex(missing)),
+        new RegExp(`${group} must be an array`),
+      )
+      for (const wrong of [[], families.slice(1), families.concat(FAMILY.JQ)]) {
+        const bytes = encodeCatalog({ ...MINIMAL_CATALOG, [group]: wrong })
+        await assert.rejects(
+          verifyAndParseCatalogBytes(bytes, sha256Hex(bytes)),
+          new RegExp(`${group} must be exactly`),
+        )
+      }
+    })
+  }
 
   test("verifies raw wasm without Brotli and verifies encoded + decoded gzip companion digests", async () => {
     const raw = new Uint8Array([0x00, 0x61, 0x73, 0x6d, 0x01, 0x00, 0x00, 0x00])

@@ -19,7 +19,6 @@ import {
   releaseDownload,
   runtimeBuildInputs,
   stageProgram,
-  wasiBuildConfiguration,
   wasiSysrootCommand,
   WASI_THREADS_TARGET,
   type WasiBuildRecipe,
@@ -31,6 +30,7 @@ import {
   verifyLinkedInventoryArtifacts,
 } from "../../../tools/linked-artifacts.ts"
 import { familyUpstream, verifyCompiledNotices } from "../../../tools/notices/compiled-sources.ts"
+import { programBuildConfiguration } from "../../../tools/threads/program-stack.ts"
 import { FAMILY, GIT_PROGRAM_ID } from "../../../tools/release-schema.ts"
 import { readPinnedUpstreamArchive } from "../../../tools/runtime-bootstrap.ts"
 import {
@@ -56,7 +56,6 @@ const gitRoute = findLinkedRoute("git-wasi", "git", WASI_THREADS_TARGET)!
 export const gitStartupRouteId = gitRoute.id
 
 const MAX_MEMORY_BYTES = 268_435_456
-const STACK_SIZE_BYTES = 1_048_576
 const BUILD_PARALLELISM = "8"
 const DEFAULT_TIMEOUT_SECONDS = 600
 const DOWNLOAD_TIMEOUT_MS = 180_000
@@ -242,9 +241,7 @@ const COMMON_GIT_MAKE_KNOBS: readonly string[] = [
 const WASI_GIT_MAKE_KNOBS: readonly string[] = COMMON_GIT_MAKE_KNOBS.concat([
   "NO_MMAP = YesPlease",
   "NO_REGEX = NeedsStartEnd",
-  "NO_UNIX_SOCKETS = YesPlease",
   "NO_IPV6 = YesPlease",
-  "NO_SETITIMER = YesPlease",
   "NO_INITGROUPS = YesPlease",
   "HAVE_DEV_TTY = YesPlease",
   "HAVE_CLOCK_GETTIME = YesPlease",
@@ -294,7 +291,6 @@ export function formatWasiConfigMak(options: {
     .concat(options.cFlags)
     .join(" ")
   const ldflags = [
-    `-Wl,-z,stack-size=${STACK_SIZE_BYTES}`,
     `-L${options.zlibLibDir}`,
     `-Wl,--import-memory,--shared-memory,--export-memory,--max-memory=${MAX_MEMORY_BYTES}`,
     "-lwasi-emulated-process-clocks",
@@ -376,6 +372,7 @@ export async function buildWasiGit(options: GitWasiBuildOptions = {}): Promise<{
   readonly sysroot: string
   readonly processObject: string
   readonly forkObject: string
+  readonly socketsObject: string
   readonly linker: string
 }> {
   const recipe = options.recipe ?? gitWasiRecipe
@@ -384,9 +381,10 @@ export async function buildWasiGit(options: GitWasiBuildOptions = {}): Promise<{
   const execute = options.execute ?? executeBounded
   const verify = options.verify ?? defaultVerifyWasiGit
   const gitSource = options.gitSourceDir ?? gitUpstreamDir
-  const config = wasiBuildConfiguration(recipe, {
+  const config = programBuildConfiguration(recipe, {
     profile: true,
     forkProfile: gitRoute.forkProfile,
+    sockets: true,
   })
   const [sysrootCmd, sysrootArgs] = wasiSysrootCommand(recipe)
   execute(sysrootCmd, sysrootArgs, recipe.root)
@@ -431,6 +429,7 @@ export async function buildWasiGit(options: GitWasiBuildOptions = {}): Promise<{
       sysroot: config.sysroot,
       processObject: config.processObject,
       forkObject: config.forkObject,
+      socketsObject: config.socketsObject,
       linker: config.linker,
     }
   } finally {
@@ -476,6 +475,7 @@ export async function stageGitWasi(built: Awaited<ReturnType<typeof buildWasiGit
     ),
     processObjectSha256: sha256Hex(readFileSync(built.processObject)),
     forkObjectSha256: sha256Hex(readFileSync(built.forkObject)),
+    socketsObjectSha256: sha256Hex(readFileSync(built.socketsObject)),
     raw: { bytes: raw.length, sha256: sha256Hex(raw) },
     final: { bytes: final.length, sha256: sha256Hex(final) },
     brotli: { bytes: brotli.length, sha256: sha256Hex(brotli) },

@@ -1,0 +1,17 @@
+{
+  "upstream": {
+    "name": "tree",
+    "version": "2.3.2",
+    "commit": "1a41b51bea1cec4109eb9f726370449b384b4576",
+    "spdx": "GPL-2.0-or-later AND LGPL-2.1-or-later",
+    "licenseSha256": "204d8eff92f95aac4df6c8122bc1505f468f3a901e5a4cc08940e0ede1938994",
+    "lgplSha256": "20e50fe7aae3e56378ebf0417d9de904f55a0e61e4df315333e632a4d3555d95",
+    "archive": {
+      "label": "tree 2.3.2",
+      "url": "https://codeload.github.com/Old-Man-Programmer/tree/tar.gz/1a41b51bea1cec4109eb9f726370449b384b4576",
+      "sha256": "615e21858dd995a2cbd98c1ed31b11dbbfd310f843af4d065cad38167ba6ea8e",
+      "bytes": 70888
+    },
+    "patches": []
+  }
+}

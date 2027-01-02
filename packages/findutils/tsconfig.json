@@ -1,7 +1,4 @@
 {
-  "extends": "../../tsconfig.json",
-  "compilerOptions": {
-    "noEmit": true
-  },
+  "extends": "../../tools/tsconfig.programs.json",
   "include": ["scripts/**/*.ts", "tests/**/*.ts"]
 }

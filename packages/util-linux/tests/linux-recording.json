@@ -1,0 +1,1031 @@
+{
+  "source": "fbd62a100ab7bb8746ba0661255c3c48185b1e9021507c624da01fbc696330ec",
+  "cases": [
+    {
+      "name": "column fills columns and rows of the given width",
+      "definition": "d9c746b8ec39cf0c704f3963eda59e37bac379f757eb69170358452ee25695e3",
+      "run": [
+        {
+          "argv": ["column", "words"],
+          "status": 0,
+          "stdout": "word0\t\tword64\t\tword256\t\tword576\t\tword1024\nword1\t\tword81\t\tword289\t\tword625\t\tword1089\nword4\t\tword100\t\tword324\t\tword676\t\tword1156\nword9\t\tword121\t\tword361\t\tword729\t\tword1225\nword16\t\tword144\t\tword400\t\tword784\t\tword1296\nword25\t\tword169\t\tword441\t\tword841\t\tword1369\nword36\t\tword196\t\tword484\t\tword900\t\tword1444\nword49\t\tword225\t\tword529\t\tword961\t\tword1521\n",
+          "stderr": ""
+        },
+        {
+          "argv": ["column", "-c", "40", "words"],
+          "status": 0,
+          "stdout": "word0\t\tword400\nword1\t\tword441\nword4\t\tword484\nword9\t\tword529\nword16\t\tword576\nword25\t\tword625\nword36\t\tword676\nword49\t\tword729\nword64\t\tword784\nword81\t\tword841\nword100\t\tword900\nword121\t\tword961\nword144\t\tword1024\nword169\t\tword1089\nword196\t\tword1156\nword225\t\tword1225\nword256\t\tword1296\nword289\t\tword1369\nword324\t\tword1444\nword361\t\tword1521\n",
+          "stderr": ""
+        },
+        {
+          "argv": ["column", "-x", "-c", "40", "words"],
+          "status": 0,
+          "stdout": "word0\t\tword1\nword4\t\tword9\nword16\t\tword25\nword36\t\tword49\nword64\t\tword81\nword100\t\tword121\nword144\t\tword169\nword196\t\tword225\nword256\t\tword289\nword324\t\tword361\nword400\t\tword441\nword484\t\tword529\nword576\t\tword625\nword676\t\tword729\nword784\t\tword841\nword900\t\tword961\nword1024\tword1089\nword1156\tword1225\nword1296\tword1369\nword1444\tword1521\n",
+          "stderr": ""
+        },
+        {
+          "argv": ["column", "-S", "3", "-c", "40", "words"],
+          "status": 0,
+          "stdout": "word0      word196    word784\nword1      word225    word841\nword4      word256    word900\nword9      word289    word961\nword16     word324    word1024\nword25     word361    word1089\nword36     word400    word1156\nword49     word441    word1225\nword64     word484    word1296\nword81     word529    word1369\nword100    word576    word1444\nword121    word625    word1521\nword144    word676\nword169    word729\n",
+          "stderr": ""
+        },
+        {
+          "argv": ["column", "-x", "-S", "1", "-c", "100", "words"],
+          "status": 0,
+          "stdout": "word0    word1    word4    word9    word16   word25   word36   word49   word64   word81   word100\nword121  word144  word169  word196  word225  word256  word289  word324  word361  word400  word441\nword484  word529  word576  word625  word676  word729  word784  word841  word900  word961  word1024\nword1089 word1156 word1225 word1296 word1369 word1444 word1521\n",
+          "stderr": ""
+        },
+        {
+          "argv": ["column", "-c", "3", "words"],
+          "status": 0,
+          "stdout": "word0\nword1\nword4\nword9\nword16\nword25\nword36\nword49\nword64\nword81\nword100\nword121\nword144\nword169\nword196\nword225\nword256\nword289\nword324\nword361\nword400\nword441\nword484\nword529\nword576\nword625\nword676\nword729\nword784\nword841\nword900\nword961\nword1024\nword1089\nword1156\nword1225\nword1296\nword1369\nword1444\nword1521\n",
+          "stderr": ""
+        },
+        {
+          "argv": ["column", "-c", "unlimited", "words"],
+          "status": 0,
+          "stdout": "word0\nword1\nword4\nword9\nword16\nword25\nword36\nword49\nword64\nword81\nword100\nword121\nword144\nword169\nword196\nword225\nword256\nword289\nword324\nword361\nword400\nword441\nword484\nword529\nword576\nword625\nword676\nword729\nword784\nword841\nword900\nword961\nword1024\nword1089\nword1156\nword1225\nword1296\nword1369\nword1444\nword1521\n",
+          "stderr": ""
+        }
+      ],
+      "files": [
+        [
+          "words",
+          "file 644 time 1767323045000000000 \"word0\\nword1\\nword4\\nword9\\nword16\\nword25\\nword36\\nword49\\nword64\\nword81\\nword100\\nword121\\nword144\\nword169\\nword196\\nword225\\nword256\\nword289\\nword324\\nword361\\nword400\\nword441\\nword484\\nword529\\nword576\\nword625\\nword676\\nword729\\nword784\\nword841\\nword900\\nword961\\nword1024\\nword1089\\nword1156\\nword1225\\nword1296\\nword1369\\nword1444\\nword1521\\n\""
+        ]
+      ]
+    },
+    {
+      "name": "column takes the width from COLUMNS",
+      "definition": "0be3d6345ab6df263315987d6ef811c4f62beec19fedeb89247da81c827c3e0a",
+      "run": [
+        {
+          "argv": ["column", "words"],
+          "status": 0,
+          "stdout": "word0\nword1\nword4\nword9\nword16\nword25\nword36\nword49\nword64\nword81\nword100\nword121\nword144\nword169\nword196\nword225\nword256\nword289\nword324\nword361\nword400\nword441\nword484\nword529\nword576\nword625\nword676\nword729\nword784\nword841\nword900\nword961\nword1024\nword1089\nword1156\nword1225\nword1296\nword1369\nword1444\nword1521\n",
+          "stderr": ""
+        },
+        {
+          "argv": ["column", "words"],
+          "status": 0,
+          "stdout": "word0\t\tword16\t\tword64\t\tword144\t\tword256\t\tword400\t\tword576\t\tword784\t\tword1024\tword1296\nword1\t\tword25\t\tword81\t\tword169\t\tword289\t\tword441\t\tword625\t\tword841\t\tword1089\tword1369\nword4\t\tword36\t\tword100\t\tword196\t\tword324\t\tword484\t\tword676\t\tword900\t\tword1156\tword1444\nword9\t\tword49\t\tword121\t\tword225\t\tword361\t\tword529\t\tword729\t\tword961\t\tword1225\tword1521\n",
+          "stderr": ""
+        },
+        {
+          "argv": ["column", "words"],
+          "status": 0,
+          "stdout": "word0\t\tword64\t\tword256\t\tword576\t\tword1024\nword1\t\tword81\t\tword289\t\tword625\t\tword1089\nword4\t\tword100\t\tword324\t\tword676\t\tword1156\nword9\t\tword121\t\tword361\t\tword729\t\tword1225\nword16\t\tword144\t\tword400\t\tword784\t\tword1296\nword25\t\tword169\t\tword441\t\tword841\t\tword1369\nword36\t\tword196\t\tword484\t\tword900\t\tword1444\nword49\t\tword225\t\tword529\t\tword961\t\tword1521\n",
+          "stderr": ""
+        },
+        {
+          "argv": ["column", "-c", "50", "words"],
+          "status": 0,
+          "stdout": "word0\t\tword196\t\tword784\nword1\t\tword225\t\tword841\nword4\t\tword256\t\tword900\nword9\t\tword289\t\tword961\nword16\t\tword324\t\tword1024\nword25\t\tword361\t\tword1089\nword36\t\tword400\t\tword1156\nword49\t\tword441\t\tword1225\nword64\t\tword484\t\tword1296\nword81\t\tword529\t\tword1369\nword100\t\tword576\t\tword1444\nword121\t\tword625\t\tword1521\nword144\t\tword676\nword169\t\tword729\n",
+          "stderr": ""
+        },
+        {
+          "argv": ["column", "-t", "-N", "NAME,COUNT,TEXT", "-l", "3", "-T", "TEXT", "wide"],
+          "status": 0,
+          "stdout": "NAME   COUNT  TEXT\nalpha  100    The first description \nbeta   2      Short\ngamma  30     Another description th\n",
+          "stderr": ""
+        },
+        {
+          "argv": ["column", "-t", "-N", "NAME,COUNT,TEXT", "-l", "3", "-W", "TEXT", "wide"],
+          "status": 0,
+          "stdout": "NAME   COUNT  TEXT\nalpha  100    The first description \n              goes on for quite a wh\n              ile without saying muc\n              h\nbeta   2      Short\ngamma  30     Another description th\n              at a narrow terminal h\n              as no room for at all\n",
+          "stderr": ""
+        },
+        {
+          "argv": ["column", "-t", "-N", "NAME,COUNT,TEXT", "-l", "3", "-W", "TEXT", "wide"],
+          "status": 0,
+          "stdout": "NAME   COUNT  TEXT\nalpha  100    The first description goes on for quite a while without saying much\nbeta   2      Short\ngamma  30     Another description that a narrow terminal has no room for at all\n",
+          "stderr": ""
+        }
+      ],
+      "files": [
+        [
+          "wide",
+          "file 644 time 1767323045000000000 \"alpha 100 The first description goes on for quite a while without saying much\\nbeta 2 Short\\ngamma 30 Another description that a narrow terminal has no room for at all\\n\""
+        ],
+        [
+          "words",
+          "file 644 time 1767323045000000000 \"word0\\nword1\\nword4\\nword9\\nword16\\nword25\\nword36\\nword49\\nword64\\nword81\\nword100\\nword121\\nword144\\nword169\\nword196\\nword225\\nword256\\nword289\\nword324\\nword361\\nword400\\nword441\\nword484\\nword529\\nword576\\nword625\\nword676\\nword729\\nword784\\nword841\\nword900\\nword961\\nword1024\\nword1089\\nword1156\\nword1225\\nword1296\\nword1369\\nword1444\\nword1521\\n\""
+        ]
+      ]
+    },
+    {
+      "name": "column makes tables",
+      "definition": "8198c7d0bc2df7ff1dd39432d9a25ce9041f7cf7dd2860b444d39bf74123ed60",
+      "run": [
+        {
+          "argv": ["column", "-t", "people"],
+          "status": 0,
+          "stdout": "id   name    city\n1    Ada     London\n22   Grace   NewYork\n333  Edsger  Rotterdam\n",
+          "stderr": ""
+        },
+        {
+          "argv": ["column", "--table", "--output-separator", " | ", "people"],
+          "status": 0,
+          "stdout": "id  | name   | city\n1   | Ada    | London\n22  | Grace  | NewYork\n333 | Edsger | Rotterdam\n",
+          "stderr": ""
+        },
+        {
+          "argv": ["column", "-t", "-s", ",", "people.csv"],
+          "status": 0,
+          "stdout": "id  name             city\n1   Ada              London\n22  Grace Hopper  x  \n                     \n",
+          "stderr": ""
+        },
+        {
+          "argv": ["column", "-t", "-s", ",r", "-o", "", "people.csv"],
+          "status": 0,
+          "stdout": "idname         city   \n1 Ada          London \n22G   ace Hoppe      x\n                      \n",
+          "stderr": ""
+        },
+        {
+          "argv": ["column", "-t"],
+          "status": 0,
+          "stdout": "a  b  c\nd  e  \nf     \n",
+          "stderr": ""
+        },
+        {
+          "argv": ["column", "-t", "-L"],
+          "status": 0,
+          "stdout": "a  b\n   \nc  d\n",
+          "stderr": ""
+        },
+        {
+          "argv": ["column", "-t", "people", "people"],
+          "status": 0,
+          "stdout": "id   name    city\n1    Ada     London\n22   Grace   NewYork\n333  Edsger  Rotterdam\nid   name    city\n1    Ada     London\n22   Grace   NewYork\n333  Edsger  Rotterdam\n",
+          "stderr": ""
+        },
+        {
+          "argv": ["column", "-tK", "people"],
+          "status": 0,
+          "stdout": "id   name    city\n1    Ada     London\n22   Grace   NewYork\n333  Edsger  Rotterdam\n",
+          "stderr": ""
+        },
+        {
+          "argv": ["column", "-t", "-l", "2", "people"],
+          "status": 0,
+          "stdout": "id   name city\n1    Ada London\n22   Grace NewYork\n333  Edsger Rotterdam\n",
+          "stderr": ""
+        }
+      ],
+      "files": [
+        [
+          "people",
+          "file 644 time 1767323045000000000 \"id name city\\n1 Ada London\\n22 Grace NewYork\\n333 Edsger Rotterdam\\n\""
+        ],
+        [
+          "people.csv",
+          "file 644 time 1767323045000000000 \"id,name,,city\\n1,Ada,,London\\n22,Grace Hopper,x,\\n,,,\\n\""
+        ]
+      ]
+    },
+    {
+      "name": "column names, hides, orders and aligns columns",
+      "definition": "7449d7da05b989e308d5797a3e49045a144a3a85732fad9292ef976d2c6d843f",
+      "run": [
+        {
+          "argv": ["column", "-t", "-N", "A,B,C", "people"],
+          "status": 0,
+          "stdout": "A    B       C\nid   name    city\n1    Ada     London\n22   Grace   NewYork\n333  Edsger  Rotterdam\n",
+          "stderr": ""
+        },
+        {
+          "argv": ["column", "-t", "-d", "-N", "A,B,C", "people"],
+          "status": 0,
+          "stdout": "id   name    city\n1    Ada     London\n22   Grace   NewYork\n333  Edsger  Rotterdam\n",
+          "stderr": ""
+        },
+        {
+          "argv": ["column", "-t", "-N", "A,B,C", "-H", "B", "-R", "1,C", "people"],
+          "status": 0,
+          "stdout": "  A          C\n id       city\n  1     London\n 22    NewYork\n333  Rotterdam\n",
+          "stderr": ""
+        },
+        {
+          "argv": ["column", "-t", "-N", "A,B", "-H", "-", "people"],
+          "status": 0,
+          "stdout": "A    B\nid   name\n1    Ada\n22   Grace\n333  Edsger\n",
+          "stderr": ""
+        },
+        {
+          "argv": ["column", "-t", "-N", "A,B,C", "-O", "C,A", "people"],
+          "status": 0,
+          "stdout": "C          A    B\ncity       id   name\nLondon     1    Ada\nNewYork    22   Grace\nRotterdam  333  Edsger\n",
+          "stderr": ""
+        },
+        {
+          "argv": ["column", "-t", "-R", "-1", "people"],
+          "status": 0,
+          "stdout": "id   name         city\n1    Ada        London\n22   Grace     NewYork\n333  Edsger  Rotterdam\n",
+          "stderr": ""
+        },
+        {
+          "argv": ["column", "-t", "-m", "-c", "60", "-R", "2-3", "people"],
+          "status": 0,
+          "stdout": "id                              name                    city\n1                                Ada                  London\n22                             Grace                 NewYork\n333                           Edsger               Rotterdam\n",
+          "stderr": ""
+        },
+        {
+          "argv": [
+            "column",
+            "-t",
+            "-N",
+            "NAME,COUNT,TEXT",
+            "-l",
+            "3",
+            "-E",
+            "TEXT",
+            "-c",
+            "40",
+            "wide"
+          ],
+          "status": 0,
+          "stdout": "NAME   COUNT  TEXT\nalpha  100    The first description goes on for quite a while without saying much\nbeta   2      Short\ngamma  30     Another description that a narrow terminal has no room for at all\n",
+          "stderr": ""
+        },
+        {
+          "argv": [
+            "column",
+            "-t",
+            "-C",
+            "name=A,width=6,right",
+            "-C",
+            "name=B,trunc",
+            "-C",
+            "name=C",
+            "people"
+          ],
+          "status": 0,
+          "stdout": "     A  B       C\n    id  name    city\n     1  Ada     London\n    22  Grace   NewYork\n   333  Edsger  Rotterdam\n",
+          "stderr": ""
+        },
+        {
+          "argv": ["column", "-t", "-W", "2", "--wrap-separator", "|", "-s", ":"],
+          "status": 0,
+          "stdout": "a  b  e\n   c  \n   d  \nf  g  h\n",
+          "stderr": ""
+        },
+        {
+          "argv": [
+            "column",
+            "-t",
+            "--color=always",
+            "-C",
+            "name=A,color=red",
+            "-C",
+            "name=B",
+            "people"
+          ],
+          "status": 0,
+          "stdout": "\u001b[31mA  \u001b[0m  B       \n\u001b[31mid \u001b[0m  name    city\n\u001b[31m1  \u001b[0m  Ada     London\n\u001b[31m22 \u001b[0m  Grace   NewYork\n\u001b[31m333\u001b[0m  Edsger  Rotterdam\n",
+          "stderr": ""
+        }
+      ],
+      "files": [
+        [
+          "people",
+          "file 644 time 1767323045000000000 \"id name city\\n1 Ada London\\n22 Grace NewYork\\n333 Edsger Rotterdam\\n\""
+        ],
+        [
+          "wide",
+          "file 644 time 1767323045000000000 \"alpha 100 The first description goes on for quite a while without saying much\\nbeta 2 Short\\ngamma 30 Another description that a narrow terminal has no room for at all\\n\""
+        ]
+      ]
+    },
+    {
+      "name": "column writes JSON",
+      "definition": "9a7488225df66b0cb6c7c5f05a936c326fc2ae7aca114012fdb9e7fbd1a49366",
+      "run": [
+        {
+          "argv": ["column", "-J", "-n", "people", "-N", "id,name,city", "people"],
+          "status": 0,
+          "stdout": "{\n   \"people\": [\n      {\n         \"id\": \"id\",\n         \"name\": \"name\",\n         \"city\": \"city\"\n      },{\n         \"id\": \"1\",\n         \"name\": \"Ada\",\n         \"city\": \"London\"\n      },{\n         \"id\": \"22\",\n         \"name\": \"Grace\",\n         \"city\": \"NewYork\"\n      },{\n         \"id\": \"333\",\n         \"name\": \"Edsger\",\n         \"city\": \"Rotterdam\"\n      }\n   ]\n}\n",
+          "stderr": ""
+        },
+        {
+          "argv": ["column", "-J", "-N", "first,second", "awkward"],
+          "status": 0,
+          "stdout": "{\n   \"table\": [\n      {\n         \"first\": \"quote\\\"\",\n         \"second\": \"back\\\\slash\"\n      },{\n         \"first\": \"tab\\u0001\",\n         \"second\": \"bell\\u0007\"\n      },{\n         \"first\": \"snowâ\",\n         \"second\": \"æ¥æ¬\"\n      }\n   ]\n}\n",
+          "stderr": ""
+        },
+        {
+          "argv": [
+            "column",
+            "-J",
+            "-C",
+            "name=id,json=number",
+            "-C",
+            "name=name",
+            "-C",
+            "name=city"
+          ],
+          "status": 0,
+          "stdout": "{\n   \"table\": [\n      {\n         \"id\": 1,\n         \"name\": \"Ada\",\n         \"city\": \"London\"\n      },{\n         \"id\": 2,\n         \"name\": \"Grace\",\n         \"city\": null\n      }\n   ]\n}\n",
+          "stderr": ""
+        },
+        {
+          "argv": ["column", "-JK", "people"],
+          "status": 0,
+          "stdout": "{\"id\":\"1\",\"name\":\"Ada\",\"city\":\"London\"}\n{\"id\":\"22\",\"name\":\"Grace\",\"city\":\"NewYork\"}\n{\"id\":\"333\",\"name\":\"Edsger\",\"city\":\"Rotterdam\"}\n",
+          "stderr": ""
+        },
+        {
+          "argv": ["column", "-JK", "people"],
+          "status": 0,
+          "stdout": "{\"table\":[\n{\"id\":\"1\",\"name\":\"Ada\",\"city\":\"London\"},\n{\"id\":\"22\",\"name\":\"Grace\",\"city\":\"NewYork\"},\n{\"id\":\"333\",\"name\":\"Edsger\",\"city\":\"Rotterdam\"}\n]}\n",
+          "stderr": ""
+        },
+        {
+          "argv": ["column", "-J", "people"],
+          "status": 1,
+          "stdout": "",
+          "stderr": "column: option --table-columns or --table-column required for --json\n"
+        },
+        {
+          "argv": ["column", "-J", "-N", "id", "people"],
+          "status": 1,
+          "stdout": "",
+          "stderr": "column: line 2: for JSON the name of the column 2 is required\n"
+        }
+      ],
+      "files": [
+        [
+          "awkward",
+          "file 644 time 1767323045000000000 \"quote\\\" back\\\\slash\\ntab\\u0001 bell\\u0007\\nsnowâ æ¥æ¬\\n\""
+        ],
+        [
+          "people",
+          "file 644 time 1767323045000000000 \"id name city\\n1 Ada London\\n22 Grace NewYork\\n333 Edsger Rotterdam\\n\""
+        ]
+      ]
+    },
+    {
+      "name": "column draws trees",
+      "definition": "b7206e08b857ccc43a214692164ba8e8893e594879a9f04109decf38f9f6c027",
+      "run": [
+        {
+          "argv": [
+            "column",
+            "-t",
+            "-N",
+            "PID,PPID,NAME,COMMAND",
+            "-l",
+            "4",
+            "-r",
+            "NAME",
+            "-i",
+            "PID",
+            "-p",
+            "PPID",
+            "-O",
+            "NAME,PID,COMMAND",
+            "-H",
+            "PPID",
+            "processes"
+          ],
+          "status": 0,
+          "stdout": "NAME      PID  COMMAND\ninit      1    /sbin/init\n|-login   2    login -- user\n| |-bash  3    -bash\n| `-vi    7    vi notes\n`-cron    4    crond -f\n",
+          "stderr": ""
+        },
+        {
+          "argv": [
+            "column",
+            "-t",
+            "-N",
+            "PID,PPID,NAME,COMMAND",
+            "-l",
+            "4",
+            "-r",
+            "NAME",
+            "-i",
+            "PID",
+            "-p",
+            "PPID",
+            "-O",
+            "NAME,PID,COMMAND",
+            "-H",
+            "PPID",
+            "processes"
+          ],
+          "status": 0,
+          "stdout": "NAME      PID  COMMAND\ninit      1    /sbin/init\nââlogin   2    login -- user\nâ ââbash  3    -bash\nâ ââvi    7    vi notes\nââcron    4    crond -f\n",
+          "stderr": ""
+        },
+        {
+          "argv": [
+            "column",
+            "-J",
+            "-N",
+            "PID,PPID,NAME,COMMAND",
+            "-l",
+            "4",
+            "-r",
+            "NAME",
+            "-i",
+            "PID",
+            "-p",
+            "PPID",
+            "-O",
+            "NAME,PID,COMMAND",
+            "-H",
+            "PPID",
+            "processes"
+          ],
+          "status": 0,
+          "stdout": "{\n   \"table\": [\n      {\n         \"name\": \"init\",\n         \"pid\": \"1\",\n         \"command\": \"/sbin/init\",\n         \"children\": [\n            {\n               \"name\": \"login\",\n               \"pid\": \"2\",\n               \"command\": \"login -- user\",\n               \"children\": [\n                  {\n                     \"name\": \"bash\",\n                     \"pid\": \"3\",\n                     \"command\": \"-bash\"\n                  },{\n                     \"name\": \"vi\",\n                     \"pid\": \"7\",\n                     \"command\": \"vi notes\"\n                  }\n               ]\n            },{\n               \"name\": \"cron\",\n               \"pid\": \"4\",\n               \"command\": \"crond -f\"\n            }\n         ]\n      }\n   ]\n}\n",
+          "stderr": ""
+        },
+        {
+          "argv": [
+            "column",
+            "-t",
+            "-N",
+            "PID,PPID,NAME,COMMAND",
+            "-l",
+            "4",
+            "-r",
+            "NAME",
+            "-i",
+            "PID",
+            "-p",
+            "PPID",
+            "-O",
+            "NAME,PID,COMMAND",
+            "-H",
+            "PPID",
+            "loop"
+          ],
+          "status": 0,
+          "stdout": "NAME  PID  COMMAND\na     1    x\n`-b   2    y\nc     3    z\n",
+          "stderr": ""
+        },
+        {
+          "argv": [
+            "column",
+            "-t",
+            "-N",
+            "PID,PPID,NAME,COMMAND",
+            "-l",
+            "4",
+            "-r",
+            "NAME",
+            "processes"
+          ],
+          "status": 1,
+          "stdout": "",
+          "stderr": "column: options --tree-id and --tree-parent are required for tree formatting\n"
+        },
+        {
+          "argv": [
+            "column",
+            "-t",
+            "-N",
+            "PID,PPID,NAME,COMMAND",
+            "-l",
+            "4",
+            "-r",
+            "NAME",
+            "-i",
+            "PID",
+            "processes"
+          ],
+          "status": 1,
+          "stdout": "",
+          "stderr": "column: options --tree-id and --tree-parent are required for tree formatting\n"
+        }
+      ],
+      "files": [
+        ["loop", "file 644 time 1767323045000000000 \"1 2 a x\\n2 1 b y\\n3 3 c z\\n\""],
+        [
+          "processes",
+          "file 644 time 1767323045000000000 \"1 0 init /sbin/init\\n2 1 login login -- user\\n3 2 bash -bash\\n7 2 vi vi notes\\n4 1 cron crond -f\\n\""
+        ]
+      ]
+    },
+    {
+      "name": "column measures wide and combining characters",
+      "definition": "82f50e91009d2cf1ff34d27d803a392d74ccaf09bfdf40d33f89f8181870c8d4",
+      "run": [
+        {
+          "argv": ["column", "-t", "scripts"],
+          "status": 0,
+          "stdout": "naÃ¯ve   cafÃ©\næ¥æ¬èª  ãã­ã¹ã\nÐ¿Ð»ÑÑ    Ð¼Ð¸Ð½ÑÑ\neÌ       combining\níêµ­ì´  ë§\nplain   text\n",
+          "stderr": ""
+        },
+        {
+          "argv": ["column", "-t", "-o", "│", "scripts"],
+          "status": 0,
+          "stdout": "naÃ¯ve âcafÃ©\næ¥æ¬èªâãã­ã¹ã\nÐ¿Ð»ÑÑ  âÐ¼Ð¸Ð½ÑÑ\neÌ     âcombining\níêµ­ì´âë§\nplain âtext\n",
+          "stderr": ""
+        },
+        {
+          "argv": ["column", "-c", "40", "scripts"],
+          "status": 0,
+          "stdout": "naÃ¯ve cafÃ©\teÌ combining\næ¥æ¬èª ãã­ã¹ã\tíêµ­ì´ ë§\nÐ¿Ð»ÑÑ Ð¼Ð¸Ð½ÑÑ\tplain text\n",
+          "stderr": ""
+        },
+        {
+          "argv": ["column", "-t", "-s", "本é", "scripts"],
+          "status": 0,
+          "stdout": "naÃ¯ve caf    \næ¥           èª ãã­ã¹ã\nÐ¿Ð»ÑÑ Ð¼Ð¸Ð½ÑÑ   \neÌ combining  \níêµ­ì´ ë§    \nplain text   \n",
+          "stderr": ""
+        },
+        {
+          "argv": ["column", "-t", "-N", "名,B", "-T", "名", "-c", "9", "scripts"],
+          "status": 0,
+          "stdout": "å      B\nnaÃ¯ve   cafÃ©\næ¥æ¬èª  ãã­ã¹ã\nÐ¿Ð»ÑÑ    Ð¼Ð¸Ð½ÑÑ\neÌ       combining\níêµ­ì´  ë§\nplain   text\n",
+          "stderr": ""
+        },
+        {
+          "argv": ["column", "-t", "-N", "A,B", "-W", "B", "-c", "14", "scripts"],
+          "status": 0,
+          "stdout": "A       B\nnaÃ¯ve   cafÃ©\næ¥æ¬èª  ãã­ã¹\n        ã\nÐ¿Ð»ÑÑ    Ð¼Ð¸Ð½ÑÑ\neÌ       combin\n        ing\níêµ­ì´  ë§\nplain   text\n",
+          "stderr": ""
+        }
+      ],
+      "files": [
+        [
+          "scripts",
+          "file 644 time 1767323045000000000 \"naÃ¯ve cafÃ©\\næ¥æ¬èª ãã­ã¹ã\\nÐ¿Ð»ÑÑ Ð¼Ð¸Ð½ÑÑ\\neÌ combining\\níêµ­ì´ ë§\\nplain text\\n\""
+        ]
+      ]
+    },
+    {
+      "name": "column writes bytes that are no text as escapes",
+      "definition": "e429a574e9aa680f2ade518b512ee4f3a0a625890bacde57e959b17f7056a88b",
+      "run": [
+        {
+          "argv": ["column", "-t", "not-utf8"],
+          "status": 0,
+          "stdout": "a\\xff  b\n\\xc3   \\xe2\\x82\nok     \n",
+          "stderr": ""
+        },
+        {
+          "argv": ["column", "-c", "40", "not-utf8"],
+          "status": 0,
+          "stdout": "a\\xff b\t\tok\n\\xc3 \\xe2\\x82\n",
+          "stderr": ""
+        },
+        {
+          "argv": ["column", "-t", "every-byte"],
+          "status": 0,
+          "stdout": "\u000b\f\r\u000e\u000f\u0010\u0011\u0012\u0013\u0014\u0015\u0016\u0017\u0018\u0019\u001a\u001b\u001c\u001d\u001e\u001f  !\"#$%&'()*+,-./0123456789:;<=>?@ABCDEFGHIJKLMNOPQRSTUVWXYZ[\\]^_`abcdefghijklmnopqrstuvwxyz{|}~\\x80\\x81\\x82\\x83\\x84\\x85\\x86\\x87\\x88\\x89\\x8a\\x8b\\x8c\\x8d\\x8e\\x8f\\x90\\x91\\x92\\x93\\x94\\x95\\x96\\x97\\x98\\x99\\x9a\\x9b\\x9c\\x9d\\x9e\\x9f\\xa0\\xa1\\xa2\\xa3\\xa4\\xa5\\xa6\\xa7\\xa8\\xa9\\xaa\\xab\\xac\\xad\\xae\\xaf\\xb0\\xb1\\xb2\\xb3\\xb4\\xb5\\xb6\\xb7\\xb8\\xb9\\xba\\xbb\\xbc\\xbd\\xbe\\xbf\\xc0\\xc1\\xc2\\xc3\\xc4\\xc5\\xc6\\xc7\\xc8\\xc9\\xca\\xcb\\xcc\\xcd\\xce\\xcf\\xd0\\xd1\\xd2\\xd3\\xd4\\xd5\\xd6\\xd7\\xd8\\xd9\\xda\\xdb\\xdc\\xdd\\xde\\xdf\\xe0\\xe1\\xe2\\xe3\\xe4\\xe5\\xe6\\xe7\\xe8\\xe9\\xea\\xeb\\xec\\xed\\xee\\xef\\xf0\\xf1\\xf2\\xf3\\xf4\\xf5\\xf6\\xf7\\xf8\\xf9\\xfa\\xfb\\xfc\\xfd\\xfe\\xff\n",
+          "stderr": ""
+        },
+        {
+          "argv": ["column", "-J", "-N", "a,b,c,d,e", "-l", "5", "every-byte"],
+          "status": 0,
+          "stdout": "{\n   \"table\": [\n      {\n         \"a\": \"\\u000b\\f\\r\\u000e\\u000f\\u0010\\u0011\\u0012\\u0013\\u0014\\u0015\\u0016\\u0017\\u0018\\u0019\\u001a\\u001b\\u001c\\u001d\\u001e\\u001f\",\n         \"b\": \"!\\\"#$%&'()*+,-./0123456789:;<=>?@ABCDEFGHIJKLMNOPQRSTUVWXYZ[\\\\]^_`abcdefghijklmnopqrstuvwxyz{|}~\\\\x80\\\\x81\\\\x82\\\\x83\\\\x84\\\\x85\\\\x86\\\\x87\\\\x88\\\\x89\\\\x8a\\\\x8b\\\\x8c\\\\x8d\\\\x8e\\\\x8f\\\\x90\\\\x91\\\\x92\\\\x93\\\\x94\\\\x95\\\\x96\\\\x97\\\\x98\\\\x99\\\\x9a\\\\x9b\\\\x9c\\\\x9d\\\\x9e\\\\x9f\\\\xa0\\\\xa1\\\\xa2\\\\xa3\\\\xa4\\\\xa5\\\\xa6\\\\xa7\\\\xa8\\\\xa9\\\\xaa\\\\xab\\\\xac\\\\xad\\\\xae\\\\xaf\\\\xb0\\\\xb1\\\\xb2\\\\xb3\\\\xb4\\\\xb5\\\\xb6\\\\xb7\\\\xb8\\\\xb9\\\\xba\\\\xbb\\\\xbc\\\\xbd\\\\xbe\\\\xbf\\\\xc0\\\\xc1\\\\xc2\\\\xc3\\\\xc4\\\\xc5\\\\xc6\\\\xc7\\\\xc8\\\\xc9\\\\xca\\\\xcb\\\\xcc\\\\xcd\\\\xce\\\\xcf\\\\xd0\\\\xd1\\\\xd2\\\\xd3\\\\xd4\\\\xd5\\\\xd6\\\\xd7\\\\xd8\\\\xd9\\\\xda\\\\xdb\\\\xdc\\\\xdd\\\\xde\\\\xdf\\\\xe0\\\\xe1\\\\xe2\\\\xe3\\\\xe4\\\\xe5\\\\xe6\\\\xe7\\\\xe8\\\\xe9\\\\xea\\\\xeb\\\\xec\\\\xed\\\\xee\\\\xef\\\\xf0\\\\xf1\\\\xf2\\\\xf3\\\\xf4\\\\xf5\\\\xf6\\\\xf7\\\\xf8\\\\xf9\\\\xfa\\\\xfb\\\\xfc\\\\xfd\\\\xfe\\\\xff\",\n         \"c\": null,\n         \"d\": null,\n         \"e\": null\n      }\n   ]\n}\n",
+          "stderr": ""
+        }
+      ],
+      "files": [
+        [
+          "every-byte",
+          "file 644 time 1767323045000000000 \"\\u0000\\u0001\\u0002\\u0003\\u0004\\u0005\\u0006\\u0007\\b\\t\\n\\u000b\\f\\r\\u000e\\u000f\\u0010\\u0011\\u0012\\u0013\\u0014\\u0015\\u0016\\u0017\\u0018\\u0019\\u001a\\u001b\\u001c\\u001d\\u001e\\u001f !\\\"#$%&'()*+,-./0123456789:;<=>?@ABCDEFGHIJKLMNOPQRSTUVWXYZ[\\\\]^_`abcdefghijklmnopqrstuvwxyz{|}~ ¡¢£¤¥¦§¨©ª«¬­®¯°±²³´µ¶·¸¹º»¼½¾¿ÀÁÂÃÄÅÆÇÈÉÊËÌÍÎÏÐÑÒÓÔÕÖ×ØÙÚÛÜÝÞßàáâãäåæçèéêëìíîïðñòóôõö÷øùúûüýþÿ\""
+        ],
+        ["not-utf8", "file 644 time 1767323045000000000 \"aÿ b\\nÃ â\\nok\\n\""]
+      ]
+    },
+    {
+      "name": "column leaves the colors of its input out of the width",
+      "definition": "056db02e9ac6bd2a0bd4cf4757aa01e98228bfff168624ff21b6423406583849",
+      "run": [
+        {
+          "argv": ["column", "-c", "40"],
+          "status": 0,
+          "stdout": "\u001b[31mred\u001b[0m\tplain\t\u001b[1;32mgreen\u001b[0m\n",
+          "stderr": ""
+        },
+        {
+          "argv": ["column", "-t"],
+          "status": 0,
+          "stdout": "\u001b[31mred\u001b[0m    1\nplain  2\n",
+          "stderr": ""
+        }
+      ],
+      "files": []
+    },
+    {
+      "name": "column handles much input",
+      "definition": "6acc9b05d61d9cab242df16443220c7d706efcba641a2c15a330a092e6d5aad6",
+      "run": [
+        {
+          "argv": ["column", "-t", "large"],
+          "status": 0,
+          "stdout": "…254704 bytes, sha256 9ceb4eeb026e589e822d27943db3ae65d4281fc66af740b82af468243c02a117",
+          "stderr": ""
+        },
+        {
+          "argv": ["column", "-c", "132", "large"],
+          "status": 0,
+          "stdout": "…160457 bytes, sha256 e4b274798b0d13335de21141d4b60914385d5fbfa3a32bd81c3fa410178acb43",
+          "stderr": ""
+        },
+        {
+          "argv": ["column", "-J", "-N", "a,b,c", "large"],
+          "status": 0,
+          "stdout": "…453543 bytes, sha256 25ab8fcbb0841af967ab8857a258ad0239cd4dcfad6ad5b507367db1b8b503b5",
+          "stderr": ""
+        },
+        {
+          "argv": ["column", "-t", "long"],
+          "status": 0,
+          "stdout": "…690007 bytes, sha256 e8284fe1815204ac3bdd7d7d1071f37641938b0edfd2b64f74aa0df9a26ca4d3",
+          "stderr": ""
+        },
+        {
+          "argv": ["column", "-t"],
+          "status": 0,
+          "stdout": "…17995 bytes, sha256 8d9be17bd2b08c57df6d9b3900ade484ce480eb1ed649aef6b8758f774f706bd",
+          "stderr": ""
+        }
+      ],
+      "files": [
+        [
+          "large",
+          "file 644 time 1767323045000000000 \"…153514 bytes, sha256 323ce32a6e1708b3e7120dfd42edf882a4ba206651fff7a2825f1ade4d39902d\""
+        ],
+        [
+          "long",
+          "file 644 time 1767323045000000000 \"…390006 bytes, sha256 18e75493d906706cbd1cb9885281bbabceeac1e4406182b816a14549c2279c27\""
+        ]
+      ]
+    },
+    {
+      "name": "column with nothing to print",
+      "definition": "00159e2439d86d18b1a00b40bb901c2f00e8cb59d026326be238eb775d299537",
+      "run": [
+        {
+          "argv": ["column"],
+          "status": 0,
+          "stdout": "",
+          "stderr": ""
+        },
+        {
+          "argv": ["column", "-t", "empty"],
+          "status": 0,
+          "stdout": "",
+          "stderr": ""
+        },
+        {
+          "argv": ["column", "-J", "-N", "a", "empty"],
+          "status": 0,
+          "stdout": "",
+          "stderr": ""
+        },
+        {
+          "argv": ["column", "blank"],
+          "status": 0,
+          "stdout": "",
+          "stderr": ""
+        },
+        {
+          "argv": ["column", "-L", "blank"],
+          "status": 0,
+          "stdout": "\t\t\n",
+          "stderr": ""
+        },
+        {
+          "argv": ["column", "-t", "-N", "A,B", "empty"],
+          "status": 0,
+          "stdout": "",
+          "stderr": ""
+        }
+      ],
+      "files": [
+        ["blank", "file 644 time 1767323045000000000 \"\\n \\n\\t\\n\""],
+        ["empty", "file 644 time 1767323045000000000 \"\""]
+      ]
+    },
+    {
+      "name": "column names the file or the option that is wrong",
+      "definition": "767c8448bda216b6c737c7b3d69a8a456a416331f070c650c16bf4587b9adb40",
+      "run": [
+        {
+          "argv": ["column", "-t", "missing", "people"],
+          "status": 0,
+          "stdout": "id   name    city\n1    Ada     London\n22   Grace   NewYork\n333  Edsger  Rotterdam\n",
+          "stderr": "column: missing: No such file or directory\n"
+        },
+        {
+          "argv": ["column", "-t", "secret"],
+          "status": 1,
+          "stdout": "",
+          "stderr": "column: secret: Permission denied\n"
+        },
+        {
+          "argv": ["column", "folder"],
+          "status": 1,
+          "stdout": "",
+          "stderr": "column: read failed: Is a directory\n"
+        },
+        {
+          "argv": ["column", "-c", "wide", "people"],
+          "status": 1,
+          "stdout": "",
+          "stderr": "column: invalid columns argument: 'wide'\n"
+        },
+        {
+          "argv": ["column", "-S", "", "people"],
+          "status": 1,
+          "stdout": "",
+          "stderr": "column: invalid spaces argument: ''\n"
+        },
+        {
+          "argv": ["column", "-l", "0", "people"],
+          "status": 1,
+          "stdout": "",
+          "stderr": "column: columns limit must be greater than zero\n"
+        },
+        {
+          "argv": ["column", "-t", "-H", "NOPE", "people"],
+          "status": 1,
+          "stdout": "",
+          "stderr": "column: undefined column name 'NOPE'\n"
+        },
+        {
+          "argv": ["column", "-t", "-O", "9", "people"],
+          "status": 1,
+          "stdout": "",
+          "stderr": "column: undefined column name '9'\n"
+        },
+        {
+          "argv": ["column", "-t", "-x", "people"],
+          "status": 1,
+          "stdout": "",
+          "stderr": "column: options --table and --fillrows cannot be combined\n"
+        },
+        {
+          "argv": ["column", "-t", "-K", "-N", "A", "people"],
+          "status": 1,
+          "stdout": "",
+          "stderr": "column: options --table-header-as-columns and --table-columns cannot be combined\n"
+        },
+        {
+          "argv": ["column", "-N", "A", "people"],
+          "status": 1,
+          "stdout": "",
+          "stderr": "column: option --table required for all --table-*\n"
+        },
+        {
+          "argv": ["column", "--color=perhaps", "people"],
+          "status": 1,
+          "stdout": "",
+          "stderr": "column: unsupported color mode: perhaps\n"
+        },
+        {
+          "argv": ["column", "--nope"],
+          "status": 1,
+          "stdout": "",
+          "stderr": "/usr/bin/column: unrecognized option '--nope'\nTry 'column --help' for more information.\n"
+        }
+      ],
+      "files": [
+        ["folder", "directory 755 time 1767323045000000000"],
+        ["folder/file", "file 644 time 1767323045000000000 \"x\\n\""],
+        [
+          "people",
+          "file 644 time 1767323045000000000 \"id name city\\n1 Ada London\\n22 Grace NewYork\\n333 Edsger Rotterdam\\n\""
+        ],
+        ["secret", "file 0 time 1767323045000000000 \"x\\n\""]
+      ]
+    },
+    {
+      "name": "rev reverses each line",
+      "definition": "8ba82fa6701f632d51493d969b10416f1c04c741cb38cea7ac9ea993c1473ca7",
+      "run": [
+        {
+          "argv": ["rev", "words", "people"],
+          "status": 0,
+          "stdout": "0drow\n1drow\n4drow\n9drow\n61drow\n52drow\n63drow\n94drow\n46drow\n18drow\n001drow\n121drow\n441drow\n961drow\n691drow\n522drow\n652drow\n982drow\n423drow\n163drow\n004drow\n144drow\n484drow\n925drow\n675drow\n526drow\n676drow\n927drow\n487drow\n148drow\n009drow\n169drow\n4201drow\n9801drow\n6511drow\n5221drow\n6921drow\n9631drow\n4441drow\n1251drow\nytic eman di\nnodnoL adA 1\nkroYweN ecarG 22\nmadrettoR regsdE 333\n",
+          "stderr": ""
+        },
+        {
+          "argv": ["rev"],
+          "status": 0,
+          "stdout": "cba\n\n3 21\nenilwen on",
+          "stderr": ""
+        },
+        {
+          "argv": ["rev", "-0"],
+          "status": 0,
+          "stdout": "ba\u0000d\nc\u0000fe",
+          "stderr": ""
+        },
+        {
+          "argv": ["rev", "--zero", "words"],
+          "status": 0,
+          "stdout": "\n1251drow\n4441drow\n9631drow\n6921drow\n5221drow\n6511drow\n9801drow\n4201drow\n169drow\n009drow\n148drow\n487drow\n927drow\n676drow\n526drow\n675drow\n925drow\n484drow\n144drow\n004drow\n163drow\n423drow\n982drow\n652drow\n522drow\n691drow\n961drow\n441drow\n121drow\n001drow\n18drow\n46drow\n94drow\n63drow\n52drow\n61drow\n9drow\n4drow\n1drow\n0drow",
+          "stderr": ""
+        },
+        {
+          "argv": ["rev"],
+          "status": 0,
+          "stdout": "",
+          "stderr": ""
+        }
+      ],
+      "files": [
+        [
+          "people",
+          "file 644 time 1767323045000000000 \"id name city\\n1 Ada London\\n22 Grace NewYork\\n333 Edsger Rotterdam\\n\""
+        ],
+        [
+          "words",
+          "file 644 time 1767323045000000000 \"word0\\nword1\\nword4\\nword9\\nword16\\nword25\\nword36\\nword49\\nword64\\nword81\\nword100\\nword121\\nword144\\nword169\\nword196\\nword225\\nword256\\nword289\\nword324\\nword361\\nword400\\nword441\\nword484\\nword529\\nword576\\nword625\\nword676\\nword729\\nword784\\nword841\\nword900\\nword961\\nword1024\\nword1089\\nword1156\\nword1225\\nword1296\\nword1369\\nword1444\\nword1521\\n\""
+        ]
+      ]
+    },
+    {
+      "name": "rev keeps characters whole",
+      "definition": "5663b365c801fb40d78c07b98bf93b5a0241534faf07908ca361a4f16d10ab1c",
+      "run": [
+        {
+          "argv": ["rev", "scripts"],
+          "status": 0,
+          "stdout": "Ã©fac evÃ¯an\nãã¹ã­ã èªæ¬æ¥\nÑÑÐ½Ð¸Ð¼ ÑÑÐ»Ð¿\ngninibmoc Ìe\në§ ì´êµ­í\ntxet nialp\n",
+          "stderr": ""
+        },
+        {
+          "argv": ["rev", "-0", "scripts"],
+          "status": 0,
+          "stdout": "\ntxet nialp\në§ ì´êµ­í\ngninibmoc Ìe\nÑÑÐ½Ð¸Ð¼ ÑÑÐ»Ð¿\nãã¹ã­ã èªæ¬æ¥\nÃ©fac evÃ¯an",
+          "stderr": ""
+        },
+        {
+          "argv": ["rev", "every-byte"],
+          "status": 0,
+          "stdout": "\t\b\u0007\u0006\u0005\u0004\u0003\u0002\u0001\u0000\n~}|{zyxwvutsrqponmlkjihgfedcba`_^]\\[ZYXWVUTSRQPONMLKJIHGFEDCBA@?>=<;:9876543210/.-,+*)('&%$#\"! \u001f\u001e\u001d\u001c\u001b\u001a\u0019\u0018\u0017\u0016\u0015\u0014\u0013\u0012\u0011\u0010\u000f\u000e\r\f\u000b",
+          "stderr": ""
+        },
+        {
+          "argv": ["rev"],
+          "status": 0,
+          "stdout": "a ð±ð® ð»âð©\n",
+          "stderr": ""
+        }
+      ],
+      "files": [
+        [
+          "every-byte",
+          "file 644 time 1767323045000000000 \"\\u0000\\u0001\\u0002\\u0003\\u0004\\u0005\\u0006\\u0007\\b\\t\\n\\u000b\\f\\r\\u000e\\u000f\\u0010\\u0011\\u0012\\u0013\\u0014\\u0015\\u0016\\u0017\\u0018\\u0019\\u001a\\u001b\\u001c\\u001d\\u001e\\u001f !\\\"#$%&'()*+,-./0123456789:;<=>?@ABCDEFGHIJKLMNOPQRSTUVWXYZ[\\\\]^_`abcdefghijklmnopqrstuvwxyz{|}~\""
+        ],
+        [
+          "scripts",
+          "file 644 time 1767323045000000000 \"naÃ¯ve cafÃ©\\næ¥æ¬èª ãã­ã¹ã\\nÐ¿Ð»ÑÑ Ð¼Ð¸Ð½ÑÑ\\neÌ combining\\níêµ­ì´ ë§\\nplain text\\n\""
+        ]
+      ]
+    },
+    {
+      "name": "rev handles much input",
+      "definition": "849af42b0b6361d7a8991c0d9e5761381e97f5c4c34a492bd37af5d617a4ca71",
+      "run": [
+        {
+          "argv": ["rev", "large"],
+          "status": 0,
+          "stdout": "…153514 bytes, sha256 a7966ade787bd11422e49760549c8159ad841165abb75619679376eec8d3c848",
+          "stderr": ""
+        },
+        {
+          "argv": ["rev", "long"],
+          "status": 0,
+          "stdout": "…1500004 bytes, sha256 7459cc6bdae4389a40b539aa31c3ca52a15fb61c9f4a6120da4ae8ed4245f548",
+          "stderr": ""
+        },
+        {
+          "argv": ["rev", "-0", "large"],
+          "status": 0,
+          "stdout": "…153514 bytes, sha256 a9b83c82abe366020e3ee993bda4b1c5d19a43d78f30d6bcdc6a59eaedbbaf23",
+          "stderr": ""
+        }
+      ],
+      "files": [
+        [
+          "large",
+          "file 644 time 1767323045000000000 \"…153514 bytes, sha256 323ce32a6e1708b3e7120dfd42edf882a4ba206651fff7a2825f1ade4d39902d\""
+        ],
+        [
+          "long",
+          "file 644 time 1767323045000000000 \"…1500004 bytes, sha256 111850bb51bf7e3d766dd9ae1891be9b68fbacb894c2be630557c0743279bb00\""
+        ]
+      ]
+    },
+    {
+      "name": "rev names the file or the option that is wrong",
+      "definition": "9770962da185c8fd143a736ddaa7a5b171aec04f26431adf00b92f3827b123f0",
+      "run": [
+        {
+          "argv": ["rev", "missing", "people", "secret"],
+          "status": 1,
+          "stdout": "ytic eman di\nnodnoL adA 1\nkroYweN ecarG 22\nmadrettoR regsdE 333\n",
+          "stderr": "rev: cannot open missing: No such file or directory\nrev: cannot open secret: Permission denied\n"
+        },
+        {
+          "argv": ["rev", "people", "folder"],
+          "status": 1,
+          "stdout": "ytic eman di\nnodnoL adA 1\nkroYweN ecarG 22\nmadrettoR regsdE 333\n",
+          "stderr": "rev: fgetwc() failed: Is a directory\n"
+        },
+        {
+          "argv": ["rev", "--nope"],
+          "status": 1,
+          "stdout": "",
+          "stderr": "/usr/bin/rev: unrecognized option '--nope'\nTry 'rev --help' for more information.\n"
+        }
+      ],
+      "files": [
+        ["folder", "directory 755 time 1767323045000000000"],
+        ["folder/file", "file 644 time 1767323045000000000 \"x\\n\""],
+        [
+          "people",
+          "file 644 time 1767323045000000000 \"id name city\\n1 Ada London\\n22 Grace NewYork\\n333 Edsger Rotterdam\\n\""
+        ],
+        ["secret", "file 0 time 1767323045000000000 \"x\\n\""]
+      ]
+    },
+    {
+      "name": "file names that need care",
+      "definition": "c4b43d581f0d47c4ea3902da8e7e1a6bc9474090897ff26b108dfef99d667a1e",
+      "run": [
+        {
+          "argv": [
+            "column",
+            "-t",
+            "two words",
+            "line\nbreak",
+            "ünï",
+            "link",
+            "read-only",
+            "--",
+            "-t"
+          ],
+          "status": 0,
+          "stdout": "ab  cd\nef  gh\nmn  op\nab  cd\nqr  st\nij  kl\n",
+          "stderr": ""
+        },
+        {
+          "argv": ["rev", "two words", "line\nbreak", "ünï", "link", "read-only", "--", "-t"],
+          "status": 0,
+          "stdout": "dc ba\nhg fe\npo nm\ndc ba\nts rq\nlk ji\n",
+          "stderr": ""
+        },
+        {
+          "argv": ["column", "no\nfile", "ünï "],
+          "status": 2,
+          "stdout": "",
+          "stderr": "column: no\nfile: No such file or directory\ncolumn: Ã¼nÃ¯ : No such file or directory\n"
+        },
+        {
+          "argv": ["rev", "no\nfile", "ünï "],
+          "status": 1,
+          "stdout": "",
+          "stderr": "rev: cannot open no\nfile: No such file or directory\nrev: cannot open Ã¼nÃ¯ : No such file or directory\n"
+        }
+      ],
+      "files": [
+        ["-t", "file 644 time 1767323045000000000 \"ij kl\\n\""],
+        ["line\nbreak", "file 644 time 1767323045000000000 \"ef gh\\n\""],
+        ["link", "symlink 777 time 1767323045000000000 \"two words\""],
+        ["read-only", "file 444 time 1767323045000000000 \"qr st\\n\""],
+        ["two words", "file 644 time 1767323045000000000 \"ab cd\\n\""],
+        ["Ã¼nÃ¯", "file 644 time 1767323045000000000 \"mn op\\n\""]
+      ]
+    },
+    {
+      "name": "help and version",
+      "definition": "d52d6b815f68a816de357a063fb9511d9f78e8a66e0c4336730ab7aa0f5ba2ab",
+      "run": [
+        {
+          "argv": ["column", "--help"],
+          "status": 0,
+          "stdout": "\nUsage:\n column [options] [<file>...]\n\nColumnate lists.\n\nOptions:\n -t, --table                      create a table\n -n, --table-name <name>          table name for JSON output\n -O, --table-order <columns>      specify order of output columns\n     --table-colorscheme <name>   specify color scheme name\n -C, --table-column <properties>  define column\n -N, --table-columns <names>      comma separated columns names\n -l, --table-columns-limit <num>  maximal number of input columns\n -E, --table-noextreme <columns>  don't count long text in these columns\n                                    to the column's width\n -d, --table-noheadings           don't print header\n -m, --table-maxout               fill all available space\n -e, --table-header-repeat        repeat header for each page\n -K, --table-header-as-columns    use the first row as table header\n -H, --table-hide <columns>       don't print the columns\n -R, --table-right <columns>      right align text in these columns\n -T, --table-truncate <columns>   truncate text in the columns when necessary\n -W, --table-wrap <columns>       wrap text in the columns when necessary\n     --wrap-separator <string>    wrap at this separator (requires --table-wrap)\n -L, --keep-empty-lines           don't ignore empty lines\n -J, --json                       use JSON output format for table\n\n -r, --tree <column>              column to use tree-like output for the table\n -i, --tree-id <column>           line ID to specify child-parent relation\n -p, --tree-parent <column>       parent to specify child-parent relation\n\n -c, --output-width <width>       width of output in number of characters\n -o, --output-separator <string>  columns separator for table output\n                                    (default is two spaces)\n -s, --input-separator, --separator <string>\n                                    possible table delimiters\n -x, --fillrows                   fill rows before columns\n -S, --use-spaces <number>        minimal whitespaces between columns (no tabs)\n\n     --color[=<when>]             colorize output (auto, always or never)\n                                    colors are enabled by default\n\n -h, --help                       display this help\n -V, --version                    display version\n\nFor more details see column(1).\n",
+          "stderr": ""
+        },
+        {
+          "argv": ["column", "-V"],
+          "status": 0,
+          "stdout": "column from util-linux 2.42.4\n",
+          "stderr": ""
+        },
+        {
+          "argv": ["rev", "-h"],
+          "status": 0,
+          "stdout": "\nUsage:\n rev [options] [<file> ...]\n\nReverse lines characterwise.\n\nOptions:\n -0, --zero     use the NUL byte as line separator\n -h, --help     display this help\n -V, --version  display version\n\nFor more details see rev(1).\n",
+          "stderr": ""
+        },
+        {
+          "argv": ["rev", "--version"],
+          "status": 0,
+          "stdout": "rev from util-linux 2.42.4\n",
+          "stderr": ""
+        }
+      ],
+      "files": []
+    }
+  ]
+}

@@ -1,3 +1,6 @@
+import { resolve } from "node:path"
+import { pathToFileURL } from "node:url"
+import { staticLibsPackageRoot } from "./paths.ts"
 import type { Runtime } from "@waffle-os/runtime"
 import type { StaticLibrary, StaticLibraryTarget } from "../../../tools/static-libraries.ts"
 import type { TestProgramMemory } from "./test-memory.ts"
@@ -83,6 +86,17 @@ export interface StaticLibraryRecipe {
   readonly consumer?: boolean
   /** Other targets of the consumer project that a test needs as guest programs. */
   readonly consumerHelpers?: readonly string[]
+}
+
+/** A target may have different test programs and memory needs. */
+export async function loadRecipe(
+  library: StaticLibrary,
+  target: StaticLibraryTarget,
+): Promise<StaticLibraryRecipe> {
+  const url = pathToFileURL(resolve(staticLibsPackageRoot, "libraries", library, "recipe.ts"))
+  type Recipe = StaticLibraryRecipe | ((target: StaticLibraryTarget) => StaticLibraryRecipe)
+  const { default: recipe } = (await import(url.href)) as { readonly default: Recipe }
+  return typeof recipe === "function" ? recipe(target) : recipe
 }
 
 export interface GuestRun {

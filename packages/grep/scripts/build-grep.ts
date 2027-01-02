@@ -1,291 +1,149 @@
 import assert from "node:assert/strict"
 import { execFileSync } from "node:child_process"
-import { createHash } from "node:crypto"
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
+import { copyFileSync, mkdirSync, mkdtempSync, rmSync, statSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
-import { dirname, resolve } from "node:path"
-import { pathToFileURL } from "node:url"
+import { dirname, join, resolve } from "node:path"
 import {
+  PROGRAM_MAX_MEMORY_BYTES,
   runtimeBuildInputs,
   stageProgram,
-  verifyWasiGuest,
-  wasiBuildConfiguration,
   wasiSysrootCommand,
-  wasiTarget,
-  type WasiBuildRecipe,
 } from "@waffle-os/runtime/tooling"
+import {
+  findLinkedRoute,
+  guestVerification,
+  verifyLinkedInventoryArtifacts,
+} from "../../../tools/linked-artifacts.ts"
 import { cPathMap } from "../../../tools/offline/build-paths.ts"
-import { familyUpstream, verifyCompiledNotices } from "../../../tools/notices/compiled-sources.ts"
+import { parseRawOnlyArgs } from "../../../tools/offline/raw-only-args.ts"
+import { programBuildConfiguration } from "../../../tools/threads/program-stack.ts"
 import { FAMILY } from "../../../tools/release-schema.ts"
 import { withPinnedProgramPreparation } from "../../../tools/wafflify-cli.ts"
+import { pin, prepareSource, root, upstream } from "./source.ts"
 
-export const packageRoot = resolve(import.meta.dirname, "..")
-export const workspaceRoot = resolve(packageRoot, "../..")
-export const targetDirectory = ".build/grep"
-export const releaseDirectory = resolve(workspaceRoot, targetDirectory, wasiTarget, "release")
-export const familyRecipe = {
-  root: workspaceRoot,
-  waffle: runtimeBuildInputs().root,
-} satisfies WasiBuildRecipe
+const family = FAMILY.GREP
+const recipe = { root: resolve(root, "../.."), waffle: runtimeBuildInputs().root }
+const wasm = `${family}.wasm`
+const PREPARE_ONLY = "--prepare-only"
 
-export const sourceFiles = ["grep.c", "file.c", "queue.c", "util.c"] as const
-export const patchPath = resolve(packageRoot, "patches/freebsd-grep-wasi.patch")
-
-export interface GrepSourceLock {
-  readonly upstream: {
-    readonly name: string
-    readonly version: string
-    readonly repository: string
-    readonly revision: string
-    readonly baseUrl: string
-    readonly licensePath: string
-    readonly licenseSha256: string
-    readonly files: Readonly<Record<string, { readonly sha256: string }>>
-  }
-}
-
-export type Execute = (
-  command: string,
-  args: readonly string[],
-  options: { cwd: string; env?: NodeJS.ProcessEnv; input?: Uint8Array },
-) => Buffer
-
-export interface GrepBuildOptions {
-  readonly nativeOnly?: boolean
-  readonly recipe?: WasiBuildRecipe
-  readonly releaseDir?: string
-  readonly sourceDir?: string
-  readonly execute?: Execute
-  readonly fetchFile?: (url: string) => Promise<Uint8Array>
-  readonly verifier?: typeof verifyWasiGuest
-}
-
-const sha256 = (bytes: Uint8Array) => createHash("sha256").update(bytes).digest("hex")
-
-function scratchRoot(): string {
-  return process.env.GREP_SCRATCH_ROOT ?? process.env.RUNNER_TEMP ?? process.env.TMPDIR ?? tmpdir()
-}
-
-function defaultExecute(
-  command: string,
-  args: readonly string[],
-  options: { cwd: string; env?: NodeJS.ProcessEnv; input?: Uint8Array },
-): Buffer {
-  return execFileSync("timeout", ["--kill-after=2s", "600s", command].concat(args), {
-    cwd: options.cwd,
-    input: options.input,
-    env: options.env ?? { ...process.env, TMPDIR: scratchRoot() },
-    stdio: ["pipe", "pipe", "inherit"],
-    maxBuffer: 16 * 1024 * 1024,
-  })
-}
-
-async function defaultFetchFile(url: string): Promise<Uint8Array> {
-  const response = await fetch(url, { signal: AbortSignal.timeout(60_000) })
-  assert.ok(response.ok, `FreeBSD grep source download failed (${response.status}): ${url}`)
-  return new Uint8Array(await response.arrayBuffer())
-}
-
-export function readSourceLock(): GrepSourceLock {
-  const raw: unknown = JSON.parse(readFileSync(resolve(packageRoot, "sources.lock.json"), "utf8"))
-  assert.ok(raw && typeof raw === "object" && "upstream" in raw)
-  const upstream = raw.upstream
-  assert.ok(upstream && typeof upstream === "object")
-  assert.ok("name" in upstream && typeof upstream.name === "string")
-  assert.ok("version" in upstream && typeof upstream.version === "string")
-  assert.ok("repository" in upstream && typeof upstream.repository === "string")
-  assert.ok("revision" in upstream && typeof upstream.revision === "string")
-  assert.match(upstream.revision, /^[a-f0-9]{40}$/)
-  assert.ok("baseUrl" in upstream && typeof upstream.baseUrl === "string")
-  assert.ok("licensePath" in upstream && typeof upstream.licensePath === "string")
-  assert.ok("licenseSha256" in upstream && typeof upstream.licenseSha256 === "string")
-  assert.ok("files" in upstream && upstream.files && typeof upstream.files === "object")
-  assert.equal(
-    upstream.baseUrl,
-    `https://raw.githubusercontent.com/freebsd/freebsd-src/${upstream.revision}/usr.bin/grep`,
-  )
-  const files: Record<string, { readonly sha256: string }> = {}
-  for (const [name, entry] of Object.entries(upstream.files)) {
-    assert.ok(
-      entry &&
-        typeof entry === "object" &&
-        "sha256" in entry &&
-        typeof entry.sha256 === "string" &&
-        /^[a-f0-9]{64}$/.test(entry.sha256),
-      `invalid sha256 for ${name}`,
-    )
-    files[name] = { sha256: entry.sha256 }
-  }
-  return {
-    upstream: {
-      name: upstream.name,
-      version: upstream.version,
-      repository: upstream.repository,
-      revision: upstream.revision,
-      baseUrl: upstream.baseUrl,
-      licensePath: upstream.licensePath,
-      licenseSha256: upstream.licenseSha256,
-      files,
+function compile(
+  source: string,
+  config: ReturnType<typeof programBuildConfiguration>,
+  out: string,
+) {
+  const build = mkdtempSync(join(tmpdir(), `${family}-`))
+  const target = [`--target=${config.target}`, `--sysroot=${config.sysroot}`]
+  const maps = [cPathMap(source, family), cPathMap(build, "build")]
+  const options = {
+    cwd: build,
+    stdio: "inherit",
+    env: {
+      ...process.env,
+      CC: config.linker,
+      AR: join(config.sdk, "bin/llvm-ar"),
+      RANLIB: join(config.sdk, "bin/llvm-ranlib"),
+      CFLAGS: target.concat("-Oz", config.cFlags, maps).join(" "),
+      LDFLAGS: target
+        .concat(config.cLinkFlags, `-Wl,--max-memory=${PROGRAM_MAX_MEMORY_BYTES}`)
+        .join(" "),
     },
+  } as const
+  try {
+    const pcre = join(build, "pcre2")
+    mkdirSync(pcre)
+    const host = [`--host=${config.target}`, "--disable-dependency-tracking"]
+    const library = { ...options, cwd: pcre }
+    execFileSync(
+      join(source, "pcre2/configure"),
+      host.concat([
+        "--disable-shared",
+        "--enable-static",
+        "--enable-unicode",
+        "--disable-jit",
+        "--enable-pcre2-8",
+        "--disable-pcre2-16",
+        "--disable-pcre2-32",
+      ]),
+      library,
+    )
+    // Configure links test executables with the SDK flags. The archive must omit the process startup object.
+    execFileSync("make", ["-j2", "LDFLAGS=", "libpcre2-8.la"], library)
+    // Require the link check to succeed even when the build host has its own PCRE2.
+    execFileSync(
+      join(source, "grep/configure"),
+      host.concat([
+        "--disable-nls",
+        "--with-included-regex",
+        "--enable-perl-regexp",
+        // Gnulib assumes this for musl, but the WASI target triple omits the libc name.
+        // grep uses POSIX wildcards, including for directory exclusions.
+        "gl_cv_func_fnmatch_posix=yes",
+        `PCRE_CFLAGS=-I${pcre}/src`,
+        `PCRE_LIBS=${pcre}/.libs/libpcre2-8.a`,
+      ]),
+      options,
+    )
+    execFileSync("make", ["-C", "lib", "-j2"], options)
+    execFileSync("make", ["-C", "src", "-j2", "grep"], options)
+    mkdirSync(dirname(out), { recursive: true })
+    copyFileSync(join(build, "src/grep"), out)
+  } finally {
+    rmSync(build, { recursive: true, force: true })
   }
 }
 
-async function prepareSource(
-  work: string,
-  lock: GrepSourceLock,
-  execute: Execute,
-  fetchFile: (url: string) => Promise<Uint8Array>,
-): Promise<string> {
-  const source = resolve(work, "source")
-  mkdirSync(source, { recursive: true })
-  const entries = Object.entries(lock.upstream.files)
-  const downloaded = await Promise.all(
-    entries.map(async ([name, meta]) => {
-      const bytes = await fetchFile(`${lock.upstream.baseUrl}/${name}`)
-      assert.equal(sha256(bytes), meta.sha256, `FreeBSD grep checksum mismatch: ${name}`)
-      return { name, bytes }
+/** Compiles the program, and checks what it imports. */
+async function buildRaw(out: string, sysroot?: string) {
+  const source = await prepareSource()
+  if (sysroot === undefined) {
+    const [command, args] = wasiSysrootCommand(recipe)
+    execFileSync(command, args, { cwd: recipe.root, stdio: "inherit" })
+  }
+  const config = programBuildConfiguration({ ...recipe, sysroot }, { profile: true })
+  compile(source, config, out)
+  const route = findLinkedRoute(family, family)
+  assert.ok(route)
+  verifyLinkedInventoryArtifacts([{ routeId: route.id, commandName: family, wasmPath: out }], {
+    sdk: config.sdk,
+  })
+  return { route, sdk: config.sdk }
+}
+
+async function stage() {
+  const raw = join(root, ".build", wasm)
+  const { route, sdk } = await buildRaw(raw)
+  const dist = join(root, "dist")
+  mkdirSync(dist, { recursive: true })
+  const destination = join(dist, wasm)
+  const receipt = await withPinnedProgramPreparation((prepare) =>
+    stageProgram(raw, destination, { ...guestVerification(route), sdk }, undefined, {
+      prepare: prepare(family),
+      emitReferences: false,
     }),
   )
-  for (const item of downloaded) writeFileSync(resolve(source, item.name), item.bytes)
-  assert.equal(
-    sha256(readFileSync(resolve(packageRoot, lock.upstream.licensePath))),
-    lock.upstream.licenseSha256,
-    lock.upstream.licensePath,
-  )
-  execute("patch", ["--batch", "--forward", "-p1"], {
-    cwd: source,
-    input: readFileSync(patchPath),
-  })
-  verifyCompiledNotices(familyUpstream(FAMILY.GREP), {
-    pin: lock.upstream.revision,
-    root: source,
-  })
-  return source
-}
-
-function buildNative(source: string, lock: GrepSourceLock, execute: Execute): void {
-  const output = resolve(packageRoot, ".build/native/grep")
-  mkdirSync(dirname(output), { recursive: true })
-  execute("cc", ["-D_GNU_SOURCE", "-O2", "-o", output].concat(sourceFiles), { cwd: source })
-  writeFileSync(
-    `${output}.json`,
-    JSON.stringify(
-      {
-        revision: lock.upstream.revision,
-        patchSha256: sha256(readFileSync(patchPath)),
-        executableSha256: sha256(readFileSync(output)),
-        compiler: execute("cc", ["--version"], { cwd: source }).toString().split("\n")[0],
-      },
-      null,
-      2,
-    ) + "\n",
-  )
-}
-
-function buildWasi(
-  source: string,
-  recipe: WasiBuildRecipe,
-  releaseDir: string,
-  execute: Execute,
-  verifier: typeof verifyWasiGuest,
-): { guest: string; sdk: string; identity: string; sysroot: string; linker: string } {
-  const config = wasiBuildConfiguration(recipe, { profile: true })
-  const [command, args] = wasiSysrootCommand(recipe)
-  execute(command, args, { cwd: recipe.root })
-  const guest = resolve(releaseDir, "grep.wasm")
-  mkdirSync(dirname(guest), { recursive: true })
-  execute(
-    config.linker,
-    [
-      `--target=${wasiTarget}`,
-      `--sysroot=${config.sysroot}`,
-      "-D_GNU_SOURCE",
-      "-Oz",
-      cPathMap(source, "freebsd-grep"),
-      "-Wl,--max-memory=268435456",
-      "-o",
-      guest,
-    ].concat(config.cFlags, sourceFiles, config.cLinkFlags),
-    { cwd: source },
-  )
-  verifier(guest, { sdk: config.sdk, profile: "shared" })
-  return {
-    guest,
-    sdk: config.sdk,
-    identity: config.identity,
-    sysroot: config.sysroot,
-    linker: config.linker,
+  const sizes = {
+    schemaVersion: 1,
+    upstreamVersion: upstream.grep.version,
+    sourceSha256: pin,
+    rawBytes: receipt.input.bytes,
+    strippedBytes: receipt.output.bytes,
+    brotliBytes: statSync(`${destination}.br`).size,
+    gzipBytes: statSync(`${destination}.gz`).size,
   }
+  writeFileSync(join(dist, `${family}.sizes.json`), `${JSON.stringify(sizes, null, 2)}\n`)
+  console.log(JSON.stringify(sizes))
 }
 
-export async function stageGrep(sdk?: string) {
-  const guest = resolve(releaseDirectory, "grep.wasm")
-  const destination = resolve(packageRoot, "dist/grep.wasm")
-  mkdirSync(resolve(destination, ".."), { recursive: true })
-  return withPinnedProgramPreparation((prepare) =>
-    stageProgram(
-      guest,
-      destination,
-      sdk ? { sdk, profile: "shared" } : { profile: "shared" },
-      undefined,
-      { prepare: prepare("grep"), emitReferences: false },
-    ),
-  )
-}
-
-export async function buildGrep(options: GrepBuildOptions = {}): Promise<void> {
-  const recipe = options.recipe ?? familyRecipe
-  const releaseDir = options.releaseDir ?? releaseDirectory
-  const execute = options.execute ?? defaultExecute
-  const fetchFile = options.fetchFile ?? defaultFetchFile
-  const verifier = options.verifier ?? verifyWasiGuest
-  const lock = readSourceLock()
-  const scratch = scratchRoot()
-  mkdirSync(scratch, { recursive: true })
-  const work = mkdtempSync(resolve(scratch, "waffle-grep-build-"))
-  try {
-    const source = options.sourceDir ?? (await prepareSource(work, lock, execute, fetchFile))
-    if (options.nativeOnly) {
-      buildNative(source, lock, execute)
-      return
-    }
-    const built = buildWasi(source, recipe, releaseDir, execute, verifier)
-    if (options.execute !== undefined) return
-    const derivation = await stageGrep(built.sdk)
-    const output = resolve(packageRoot, "dist/grep.wasm")
-    const raw = readFileSync(built.guest)
-    const final = readFileSync(output)
-    const compressed = readFileSync(`${output}.br`)
-    const gzip = readFileSync(`${output}.gz`)
-    const receipt = {
-      schemaVersion: 1,
-      revision: lock.upstream.revision,
-      patchSha256: sha256(readFileSync(patchPath)),
-      libcRecipeIdentity: built.identity,
-      libcSha256: sha256(readFileSync(resolve(built.sysroot, "lib/wasm32-wasip1/libc.a"))),
-      raw: { bytes: raw.length, sha256: sha256(raw) },
-      final: { bytes: final.length, sha256: sha256(final) },
-      brotli: { bytes: compressed.length, sha256: sha256(compressed) },
-      gzip: { bytes: gzip.length, sha256: sha256(gzip) },
-      operation: derivation.operation,
-      transformer: derivation.transformer,
-      compiler: execute(built.linker, ["--version"], { cwd: packageRoot })
-        .toString()
-        .split("\n")[0],
-    }
-    writeFileSync(
-      resolve(packageRoot, "dist/grep.sizes.json"),
-      JSON.stringify(receipt, null, 2) + "\n",
-    )
-    console.log(JSON.stringify(receipt, null, 2))
-  } finally {
-    rmSync(work, { recursive: true, force: true })
+async function main(args: readonly string[]) {
+  if (args.length === 1 && args[0] === PREPARE_ONLY) return prepareSource()
+  const raw = parseRawOnlyArgs(args)
+  if (!raw) {
+    assert.equal(args.length, 0, `Unknown argument: ${args[0]}`)
+    return stage()
   }
+  assert.ok(raw.sysroot, "--raw-only needs --sysroot")
+  assert.ok(process.env.WAFFLE_UPSTREAM_ARCHIVE_DIR?.trim(), "Set WAFFLE_UPSTREAM_ARCHIVE_DIR")
+  await buildRaw(raw.outputPath, raw.sysroot)
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
-  assert.ok(
-    process.argv.length === 2 || (process.argv.length === 3 && process.argv[2] === "--native"),
-  )
-  await buildGrep({ nativeOnly: process.argv[2] === "--native" })
-}
+await main(process.argv.slice(2))

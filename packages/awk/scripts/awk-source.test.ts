@@ -27,27 +27,9 @@ test("awk source receipt is pinned to the authoritative archive", () => {
   assert.equal(createHash("sha256").update(runeLicense).digest("hex"), rune.licenseSha256)
 })
 
-test("WASI adaptation is an explicit patch", () => {
-  const patch = readFileSync(resolve(root, "patches/wasi-unsupported-ops.patch"))
-  const patchText = patch.toString()
-  assert.match(patchText, /system is unavailable on the Waffle WASI guest/)
-  assert.match(patchText, /command pipes are unavailable on the Waffle WASI guest/)
-  assert.doesNotMatch(patchText, /getenv\("PWD"\)|\bchdir\s*\(/)
-  const recipe: unknown = JSON.parse(readFileSync(resolve(root, "build-recipe.json"), "utf8"))
-  assert.ok(
-    recipe &&
-      typeof recipe === "object" &&
-      "patch" in recipe &&
-      recipe.patch &&
-      typeof recipe.patch === "object" &&
-      "sha256" in recipe.patch,
-  )
-  assert.equal(createHash("sha256").update(patch).digest("hex"), recipe.patch.sha256)
-})
-
 test("WASI build retains real setjmp and uses the shared verifier before name stripping", () => {
   const build = readFileSync(resolve(root, "scripts/build-awk.ts"), "utf8")
-  assert.ok(build.includes("wasiBuildConfiguration(familyRecipe, { profile: true })"))
+  assert.ok(build.includes("programBuildConfiguration(familyRecipe, { profile: true })"))
   assert.ok(build.includes("withPinnedProgramPreparation"))
   assert.ok(build.includes("emitReferences: false"))
 })

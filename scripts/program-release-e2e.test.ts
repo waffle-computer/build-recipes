@@ -5,9 +5,10 @@ import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSy
 import { tmpdir } from "node:os"
 import { join, resolve } from "node:path"
 import { gunzipSync } from "node:zlib"
-import { describe, expect, setDefaultTimeout, test } from "bun:test"
+import { describe, expect, test } from "bun:test"
 import { notices as btopNotices } from "../packages/btop/scripts/notices.ts"
 import { configPayloadFixture } from "../tools/payloads/config-fixture.ts"
+import { filePayloadFixture } from "../tools/payloads/file-fixture.ts"
 import type { PreparedReceipt } from "@waffle-os/runtime/programs"
 import {
   createDeterministicTarGz,
@@ -47,7 +48,7 @@ import {
 import { admitProgramArtifacts } from "../tools/program-admission.ts"
 import { collectFamilySpdxClosure } from "../tools/program-license-closure.ts"
 import { verifyBtopNotices } from "../tools/notices/btop.ts"
-import { wasiLibcNotices } from "../tools/notices/library-notices.ts"
+import { systemLibraryNotices } from "../tools/notices/library-notices.ts"
 import { sourceDirections } from "../tools/notices/public-notices.ts"
 import { fetchLibcSource } from "../tools/offline/libc-source-fixture.ts"
 import { buildCorrespondingSourceArchive } from "../tools/program-source-archive.ts"
@@ -67,6 +68,7 @@ import {
   expectedAssetBase,
   expectedMediaTypeForFilename,
   FAMILY,
+  ORDINARY_CONTINUATION_PROGRAM_IDS,
   PYTHON_STDLIB_PAYLOAD,
   RELEASE_OPERATIONS,
   RELEASE_SCHEMA_VERSION,
@@ -86,21 +88,18 @@ import {
   requiredConsumerProbes,
 } from "./browser-qualification-receipt.ts"
 import { ORDINARY_EXIT_KIND } from "./qualification-policy.ts"
-import { PAIR_PEERS } from "./ci-plan.ts"
 import {
   browserArtifactName,
-  pairArtifactName,
   RELEASE_DOWNLOAD_RECEIPT_SCHEMA,
 } from "./download-release-artifacts.ts"
-import { PAIR_QUALIFICATION_SCHEMA } from "./pair-qualify.ts"
 import { errorCacheControl, mediaType, registry, releaseFiles } from "./program-registry.ts"
 import { runFixture } from "./program-registry-fixture.ts"
 import { assembleProgramRelease } from "./program-release.ts"
 import { runReleasePreflight } from "./program-release-preflight.ts"
 import { publishRelease, uploadOutcome } from "./publish-program-registry.ts"
 
-/** The tests start other processes, which can take seconds on a busy machine. */
-setDefaultTimeout(60_000)
+/** Every family packs and verifies a source archive of its own, which takes minutes on a busy machine. */
+const FULL_RELEASE_TIMEOUT_MS = 5 * 60_000
 
 const REPO_ROOT = resolve(import.meta.dirname, "..")
 /** Each program is published with a gzip and a Brotli copy. */
@@ -278,9 +277,7 @@ function selectProgramTemplate(
   },
 ): StagedTemplate {
   if (programId === "git") return templates.gitTemplate
-  if (programId === "dash" || programId === "bash" || programId === "init") {
-    return templates.shellTemplate
-  }
+  if (ORDINARY_CONTINUATION_PROGRAM_IDS.has(programId)) return templates.shellTemplate
   if (hasSymbols) return templates.symbolsTemplate
   return templates.plainTemplate
 }
@@ -296,6 +293,7 @@ function populateFamilyPrograms(params: {
   readonly symbolsTemplate: StagedTemplate
   readonly pythonAssets: ReturnType<typeof createSyntheticPythonAssets>
   readonly fastfetch: ReturnType<typeof configPayloadFixture>
+  readonly file: ReturnType<typeof filePayloadFixture>
   readonly btopPayload: ReleasePayload
 }): {
   readonly publicList: [string, string][]
@@ -337,9 +335,10 @@ function populateFamilyPrograms(params: {
     })
     return { publicList, programRecords }
   }
-  if (family === FAMILY.FASTFETCH) {
-    const { filename } = params.fastfetch.payload
-    writeFileSync(join(params.publicDir, filename), params.fastfetch.bytes)
+  if (family === FAMILY.FASTFETCH || family === FAMILY.FILE) {
+    const { payload, bytes } = params[family]
+    const { filename } = payload
+    writeFileSync(join(params.publicDir, filename), bytes)
     publicList.push([`dist/${filename}`, filename])
   }
   for (const prog of params.inventory.programs) {
@@ -388,55 +387,6 @@ function writeExtraEvidenceForFamily(
     })
   }
   return results
-}
-
-function writePairEvidenceForFamily(
-  family: CanonicalFamily,
-  evidenceDir: string,
-  rawWasmBytes: Uint8Array,
-  symbolsBytes: Buffer,
-): FamilyBundleEvidenceFile[] {
-  if (family !== FAMILY.COREUTILS && family !== FAMILY.FINDUTILS) return []
-  const pairDir = join(evidenceDir, "pair-evidence")
-  mkdirSync(pairDir, { recursive: true })
-  const wasmName = family === FAMILY.COREUTILS ? "echo.wasm" : "xargs.wasm"
-  const localesName = `${wasmName}.locales.json`
-  const localesBytes = Buffer.from(`${JSON.stringify({ program: wasmName })}\n`)
-  const rawSha = sha256Hex(rawWasmBytes)
-  const receiptPayload =
-    family === FAMILY.COREUTILS
-      ? { echoGuest: { bytes: rawWasmBytes.byteLength, sha256: rawSha } }
-      : { guest: { bytes: rawWasmBytes.byteLength, sha256: rawSha } }
-  const receiptBytes = Buffer.from(`${JSON.stringify(receiptPayload, null, 2)}\n`)
-  writeFileSync(join(pairDir, wasmName), rawWasmBytes)
-  writeFileSync(join(pairDir, localesName), localesBytes)
-  writeFileSync(join(pairDir, "receipt.json"), receiptBytes)
-  const files: FamilyBundleEvidenceFile[] = [
-    {
-      path: `evidence/pair-evidence/${wasmName}`,
-      bytes: rawWasmBytes.byteLength,
-      sha256: rawSha,
-    },
-    {
-      path: `evidence/pair-evidence/${localesName}`,
-      bytes: localesBytes.byteLength,
-      sha256: sha256Hex(localesBytes),
-    },
-    {
-      path: "evidence/pair-evidence/receipt.json",
-      bytes: receiptBytes.byteLength,
-      sha256: sha256Hex(receiptBytes),
-    },
-  ]
-  if (family === FAMILY.COREUTILS) {
-    writeFileSync(join(pairDir, "echo-symbols.json"), symbolsBytes)
-    files.push({
-      path: "evidence/pair-evidence/echo-symbols.json",
-      bytes: symbolsBytes.byteLength,
-      sha256: sha256Hex(symbolsBytes),
-    })
-  }
-  return files
 }
 
 async function handleInMemoryR2Put(
@@ -637,6 +587,7 @@ async function runFullFamilyPipelineEndToEnd(): Promise<void> {
 
     const btop = configPayloadFixture(testRepo, FAMILY.BTOP)
     const fastfetch = configPayloadFixture(testRepo, FAMILY.FASTFETCH)
+    const file = filePayloadFixture()
     const btopDir = join(bundlesDir, FAMILY.BTOP, "public")
     mkdirSync(btopDir, { recursive: true })
     writeFileSync(join(btopDir, btop.payload.filename), btop.bytes)
@@ -670,6 +621,7 @@ async function runFullFamilyPipelineEndToEnd(): Promise<void> {
     const payloads = new Map<string, ReleasePayload[]>([
       [FAMILY.BTOP, [btop.payload]],
       [FAMILY.FASTFETCH, [fastfetch.payload]],
+      [FAMILY.FILE, [file.payload]],
       [FAMILY.PYTHON, [pythonAssets!.payload]],
     ])
     const gitAdmitted = admitProgramArtifacts(gitTplDir, {
@@ -756,11 +708,12 @@ async function runFullFamilyPipelineEndToEnd(): Promise<void> {
         symbolsTemplate,
         pythonAssets: pythonAssets!,
         fastfetch,
+        file,
         btopPayload: btop.payload,
       })
 
       const noticeName = `${family}-NOTICES.txt`
-      const notices = family === FAMILY.BTOP ? btopNotices() : wasiLibcNotices()
+      const notices = family === FAMILY.BTOP ? btopNotices() : systemLibraryNotices(family)
       writeFileSync(join(publicDir, noticeName), sourceDirections(family, releasedSource) + notices)
       publicList.push([`dist/THIRD_PARTY_NOTICES.txt`, noticeName])
 
@@ -866,12 +819,6 @@ async function runFullFamilyPipelineEndToEnd(): Promise<void> {
       writeFileSync(join(evidenceDir, "source-receipt.json"), sourceReceiptJson)
 
       const extraEvidenceFiles = writeExtraEvidenceForFamily(family, evidenceDir)
-      const pairEvidenceFiles = writePairEvidenceForFamily(
-        family,
-        evidenceDir,
-        rawBytes,
-        symbolsTemplate.symbols!,
-      )
       const evidenceFiles: FamilyBundleEvidenceFile[] = [
         {
           path: "evidence/source-receipt.json",
@@ -889,7 +836,6 @@ async function runFullFamilyPipelineEndToEnd(): Promise<void> {
           sha256: sha256Hex(builtSource.archiveBytes),
         },
         ...extraEvidenceFiles,
-        ...pairEvidenceFiles,
       ].toSorted((left, right) => left.path.localeCompare(right.path))
 
       const manifest: FamilyBundleManifest = {
@@ -920,7 +866,7 @@ async function runFullFamilyPipelineEndToEnd(): Promise<void> {
       manifestShaByFamily.set(family, sha256Hex(manifestText))
     }
 
-    // Write download receipt, all 3 browser receipts, and pair receipt.
+    // Write download receipt, and all 3 browser receipts.
     const downloadReceiptPath = join(scratch, "release-download-receipt.json")
     const familyArtifactRecords = CANONICAL_FAMILIES.map((family, index) => ({
       family,
@@ -946,12 +892,6 @@ async function runFullFamilyPipelineEndToEnd(): Promise<void> {
             zipDigest: `sha256:${sha256Hex(`browser-${engine}`)}`,
             zipBytes: 1024,
           })),
-          pair: {
-            artifactId: 7000,
-            artifactName: pairArtifactName(sourceCommit, runId, runAttempt),
-            zipDigest: `sha256:${sha256Hex("pair")}`,
-            zipBytes: 512,
-          },
         },
         null,
         2,
@@ -997,10 +937,7 @@ async function runFullFamilyPipelineEndToEnd(): Promise<void> {
           },
         }
       })
-    const writeFullBrowserReceipt = (
-      engine: (typeof BROWSER_ENGINES)[number],
-      consumerQualification = consumerEntriesFor(engine),
-    ) => {
+    for (const engine of BROWSER_ENGINES) {
       writeFileSync(
         join(browsersDir, `browser-${engine}.json`),
         `${JSON.stringify(
@@ -1029,66 +966,13 @@ async function runFullFamilyPipelineEndToEnd(): Promise<void> {
               browserHelpers(FAMILY.GIT_WASI).map((helper) => `/${helper.evidence}`),
             ),
             workers: [],
-            consumerQualification,
+            consumerQualification: consumerEntriesFor(engine),
           },
           null,
           2,
         )}\n`,
       )
     }
-    for (const engine of BROWSER_ENGINES) {
-      writeFullBrowserReceipt(engine)
-    }
-
-    const pairReceiptPath = join(scratch, "pair-qualification.json")
-    const rawGuestSha = sha256Hex(rawBytes)
-    writeFileSync(
-      pairReceiptPath,
-      `${JSON.stringify(
-        {
-          schema: PAIR_QUALIFICATION_SCHEMA,
-          sourceCommit,
-          runId,
-          runAttempt,
-          missingPeer: PAIR_PEERS.none,
-          sdkLockSha256,
-          coreutilsBundleManifestSha256: manifestShaByFamily.get(FAMILY.COREUTILS)!,
-          findutilsBundleManifestSha256: manifestShaByFamily.get(FAMILY.FINDUTILS)!,
-          echoGuestSha256: rawGuestSha,
-          xargsGuestSha256: rawGuestSha,
-          passed: true,
-        },
-        null,
-        2,
-      )}\n`,
-    )
-
-    // Negative check: omitting any required probe from consumerQualification fails full assembly.
-    writeFullBrowserReceipt(
-      "webkit",
-      consumerEntriesFor("webkit").filter((entry) => entry.family !== FAMILY.TAR),
-    )
-    assert.throws(
-      () =>
-        assembleProgramRelease({
-          repoRoot: testRepo,
-          tag: outputs.tag!,
-          familiesRaw: outputs.families_csv!,
-          operation: RELEASE_OPERATIONS.publish,
-          bundlesDir,
-          browsersDir,
-          pairReceiptPath,
-          downloadReceiptPath,
-          outDir: join(scratch, "assembled-missing-consumer"),
-          expectedRunId: runId,
-          expectedRunAttempt: runAttempt,
-          expectedSourceCommit: outputs.source_commit!,
-          expectedSdkLockSha256: outputs.sdk_lock_sha256!,
-          resolveUpstreamArchives: (family) => fakeUpstreamArchives.get(family) ?? [],
-        }),
-      /missing required probes: tar\/smoke/,
-    )
-    writeFullBrowserReceipt("webkit")
 
     // Stage 4: Assemble using the EXACT outputs emitted by preflight (families_csv + publish=true)!
     const assembled = assembleProgramRelease({
@@ -1099,7 +983,6 @@ async function runFullFamilyPipelineEndToEnd(): Promise<void> {
         outputs.publish === "true" ? RELEASE_OPERATIONS.publish : RELEASE_OPERATIONS.dryRun,
       bundlesDir,
       browsersDir,
-      pairReceiptPath,
       downloadReceiptPath,
       outDir: join(scratch, "assembled"),
       expectedRunId: runId,
@@ -1151,10 +1034,10 @@ async function runFullFamilyPipelineEndToEnd(): Promise<void> {
   }
 }
 
-describe("end-to-end 17-family release pipeline (preflight -> assemble -> publish -> readback)", () => {
+describe("end-to-end full release pipeline (preflight -> assemble -> publish -> readback)", () => {
   test(
-    "pipes actual preflight outputs through full 17-family assembly, write-once R2 publish, and anonymous edge readback",
+    "pipes actual preflight outputs through full assembly, write-once R2 publish, and anonymous edge readback",
     runFullFamilyPipelineEndToEnd,
-    60_000,
+    FULL_RELEASE_TIMEOUT_MS,
   )
 })

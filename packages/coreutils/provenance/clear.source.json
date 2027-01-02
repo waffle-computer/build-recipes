@@ -29,7 +29,7 @@
     }
   },
   "license": {
-    "spdx": "X11-distribute-modifications-variant",
+    "spdx": "X11-distribute-modifications-variant AND BSD-3-Clause AND BSD-4-Clause-UC",
     "upstreamPath": "COPYING",
     "localPath": "clear/LICENSE.ncurses",
     "sha256": "708999f95527e1ffa670c6fce288c6c600cb477dd04afcc1171422b3dd4ee226"

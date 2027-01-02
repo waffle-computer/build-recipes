@@ -22,6 +22,5 @@
         "licenseSha256": "7e2c71faa03d96cf25b6ea2c93a58de6b659dcc3eac9d42d189cd9035aa91272"
       }
     }
-  },
-  "localAdaptation": "The evaluator and CLI remain upstream. The WASI build links waffle-process.o so libc can resolve relative paths from the host cwd. The WASI-only patch omits native SIGFPE and close-on-exec setup that WASI cannot provide, and rejects system() and command pipes explicitly. Native builds use the same archive and patch with WASI guards inactive."
+  }
 }

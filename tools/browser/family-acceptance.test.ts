@@ -1,6 +1,8 @@
 import assert from "node:assert/strict"
 import { createHash } from "node:crypto"
 import { gunzipSync } from "node:zlib"
+import { join } from "node:path"
+import type { BunPlugin } from "bun"
 import { describe, expect, test } from "bun:test"
 import { createRuntime } from "@waffle-os/runtime"
 import { defineProgramPackage, installPrograms } from "@waffle-os/runtime/programs"
@@ -208,7 +210,7 @@ describe("family browser scope isolation for git-wasi synthetic /bin/sh helper",
     expect(gitOnly.isolated.map((entry) => entry.family)).toEqual([FAMILY.GIT_WASI])
   })
 
-  test("isolates all four git-wasi cases from a shared-VFS /bin/sh program while preserving case order and helper fetches", async () => {
+  test("isolates all five git-wasi cases from a shared-VFS /bin/sh program while preserving case order and helper fetches", async () => {
     const { assets, sharedShellFamily, gitFamily, grepFamily } = buildTestFixtures()
 
     // Baseline proof: installing both /bin/sh owners into one shared runtime collides.
@@ -237,7 +239,7 @@ describe("family browser scope isolation for git-wasi synthetic /bin/sh helper",
     const realGitCaseNames = acceptanceCasesForFamilies([FAMILY.GIT_WASI]).map(
       (entry) => entry.name,
     )
-    expect(realGitCaseNames).toHaveLength(4)
+    expect(realGitCaseNames).toHaveLength(5)
 
     const observedAssetPaths: string[] = []
     const runtimeIdsByCase = new Map<string, object>()
@@ -276,12 +278,22 @@ describe("family browser scope isolation for git-wasi synthetic /bin/sh helper",
           await expectCommandExitCode(session, "/hooks/pre-commit", GIT_HOOK_EXIT_CODE)
         },
       },
+      {
+        name: realGitCaseNames[4]!,
+        family: FAMILY.GIT_WASI,
+        run: async (session) => {
+          runtimeIdsByCase.set(realGitCaseNames[4]!, session.runtime)
+          await expectCommandExitCode(session, "/usr/bin/git", GIT_MAIN_EXIT_CODE)
+        },
+      },
     ]
 
     const sharedBeforeCase: FamilyAcceptanceCase = {
       name: "shared /bin/sh runs before git-wasi without seeing git fixtures",
       family: FAMILY.AWK,
+      needs: [FAMILY.GIT_WASI],
       run: async (session) => {
+        await expectCommandExitCode(session, "/usr/bin/git", GIT_MAIN_EXIT_CODE)
         runtimeIdsByCase.set(sharedBeforeCase.name, session.runtime)
         await expectCommandExitCode(session, "/bin/sh", SHARED_SH_EXIT_CODE)
         expect(await session.filesystem.lookup("/usr/bin/clean-fixture")).toBeUndefined()
@@ -323,7 +335,7 @@ describe("family browser scope isolation for git-wasi synthetic /bin/sh helper",
     expect(result.runtimeCount).toBe(2)
     expect(result.disposed).toBe(true)
 
-    // Shared cases share one runtime; all 4 git-wasi cases share one distinct isolated runtime.
+    // Shared cases share one runtime; all 5 git-wasi cases share one distinct isolated runtime.
     const sharedRuntime = runtimeIdsByCase.get(sharedBeforeCase.name)
     const gitRuntime = runtimeIdsByCase.get(realGitCaseNames[0]!)
     expect(sharedRuntime).toBeDefined()
@@ -336,10 +348,10 @@ describe("family browser scope isolation for git-wasi synthetic /bin/sh helper",
 
     // All four git-wasi helper fetches are recorded and pass assertBrowserHelperFetches.
     assertBrowserHelperFetches([FAMILY.AWK, FAMILY.GIT_WASI, FAMILY.GREP], observedAssetPaths)
-    expect(result.fetchedPrograms).toEqual(["shared-sh", "grep", "git"])
+    expect(result.fetchedPrograms).toEqual(["git", "shared-sh", "grep", "git"])
   }, 30_000)
 
-  test("single-family git-wasi runs in one isolated runtime with all four cases and helpers", async () => {
+  test("single-family git-wasi runs in one isolated runtime with all five cases and helpers", async () => {
     const { assets, gitFamily } = buildTestFixtures()
     const realGitCaseNames = acceptanceCasesForFamilies([FAMILY.GIT_WASI]).map(
       (entry) => entry.name,
@@ -368,6 +380,11 @@ describe("family browser scope isolation for git-wasi synthetic /bin/sh helper",
         name: realGitCaseNames[3]!,
         family: FAMILY.GIT_WASI,
         run: (session) => expectCommandExitCode(session, "/hooks/pre-commit", GIT_HOOK_EXIT_CODE),
+      },
+      {
+        name: realGitCaseNames[4]!,
+        family: FAMILY.GIT_WASI,
+        run: (session) => expectCommandExitCode(session, "/usr/bin/git", GIT_MAIN_EXIT_CODE),
       },
     ]
 
@@ -577,4 +594,25 @@ describe("family browser scope isolation for git-wasi synthetic /bin/sh helper",
       /missing from browser manifest/,
     )
   }, 30_000)
+})
+
+test("the cases that browsers read import nothing from Node", async () => {
+  const found: string[] = []
+  const noteNodeModules: BunPlugin = {
+    name: "note-node-modules",
+    setup(build) {
+      build.onResolve({ filter: /^node:/ }, ({ path, importer }) => {
+        found.push(`${importer} imports ${path}`)
+        return { path, external: true }
+      })
+    },
+  }
+  const { success } = await Bun.build({
+    entrypoints: [join(import.meta.dir, "../family-acceptance.ts")],
+    external: ["@waffle-os/*"],
+    plugins: [noteNodeModules],
+    target: "browser",
+  })
+  expect(success).toBe(true)
+  expect(found).toEqual([])
 })

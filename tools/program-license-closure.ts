@@ -4,8 +4,13 @@ import { existsSync, lstatSync, readFileSync } from "node:fs"
 import { basename, resolve, sep } from "node:path"
 import { readWasiLibcPin, runtimeBuildInputs, type WasiTarget } from "@waffle-os/runtime/tooling"
 import {
+  goStdNoticePaths,
+  goStdVersion,
+  LINKED_LIBRARY,
+  rustSdkStdNoticePaths,
   rustStdNoticePaths,
   rustStdVersion,
+  systemLibrary,
   wasiLibcNoticePaths,
 } from "./notices/library-notices.ts"
 import {
@@ -16,11 +21,10 @@ import {
   wasmFile,
 } from "./program-notices.ts"
 import {
-  LICENSE_CATEGORY,
   LICENSE_POLICY,
   assertCategoryPermitted,
   assertGpl2OnlyCompatible,
-  combineEffectiveSpdx,
+  combineComponentLicenses,
   evaluateSpdxExpression,
   normalizeUpstreamLicenseLabel,
   type LicenseCategory,
@@ -33,6 +37,8 @@ import {
   RELEASE_PROGRAMS,
   requiredTargetsForFamily,
   type KnownFamily,
+  RUST_SDK_LIBRARY,
+  usesRustSdk,
 } from "./release-schema.ts"
 import { assertNoSymlinkPath } from "./runtime-bootstrap.ts"
 import type { EmbeddedLicenseMarker } from "./script-templates.ts"
@@ -48,11 +54,21 @@ const WASI_LIBC_SPDX =
 const RUST_STD_SPDX =
   "(MIT OR Apache-2.0) AND MIT AND BSD-2-Clause AND SunPro AND Unicode-3.0 AND Apache-2.0 WITH LLVM-exception"
 const RUST_STD_SOURCE = "https://github.com/rust-lang/rust"
+/**
+ * Go's own code, the notices its ports of others' code keep, Google's in the profile reader, and
+ * the data its tables of characters and of HTML's entities are made from.
+ * The files that Waffle's build of Go changes keep Go's license.
+ */
+const GO_STD_SPDX =
+  "BSD-3-Clause AND BSD-2-Clause AND BSD-1-Clause AND MIT AND Apache-2.0 AND SunPro AND Unicode-3.0 AND ISO-permission AND LicenseRef-Cephes"
+const GO_STD_SOURCE = "https://go.googlesource.com/go"
 /** Licenses of third-party code a crate compiles in but leaves out of its `license` field. */
 const BUNDLED_CRATE_SPDX: ReadonlyMap<string, string> = new Map([
   ["crc-fast", "Zlib"], // Mark Adler's crccomb.c, in src/combine.rs
+  ["crossbeam-channel", "BSD-2-Clause"], // Dmitry Vyukov's queue, in src/flavors/array.rs
   ["futures-channel", "BSD-2-Clause"], // Dmitry Vyukov's queue, in src/mpsc/queue.rs
-  ["onig_sys", "BSD-2-Clause"], // Oniguruma
+  ["hyperloglogplus", "SunPro"], // FreeBSD's logarithm, in src/log.rs
+  ["zstd-sys", "BSD-3-Clause"], // Zstandard
 ])
 const BASE_FAMILY_SET: ReadonlySet<string> = new Set(BASE_FAMILIES)
 const COPYLEFT_OPT_IN_SET: ReadonlySet<string> = new Set(COPYLEFT_OPT_IN_FAMILIES)
@@ -65,6 +81,7 @@ export const SPDX_COMPONENT_ROLE = {
   CARGO_DEPENDENCY: "cargo-dependency",
   WASI_LIBC: "wasi-libc",
   RUST_STD: "rust-std",
+  GO_STD: "go-std",
 } as const
 
 export type SpdxComponentRole = (typeof SPDX_COMPONENT_ROLE)[keyof typeof SPDX_COMPONENT_ROLE]
@@ -286,7 +303,7 @@ interface LinkedLibraryDeclaration {
 }
 
 /** The release and commit of the wasi-libc that the pinned runtime ships and every guest links. */
-export function pinnedWasiLibcVersion(): string {
+function pinnedWasiLibcVersion(): string {
   const pin = readWasiLibcPin(runtimeBuildInputs().root)
   return `${pin.tag}+${pin.commit.slice(0, 12)}`
 }
@@ -303,14 +320,35 @@ function wasiLibcDeclaration(): LinkedLibraryDeclaration {
   }
 }
 
-function rustStdDeclaration(): LinkedLibraryDeclaration {
-  return {
-    name: "Rust standard library",
+const RUST_STD_DECLARATION = {
+  name: "Rust standard library",
+  role: SPDX_COMPONENT_ROLE.RUST_STD,
+  declaredSpdx: RUST_STD_SPDX,
+}
+
+/** The precompiled library of the stable toolchain, or the one that the Rust SDK builds. */
+function rustStdDeclaration(family: KnownFamily): LinkedLibraryDeclaration {
+  if (usesRustSdk(family)) {
+    const { version, archive } = RUST_SDK_LIBRARY
+    const own = { version, source: archive.url, noticePaths: rustSdkStdNoticePaths }
+    return { ...RUST_STD_DECLARATION, ...own }
+  }
+  const own = {
     version: rustStdVersion(),
-    role: SPDX_COMPONENT_ROLE.RUST_STD,
     source: RUST_STD_SOURCE,
-    declaredSpdx: RUST_STD_SPDX,
     noticePaths: rustStdNoticePaths,
+  }
+  return { ...RUST_STD_DECLARATION, ...own }
+}
+
+function goStdDeclaration(): LinkedLibraryDeclaration {
+  return {
+    name: "Go standard library",
+    version: goStdVersion(),
+    role: SPDX_COMPONENT_ROLE.GO_STD,
+    source: GO_STD_SOURCE,
+    declaredSpdx: GO_STD_SPDX,
+    noticePaths: goStdNoticePaths,
   }
 }
 
@@ -319,8 +357,9 @@ function linkedLibraryDeclarations(
   options: CollectSpdxClosureOptions,
 ): readonly LinkedLibraryDeclaration[] {
   if (!options.artifacts.some((artifact) => wasmFile.test(artifact.path))) return []
+  if (systemLibrary(options.family) === LINKED_LIBRARY.GO_STD) return [goStdDeclaration()]
   if ((options.cargoGraphs ?? []).length === 0) return [wasiLibcDeclaration()]
-  return [rustStdDeclaration(), wasiLibcDeclaration()]
+  return [rustStdDeclaration(options.family), wasiLibcDeclaration()]
 }
 
 function collectLinkedLibraryComponent(
@@ -602,6 +641,7 @@ export function collectFamilySpdxClosure(options: CollectSpdxClosureOptions): Pa
       normalized,
       policy,
       `${options.family} upstream ${upstream.name}`,
+      upstream.name,
     )
     assertCategoryPermitted(
       evaluation.category,
@@ -653,10 +693,11 @@ export function collectFamilySpdxClosure(options: CollectSpdxClosureOptions): Pa
   assertUniqueSpdxComponents(components, `Family ${options.family}`)
   assertGpl2OnlyCompatible(components, `Family ${options.family}`)
 
-  const allBranches = Array.from(
-    new Set(components.flatMap((component) => component.selectedBranches)),
-  )
-  allBranches.sort()
+  const {
+    selectedBranches: allBranches,
+    effectiveSpdx,
+    category,
+  } = combineComponentLicenses(components)
   const declaredBranchSet = new Set(allBranches)
   for (const marker of options.embeddedLicenseMarkers ?? []) {
     const evaluation = evaluateSpdxExpression(
@@ -671,12 +712,6 @@ export function collectFamilySpdxClosure(options: CollectSpdxClosureOptions): Pa
       `${options.family}: ${marker.path} embeds code marked ${marker.expression}, and no closure component declares ${missing.join(", ")}`,
     )
   }
-  const effectiveSpdx = combineEffectiveSpdx(allBranches)
-  const category: LicenseCategory = components.some(
-    (component) => component.category === LICENSE_CATEGORY.COPYLEFT,
-  )
-    ? LICENSE_CATEGORY.COPYLEFT
-    : LICENSE_CATEGORY.PERMISSIVE
   assertCategoryPermitted(category, policy, `Family ${options.family} closure`)
 
   const orderedArtifacts = options.artifacts

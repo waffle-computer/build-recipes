@@ -6,6 +6,7 @@ import { join, resolve } from "node:path"
 import { brotliCompressSync, gzipSync } from "node:zlib"
 import { describe, expect, setDefaultTimeout, test } from "bun:test"
 import { configPayloadFixture } from "../tools/payloads/config-fixture.ts"
+import { filePayloadFixture } from "../tools/payloads/file-fixture.ts"
 import { createDeterministicTarGz } from "@waffle-os/runtime/tooling"
 import {
   BASE_FAMILIES,
@@ -16,12 +17,14 @@ import {
   FAMILY,
   LICENSE_POLICY,
   MEDIA_TYPES,
+  ORDINARY_CONTINUATION_PROGRAM_IDS,
   payloadFilename,
   PYTHON_CONTRACT,
   PYTHON_STDLIB_PAYLOAD,
   RELEASE_OPERATIONS,
   RELEASE_SCHEMA_VERSION,
   REQUIRED_SYMBOL_PROGRAM_IDS,
+  SHELL_FAMILIES,
   requiredTargetsForFamily,
   SOURCE_RECEIPT_SCHEMA,
   TAG_STATES,
@@ -92,7 +95,7 @@ interface SyntheticReleaseFixture {
 function syntheticPreparedReceipt(id: string): Readonly<Record<string, unknown>> {
   if (id === FAMILY.BTOP) return { profile: "supervised-thread", fork: null }
   if (id === "git") return { profile: "supervised-thread", fork: "continuation" }
-  if (id === "dash" || id === "bash" || id === "init") {
+  if (ORDINARY_CONTINUATION_PROGRAM_IDS.has(id)) {
     return { profile: "ordinary", fork: "continuation" }
   }
   return { profile: "shared" }
@@ -155,6 +158,11 @@ function buildSyntheticFamilyFiles(
   if (family === FAMILY.BTOP || family === FAMILY.FASTFETCH) {
     const { bytes, payload } = configPayloadFixture(REPO_ROOT, family)
     writeArtifact(payload.filename, `dist/${payload.filename}`, Buffer.from(bytes))
+    payloads.push(payload)
+  }
+  if (family === FAMILY.FILE) {
+    const { bytes, payload } = filePayloadFixture()
+    writeArtifact(payload.filename, `dist/${payload.filename}`, bytes)
     payloads.push(payload)
   }
   if (family === FAMILY.PYTHON) {
@@ -298,6 +306,7 @@ function createSyntheticReleaseDir(
       })),
     },
     baseFamilies: BASE_FAMILIES,
+    shellFamilies: SHELL_FAMILIES,
     families,
   }
 
@@ -941,7 +950,7 @@ async function runHostingReconcileCheck(): Promise<void> {
 }
 
 describe("program registry contract, publisher, hosting, and anonymous delivery fixture", () => {
-  test("maps all waffle-program-release/6 object roles to canonical media types", () => {
+  test("maps all object roles of a release to canonical media types", () => {
     expect(mediaTypeFor("awk.wasm")).toBe(mediaType.wasm)
     expect(mediaTypeFor("awk.wasm.gz")).toBe(mediaType.gzip)
     expect(mediaTypeFor("awk.wasm.br")).toBe(mediaType.brotli)

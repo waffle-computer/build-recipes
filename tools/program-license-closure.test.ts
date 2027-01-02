@@ -18,7 +18,7 @@ import {
   deriveUpstreamsFromSourceLock,
   licenseFileSourcePath,
 } from "./family-spec.ts"
-import { FAMILY } from "./release-schema.ts"
+import { DIFFUTILS_PROGRAM_IDS, FAMILY } from "./release-schema.ts"
 import {
   collectFamilySpdxClosure,
   familyLicensePolicy,
@@ -26,7 +26,13 @@ import {
   SPDX_COMPONENT_ROLE,
 } from "./program-license-closure.ts"
 import { blenderComponents, readBlenderLock } from "./notices/blender.ts"
-import { rustStdNotices, rustStdVersion, wasiLibcNotices } from "./notices/library-notices.ts"
+import {
+  goStdVersion,
+  rustStdNotices,
+  rustStdVersion,
+  systemLibraryNotices,
+  wasiLibcNotices,
+} from "./notices/library-notices.ts"
 import { LICENSE_CATEGORY, LICENSE_POLICY } from "./program-spdx.ts"
 
 function sha256(content: string | Buffer): string {
@@ -96,14 +102,14 @@ function assertInvalidCargoNoticesRejected(
 }
 
 describe("family SPDX license closure", () => {
-  test("enforces fixed base permissive closure and explicit copyleft opt-in only for diffutils and git-wasi", () => {
+  test("enforces fixed base permissive closure and explicit copyleft opt-in", () => {
     expect(familyLicensePolicy("coreutils")).toEqual({
       inBaseClosure: true,
       policy: LICENSE_POLICY.PERMISSIVE,
     })
-    expect(familyLicensePolicy("grep")).toEqual({
-      inBaseClosure: true,
-      policy: LICENSE_POLICY.PERMISSIVE,
+    expect(familyLicensePolicy(FAMILY.GREP)).toEqual({
+      inBaseClosure: false,
+      policy: LICENSE_POLICY.COPYLEFT_OPT_IN,
     })
     expect(familyLicensePolicy("awk")).toEqual({
       inBaseClosure: false,
@@ -114,6 +120,10 @@ describe("family SPDX license closure", () => {
       policy: LICENSE_POLICY.COPYLEFT_OPT_IN,
     })
     expect(familyLicensePolicy("git-wasi")).toEqual({
+      inBaseClosure: false,
+      policy: LICENSE_POLICY.COPYLEFT_OPT_IN,
+    })
+    expect(familyLicensePolicy("xan")).toEqual({
       inBaseClosure: false,
       policy: LICENSE_POLICY.COPYLEFT_OPT_IN,
     })
@@ -366,9 +376,8 @@ describe("family SPDX license closure", () => {
       ])
 
       // Base family rejects copyleft; opt-in family accepts GPL-3.0-or-later; GPL-2.0-only + Apache-2.0 rejected.
-      writeFileSync(join(scratch, "grep.wasm"), wasmBytes)
-      writeFileSync(join(scratch, "cmp.wasm"), wasmBytes)
-      writeFileSync(join(scratch, "diff.wasm"), wasmBytes)
+      const diffutilsPrograms = DIFFUTILS_PROGRAM_IDS.map((id) => `${id}.wasm`)
+      for (const name of diffutilsPrograms) writeFileSync(join(scratch, name), wasmBytes)
       writeFileSync(join(scratch, "git.wasm"), wasmBytes)
       const familyArtifacts = (wasmNames: readonly string[]) =>
         [artifacts[0]!, artifacts[2]!].concat(
@@ -381,13 +390,14 @@ describe("family SPDX license closure", () => {
 
       expect(() =>
         collectFamilySpdxClosure({
-          family: "grep",
-          packageName: "grep",
+          family: FAMILY.RIPGREP,
+          packageName: FAMILY.RIPGREP,
           packageVersion: "0.0.1",
           declaredSpdx: "GPL-3.0-only",
           packageLicensePaths: ["LICENSE"],
           admittedRoot: scratch,
-          artifacts: familyArtifacts(["grep.wasm"]),
+          artifacts: rgArtifacts,
+          cargoGraphs: [{ manifestRoot: scratch, roots: ["demo-root"], metadataByTarget }],
         }),
       ).toThrow(/no permitted SPDX branch/)
 
@@ -398,7 +408,7 @@ describe("family SPDX license closure", () => {
         declaredSpdx: "MIT",
         packageLicensePaths: ["LICENSE"],
         admittedRoot: scratch,
-        artifacts: familyArtifacts(["cmp.wasm", "diff.wasm"]),
+        artifacts: familyArtifacts(diffutilsPrograms),
         upstreams: [
           {
             name: "diffutils",
@@ -548,12 +558,11 @@ function assertFamilyLicenseMetadataValid(
   }
 }
 
-test("grep declares fts from the wasi-libc release that the pinned runtime ships", () => {
-  const pin = readWasiLibcPin(runtimeBuildInputs().root)
-  const fts = deriveUpstreamsFromSourceLock(resolve(import.meta.dirname, ".."), FAMILY.GREP).find(
-    ({ name }) => name === "wasi-libc musl-fts",
-  )
-  expect(fts?.version).toBe(`${pin.tag}+${pin.commit.slice(0, 12)}`)
+test("grep declares GNU grep and its statically linked PCRE2", () => {
+  const components = deriveUpstreamsFromSourceLock(resolve(import.meta.dirname, ".."), FAMILY.GREP)
+  expect(components.map(({ name }) => name)).toEqual(["GNU grep", "PCRE2"])
+  expect(components[0]?.declaredSpdx).toContain("GPL-3.0-or-later")
+  expect(components[1]?.declaredSpdx).toBe("BSD-3-Clause WITH PCRE2-exception")
 })
 
 test("blender SPDX closure derives all 50 locked components from blenderComponents() and matches sources.lock.json", () => {
@@ -614,7 +623,7 @@ test("blender SPDX closure derives all 50 locked components from blenderComponen
         sha256: sha256(bytes),
       })
     }
-    const closure = collectFamilySpdxClosure({
+    const options = {
       family: FAMILY.BLENDER,
       packageName: FAMILY.BLENDER,
       packageVersion: "0.0.0",
@@ -623,11 +632,67 @@ test("blender SPDX closure derives all 50 locked components from blenderComponen
       admittedRoot: scratch,
       artifacts,
       upstreams,
-    })
+    }
+    const closure = collectFamilySpdxClosure(options)
     expect(closure.category).toBe(LICENSE_CATEGORY.COPYLEFT)
     expect(closure.components.length).toBe(51)
     expect(closure.effectiveSpdx).toBe(readBlenderLock(repoRoot).spdxClosure)
+
+    // The combined expression would be identical if another dependency claimed the grant.
+    const misdeclared = upstreams.map((component) =>
+      component.name === "libpng"
+        ? { ...component, declaredSpdx: `${component.declaredSpdx} AND BSD-4.3TAHOE` }
+        : component,
+    )
+    expect(() => collectFamilySpdxClosure({ ...options, upstreams: misdeclared })).toThrow(
+      /blender upstream libpng: .*disallowed: BSD-4\.3TAHOE/,
+    )
   } finally {
     rmSync(scratch, { recursive: true, force: true })
+  }
+})
+
+/** The closure of yq with one notices file, which every module and Go's library share. */
+function goClosure(root: string, notices: string) {
+  const repoRoot = resolve(import.meta.dirname, "..")
+  const meta = FAMILY_LICENSE_METADATA[FAMILY.YQ]
+  const texts = meta.packageLicenseFiles.map((file) => [
+    file.publicFilename,
+    readFileSync(licenseFileSourcePath(repoRoot, FAMILY.YQ, file), "utf8"),
+  ])
+  const files = texts.concat([
+    ["yq.wasm", "fake-yq"],
+    ["yq-NOTICES.txt", notices],
+  ]) as [string, string][]
+  for (const [path, text] of files) writeFileSync(join(root, path), text)
+  return collectFamilySpdxClosure({
+    family: FAMILY.YQ,
+    packageName: FAMILY.YQ,
+    packageVersion: "0.0.0",
+    declaredSpdx: meta.declaredSpdx,
+    packageLicensePaths: meta.packageLicenseFiles.map((file) => file.publicFilename),
+    admittedRoot: root,
+    artifacts: files.map(([path, text]) => ({
+      path,
+      bytes: Buffer.byteLength(text),
+      sha256: sha256(text),
+    })),
+    upstreams: deriveUpstreamsFromSourceLock(repoRoot, FAMILY.YQ),
+  })
+}
+
+test("a Go program links Go's library and its modules, and no wasi-libc", () => {
+  const root = mkdtempSync(join(tmpdir(), "waffle-go-spdx-"))
+  try {
+    const closure = goClosure(root, systemLibraryNotices(FAMILY.YQ))
+    const versions = new Map(closure.components.map(({ role, version }) => [role, version]))
+    expect(versions.get(SPDX_COMPONENT_ROLE.GO_STD)).toBe(goStdVersion())
+    expect(versions.has(SPDX_COMPONENT_ROLE.WASI_LIBC)).toBe(false)
+    const hcl = closure.components.find(({ name }) => name === "github.com/hashicorp/hcl/v2")
+    expect(hcl?.category).toBe(LICENSE_CATEGORY.COPYLEFT)
+    expect(closure.category).toBe(LICENSE_CATEGORY.COPYLEFT)
+    expect(() => goClosure(root, wasiLibcNotices())).toThrow(/lacks the go-std notice/)
+  } finally {
+    rmSync(root, { recursive: true, force: true })
   }
 })

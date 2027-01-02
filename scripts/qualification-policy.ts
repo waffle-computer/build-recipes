@@ -7,6 +7,7 @@ import {
   FAMILY,
   HOSTCTL_PROGRAM_ID,
   INIT_PROGRAM_ID,
+  STRINGS_PROGRAM_ID,
   type BrowserEngine,
   type KnownFamily,
 } from "../tools/release-schema.ts"
@@ -234,6 +235,14 @@ export const QUALIFICATION_POLICY_BY_FAMILY: Readonly<
     expectedStatus: 0,
     expectedStdout: "consumer-ok\n",
   }),
+  [FAMILY.BINUTILS]: hostedRunPolicy({
+    family: FAMILY.BINUTILS,
+    programId: STRINGS_PROGRAM_ID,
+    path: "/usr/bin/strings",
+    argv: ["--version"],
+    expectedStatus: 0,
+    expectedStdoutContains: "GNU strings (GNU Binutils) 2.47",
+  }),
   [FAMILY.BLENDER]: {
     probes: [
       {
@@ -435,6 +444,14 @@ export const QUALIFICATION_POLICY_BY_FAMILY: Readonly<
     expectedStatus: 0,
     expectedStdout: "2.73.1\n",
   }),
+  [FAMILY.FILE]: hostedRunPolicy({
+    family: FAMILY.FILE,
+    programId: FAMILY.FILE,
+    path: "/usr/bin/file",
+    argv: ["--version"],
+    expectedStatus: 0,
+    expectedStdout: "file-5.48\nmagic file from /usr/share/misc/magic\n",
+  }),
   [FAMILY.COREUTILS]: hostedRunPolicy({
     family: FAMILY.COREUTILS,
     programId: "echo",
@@ -475,13 +492,21 @@ export const QUALIFICATION_POLICY_BY_FAMILY: Readonly<
     expectedStatus: 0,
     expectedStdoutContains: "git version",
   }),
+  [FAMILY.GZIP]: hostedRunPolicy({
+    family: FAMILY.GZIP,
+    programId: FAMILY.GZIP,
+    path: "/usr/bin/gzip",
+    argv: ["--version"],
+    expectedStatus: 0,
+    expectedStdoutContains: "gzip 1.15",
+  }),
   [FAMILY.GREP]: hostedRunPolicy({
     family: FAMILY.GREP,
-    programId: "grep",
+    programId: FAMILY.GREP,
     path: "/usr/bin/grep",
-    argv: ["-V"],
+    argv: ["--version"],
     expectedStatus: 0,
-    expectedStdoutContains: "grep",
+    expectedStdoutContains: "grep -P uses PCRE2 10.50",
   }),
   [FAMILY.HOSTCTL]: hostedRunPolicy({
     family: FAMILY.HOSTCTL,
@@ -507,6 +532,38 @@ export const QUALIFICATION_POLICY_BY_FAMILY: Readonly<
     expectedStatus: 0,
     expectedStdout: '"consumer-ok"\n',
   }),
+  [FAMILY.LESS]: hostedRunPolicy({
+    family: FAMILY.LESS,
+    programId: FAMILY.LESS,
+    path: "/usr/bin/less",
+    argv: ["--version"],
+    expectedStatus: 0,
+    expectedStdoutContains: "less 710",
+  }),
+  [FAMILY.MAKE]: hostedRunPolicy({
+    family: FAMILY.MAKE,
+    programId: FAMILY.MAKE,
+    path: "/usr/bin/make",
+    argv: ["--version"],
+    expectedStatus: 0,
+    expectedStdoutContains: "GNU Make 4.4.1",
+  }),
+  [FAMILY.PATCH]: hostedRunPolicy({
+    family: FAMILY.PATCH,
+    programId: FAMILY.PATCH,
+    path: "/usr/bin/patch",
+    argv: ["--version"],
+    expectedStatus: 0,
+    expectedStdoutContains: "GNU patch 2.8",
+  }),
+  [FAMILY.LIBARCHIVE]: hostedRunPolicy({
+    family: FAMILY.LIBARCHIVE,
+    programId: "unzip",
+    path: "/usr/bin/unzip",
+    argv: ["--version"],
+    expectedStatus: 0,
+    expectedStdoutContains: "libarchive 3.8.12",
+  }),
   [FAMILY.PYTHON]: hostedRunPolicy({
     family: FAMILY.PYTHON,
     programId: "python",
@@ -525,11 +582,20 @@ export const QUALIFICATION_POLICY_BY_FAMILY: Readonly<
   }),
   [FAMILY.SED]: hostedRunPolicy({
     family: FAMILY.SED,
-    programId: "sed",
+    programId: FAMILY.SED,
     path: "/usr/bin/sed",
     argv: ["--version"],
     expectedStatus: 0,
-    expectedStdoutContains: "sed",
+    expectedStdoutContains: "sed (GNU sed) 4.9",
+  }),
+  [FAMILY.SQLITE3]: hostedRunPolicy({
+    family: FAMILY.SQLITE3,
+    programId: FAMILY.SQLITE3,
+    path: "/usr/bin/sqlite3",
+    // The probe has no HOME, and SQLite warns when it looks for a start-up file there.
+    argv: ["-noinit", ":memory:", "SELECT sqlite_version()"],
+    expectedStatus: 0,
+    expectedStdout: "3.55.0\n",
   }),
   [FAMILY.TAR]: hostedRunPolicy({
     family: FAMILY.TAR,
@@ -538,6 +604,38 @@ export const QUALIFICATION_POLICY_BY_FAMILY: Readonly<
     argv: ["--version"],
     expectedStatus: 0,
     expectedStdoutContains: "bsdtar",
+  }),
+  [FAMILY.TREE]: hostedRunPolicy({
+    family: FAMILY.TREE,
+    programId: FAMILY.TREE,
+    path: "/usr/bin/tree",
+    argv: ["--version"],
+    expectedStatus: 0,
+    expectedStdoutContains: "tree v2.3.2",
+  }),
+  [FAMILY.UTIL_LINUX]: hostedRunPolicy({
+    family: FAMILY.UTIL_LINUX,
+    programId: "column",
+    path: "/usr/bin/column",
+    argv: ["--version"],
+    expectedStatus: 0,
+    expectedStdout: "column from util-linux 2.42.4\n",
+  }),
+  [FAMILY.XAN]: hostedRunPolicy({
+    family: FAMILY.XAN,
+    programId: FAMILY.XAN,
+    path: "/usr/bin/xan",
+    argv: ["--version"],
+    expectedStatus: 0,
+    expectedStdoutContains: "0.61.0",
+  }),
+  [FAMILY.YQ]: hostedRunPolicy({
+    family: FAMILY.YQ,
+    programId: FAMILY.YQ,
+    path: "/usr/bin/yq",
+    argv: ["--version"],
+    expectedStatus: 0,
+    expectedStdoutContains: "v4.55.1",
   }),
 }
 

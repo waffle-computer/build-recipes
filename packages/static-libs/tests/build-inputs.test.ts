@@ -141,15 +141,18 @@ function measureShimmedCmake(scratch: string, shims: string, version: string) {
 }
 
 describe("host tool resolution", () => {
-  test("a mise shim is fingerprinted as the binary it selects", () => {
-    withScratch("waffle-host-tool-", (scratch) => {
-      const shims = writeFakeMise(scratch, [STATIC_LIBRARY_HOST_TOOL.CMAKE])
-      assert.notDeepEqual(
-        measureShimmedCmake(scratch, shims, "fixture-1"),
-        measureShimmedCmake(scratch, shims, "fixture-2"),
-      )
-    })
-  })
+  test.each(["mise", "mise-2026.12.2"])(
+    "a shim pointing to %s fingerprints the selected binary",
+    (executable) => {
+      withScratch("waffle-host-tool-", (scratch) => {
+        const shims = writeFakeMise(scratch, [STATIC_LIBRARY_HOST_TOOL.CMAKE], executable)
+        assert.notDeepEqual(
+          measureShimmedCmake(scratch, shims, "fixture-1"),
+          measureShimmedCmake(scratch, shims, "fixture-2"),
+        )
+      })
+    },
+  )
 })
 
 describe("static-library build environment", () => {
@@ -179,6 +182,21 @@ describe("static-library build environment", () => {
     },
     KEY_TEST_TIMEOUT_MS,
   )
+
+  test("an offline replay cannot reuse a previous library store", async () => {
+    await withScratchAsync("waffle-static-replay-", async (scratch) => {
+      const offline = { hydratedSysroot: join(scratch, "sysroot") }
+      const libraries = [STATIC_LIBRARY.ZLIB]
+      await assert.rejects(
+        ensureStaticLibraries(libraries, wasiTarget, offline),
+        /fresh static library store/,
+      )
+      await assert.rejects(
+        ensureStaticLibraries(libraries, wasiTarget, { ...offline, storeRoot: scratch }),
+        /fresh static library store/,
+      )
+    })
+  })
 
   test(
     "a C library of one's own reaches the build, and every change to it gives a new key",

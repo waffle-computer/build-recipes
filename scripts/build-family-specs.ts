@@ -1,10 +1,17 @@
 import assert from "node:assert/strict"
 import { join, resolve } from "node:path"
 import { WASI_THREADS_TARGET, wasiTarget, type WasiTarget } from "@waffle-os/runtime/tooling"
+import { crateArchives as xanCrateArchives } from "../packages/xan/scripts/source.ts"
 import type { OfflineRawRebuildCallback } from "../tools/offline/family-offline-proof.ts"
 import type { OnboardedFamily } from "../tools/family-spec.ts"
+import { LINKED_LIBRARY, systemLibrary } from "../tools/notices/library-notices.ts"
 import { findLinkedRoute, LINKED_ARTIFACTS } from "../tools/linked-artifacts.ts"
-import { BLENDER_LINKED_ROUTE_ID, FAMILY, type KnownFamily } from "../tools/release-schema.ts"
+import {
+  BLENDER_LINKED_ROUTE_ID,
+  FAMILY,
+  RELEASE_PROGRAMS,
+  type KnownFamily,
+} from "../tools/release-schema.ts"
 
 export const REPO_ROOT = resolve(import.meta.dirname, "..")
 export interface GateCommand {
@@ -34,6 +41,8 @@ export interface FamilyProducerSpec<TFamily extends KnownFamily = KnownFamily> {
   readonly verifySteps: readonly GateCommand[]
   readonly rawRoutes: readonly RawRouteCheck[]
   readonly rebuildRaw?: OfflineRawRebuildCallback
+  /** A folder with the archives of all crates, for a program whose license asks for their sources. */
+  readonly crateArchives?: string
 }
 
 export function pkgDir(family: KnownFamily): string {
@@ -60,37 +69,74 @@ function coreutilsRawRoutes(): RawRouteCheck[] {
   return routes
 }
 
+/** The option that names the C library. A program without one takes no such option. */
+function offlineSysroot(
+  family: OnboardedFamily,
+  target: WasiTarget,
+  sysroots: ReadonlyMap<WasiTarget, string>,
+): readonly string[] {
+  if (systemLibrary(family) !== LINKED_LIBRARY.WASI_LIBC) return []
+  const sysroot = sysroots.get(target)
+  assert.ok(sysroot, `Offline raw rebuild for ${family} missing hydrated ${target} sysroot`)
+  return ["--sysroot", sysroot]
+}
+
 function offlineRawRebuild(
   family: OnboardedFamily,
   routeId: string,
   target: WasiTarget = wasiTarget,
+  /** The programs of a family that has several. Its build then writes them all into a folder. */
+  programs?: readonly string[],
 ): OfflineRawRebuildCallback {
   return (context) => {
-    const sysroot = context.sysroots.get(target)
-    assert.ok(sysroot, `Offline raw rebuild for ${family} missing hydrated ${target} sysroot`)
-    const outPath = join(context.outputDir, `${family}.wasm`)
+    const sysroot = offlineSysroot(family, target, context.sysroots)
+    const names = programs ?? RELEASE_PROGRAMS[family]
+    const wasmFile = (program: string) => join(context.outputDir, `${program}.wasm`)
     context.runOfflineCommand(
       "node",
       [
         `packages/${family}/scripts/build-${family}.ts`,
         "--raw-only",
         "--out",
-        outPath,
-        "--sysroot",
-        sysroot,
-      ],
+        programs ? context.outputDir : wasmFile(names[0]!),
+      ].concat(sysroot),
       { cwd: context.hydratedRoot, stdio: "inherit" },
     )
-    return [{ routeId, wasmPath: outPath }]
+    return names.map((program) => ({ routeId, wasmPath: wasmFile(program) }))
   }
 }
 
+/** A family with one program. */
 function singleProgramSpec(
-  family: typeof FAMILY.BTOP | typeof FAMILY.FASTFETCH,
+  family:
+    | typeof FAMILY.BINUTILS
+    | typeof FAMILY.BTOP
+    | typeof FAMILY.FASTFETCH
+    | typeof FAMILY.FILE
+    | typeof FAMILY.GREP
+    | typeof FAMILY.GZIP
+    | typeof FAMILY.LIBARCHIVE
+    | typeof FAMILY.MAKE
+    | typeof FAMILY.PATCH
+    | typeof FAMILY.SED
+    | typeof FAMILY.SQLITE3
+    | typeof FAMILY.TREE
+    | typeof FAMILY.XAN
+    | typeof FAMILY.YQ,
   target: WasiTarget,
 ): FamilyProducerSpec {
+  return oneRouteSpec(family, target)
+}
+
+/** A family whose package scripts build its programs, all of one linked route, into `.build`. */
+function oneRouteSpec(
+  family: OnboardedFamily,
+  target: WasiTarget,
+  programs?: readonly string[],
+): FamilyProducerSpec {
   const cwd = pkgDir(family)
-  const route = findLinkedRoute(family, family, target)
+  const names = programs ?? RELEASE_PROGRAMS[family]
+  const route = findLinkedRoute(family, names[0]!, target)
   assert(route, `No ${target} route for ${family}`)
   const routeId = route.id
   const gate = (script: string, name = script): GateCommand => ({
@@ -107,8 +153,8 @@ function singleProgramSpec(
     buildSteps: [prepare, gate("build"), notices],
     postRestoreBuildSteps: [prepare, notices],
     verifySteps: [gate("test:source"), gate("test:wasi"), gate("typecheck")],
-    rawRoutes: [{ routeId, wasmPath: resolve(cwd, `.build/${family}.wasm`) }],
-    rebuildRaw: offlineRawRebuild(family, routeId, target),
+    rawRoutes: names.map((name) => ({ routeId, wasmPath: resolve(cwd, `.build/${name}.wasm`) })),
+    rebuildRaw: offlineRawRebuild(family, routeId, target, programs),
   }
 }
 
@@ -234,8 +280,13 @@ export function buildFamilySpecs(): Readonly<Record<OnboardedFamily, FamilyProdu
       ],
       rebuildRaw: offlineRawRebuild(FAMILY.BASH, "bash-gnu-c"),
     },
+    [FAMILY.BINUTILS]: singleProgramSpec(FAMILY.BINUTILS, wasiTarget),
     [FAMILY.BTOP]: singleProgramSpec(FAMILY.BTOP, WASI_THREADS_TARGET),
     [FAMILY.FASTFETCH]: singleProgramSpec(FAMILY.FASTFETCH, wasiTarget),
+    [FAMILY.FILE]: singleProgramSpec(FAMILY.FILE, wasiTarget),
+    [FAMILY.GZIP]: singleProgramSpec(FAMILY.GZIP, wasiTarget),
+    [FAMILY.MAKE]: singleProgramSpec(FAMILY.MAKE, wasiTarget),
+    [FAMILY.PATCH]: singleProgramSpec(FAMILY.PATCH, wasiTarget),
     coreutils: {
       family: "coreutils",
       prepareSteps: [
@@ -527,97 +578,20 @@ export function buildFamilySpecs(): Readonly<Record<OnboardedFamily, FamilyProdu
           cwd: pkgDir("diffutils"),
         },
       ],
-      rawRoutes: [
-        {
-          routeId: "diffutils-gnu-c",
-          wasmPath: resolve(pkgDir("diffutils"), ".build/build/src/diff"),
-        },
-        {
-          routeId: "diffutils-gnu-c",
-          wasmPath: resolve(pkgDir("diffutils"), ".build/build/src/cmp"),
-        },
-      ],
+      rawRoutes: LINKED_ARTIFACTS.filter(
+        ({ packageName }) => packageName === FAMILY.DIFFUTILS,
+      ).flatMap(({ id, commands }) =>
+        commands.map((name) => ({
+          routeId: id,
+          wasmPath: resolve(pkgDir(FAMILY.DIFFUTILS), ".build/raw", name),
+        })),
+      ),
     },
-    findutils: {
-      family: "findutils",
-      prepareSteps: [],
-      buildSteps: [
-        {
-          name: "findutils:build",
-          command: "bun",
-          args: ["run", "build"],
-          cwd: pkgDir("findutils"),
-        },
-        {
-          name: "findutils:notices",
-          command: "bun",
-          args: ["run", "notices"],
-          cwd: pkgDir("findutils"),
-        },
-      ],
-      postRestoreBuildSteps: [
-        {
-          name: "findutils:notices",
-          command: "bun",
-          args: ["run", "notices"],
-          cwd: pkgDir("findutils"),
-        },
-      ],
-      verifySteps: [
-        {
-          name: "findutils:test:source",
-          command: "bun",
-          args: ["run", "test:source"],
-          cwd: pkgDir("findutils"),
-        },
-        {
-          name: "findutils:test:build-route",
-          command: "bun",
-          args: ["run", "test:build-route"],
-          cwd: pkgDir("findutils"),
-        },
-        {
-          name: "findutils:test:native",
-          command: "bun",
-          args: ["run", "test:native"],
-          cwd: pkgDir("findutils"),
-        },
-        {
-          name: "findutils:test:find:wasi",
-          command: "bun",
-          args: ["run", "test:find:wasi"],
-          cwd: pkgDir("findutils"),
-        },
-        {
-          name: "findutils:test:xargs:wasi",
-          command: "bun",
-          args: ["run", "test:xargs:wasi"],
-          cwd: pkgDir("findutils"),
-        },
-        {
-          name: "findutils:test:packed:wasi",
-          command: "bun",
-          args: ["run", "test:packed:wasi"],
-          cwd: pkgDir("findutils"),
-        },
-        {
-          name: "findutils:typecheck",
-          command: "bun",
-          args: ["run", "typecheck"],
-          cwd: pkgDir("findutils"),
-        },
-      ],
-      rawRoutes: [
-        {
-          routeId: "findutils-find-rust",
-          wasmPath: resolve(REPO_ROOT, ".build/findutils/wasm32-wasip1/release/find.wasm"),
-        },
-        {
-          routeId: "findutils-xargs-rust",
-          wasmPath: resolve(REPO_ROOT, ".build/findutils/wasm32-wasip1/release/xargs.wasm"),
-        },
-      ],
-    },
+    [FAMILY.FINDUTILS]: oneRouteSpec(
+      FAMILY.FINDUTILS,
+      wasiTarget,
+      RELEASE_PROGRAMS[FAMILY.FINDUTILS],
+    ),
     "git-wasi": {
       family: "git-wasi",
       prepareSteps: [
@@ -731,60 +705,7 @@ export function buildFamilySpecs(): Readonly<Record<OnboardedFamily, FamilyProdu
         },
       ],
     },
-    grep: {
-      family: "grep",
-      prepareSteps: [],
-      buildSteps: [
-        {
-          name: "grep:build:native",
-          command: "bun",
-          args: ["run", "build:native"],
-          cwd: pkgDir("grep"),
-        },
-        {
-          name: "grep:build",
-          command: "bun",
-          args: ["run", "prepare:package"],
-          cwd: pkgDir("grep"),
-        },
-      ],
-      postRestoreBuildSteps: [
-        {
-          name: "grep:build:native",
-          command: "bun",
-          args: ["run", "build:native"],
-          cwd: pkgDir("grep"),
-        },
-        {
-          name: "grep:notices",
-          command: "bun",
-          args: ["run", "notices"],
-          cwd: pkgDir("grep"),
-        },
-      ],
-      verifySteps: [
-        {
-          name: "grep:test:build-route",
-          command: "bun",
-          args: ["run", "test:build-route"],
-          cwd: pkgDir("grep"),
-        },
-        {
-          name: "grep:test:native",
-          command: "bun",
-          args: ["run", "test:native"],
-          cwd: pkgDir("grep"),
-        },
-        { name: "grep:test:wasi", command: "bun", args: ["run", "test:wasi"], cwd: pkgDir("grep") },
-        { name: "grep:typecheck", command: "bun", args: ["run", "typecheck"], cwd: pkgDir("grep") },
-      ],
-      rawRoutes: [
-        {
-          routeId: "grep-freebsd-c",
-          wasmPath: resolve(REPO_ROOT, ".build/grep/wasm32-wasip1/release/grep.wasm"),
-        },
-      ],
-    },
+    [FAMILY.GREP]: singleProgramSpec(FAMILY.GREP, wasiTarget),
     [FAMILY.HOSTCTL]: {
       family: FAMILY.HOSTCTL,
       prepareSteps: [],
@@ -952,6 +873,8 @@ export function buildFamilySpecs(): Readonly<Record<OnboardedFamily, FamilyProdu
         },
       ],
     },
+    [FAMILY.LESS]: oneRouteSpec(FAMILY.LESS, wasiTarget, RELEASE_PROGRAMS[FAMILY.LESS]),
+    [FAMILY.LIBARCHIVE]: singleProgramSpec(FAMILY.LIBARCHIVE, wasiTarget),
     python: {
       family: "python",
       prepareSteps: [
@@ -1156,33 +1079,8 @@ export function buildFamilySpecs(): Readonly<Record<OnboardedFamily, FamilyProdu
         },
       ],
     },
-    sed: {
-      family: "sed",
-      prepareSteps: [],
-      buildSteps: [
-        { name: "sed:build", command: "bun", args: ["run", "build"], cwd: pkgDir("sed") },
-        { name: "sed:notices", command: "bun", args: ["run", "notices"], cwd: pkgDir("sed") },
-      ],
-      postRestoreBuildSteps: [
-        { name: "sed:notices", command: "bun", args: ["run", "notices"], cwd: pkgDir("sed") },
-      ],
-      verifySteps: [
-        {
-          name: "sed:test:source",
-          command: "bun",
-          args: ["run", "test:source"],
-          cwd: pkgDir("sed"),
-        },
-        { name: "sed:test:wasi", command: "bun", args: ["run", "test:wasi"], cwd: pkgDir("sed") },
-        { name: "sed:typecheck", command: "bun", args: ["run", "typecheck"], cwd: pkgDir("sed") },
-      ],
-      rawRoutes: [
-        {
-          routeId: "sed-uutils-rust",
-          wasmPath: resolve(REPO_ROOT, ".build/sed/wasm32-wasip1/release/sed.wasm"),
-        },
-      ],
-    },
+    [FAMILY.SED]: singleProgramSpec(FAMILY.SED, wasiTarget),
+    [FAMILY.SQLITE3]: singleProgramSpec(FAMILY.SQLITE3, wasiTarget),
     tar: {
       family: "tar",
       prepareSteps: [
@@ -1242,6 +1140,17 @@ export function buildFamilySpecs(): Readonly<Record<OnboardedFamily, FamilyProdu
         },
       ],
     },
+    [FAMILY.TREE]: singleProgramSpec(FAMILY.TREE, wasiTarget),
+    [FAMILY.UTIL_LINUX]: oneRouteSpec(
+      FAMILY.UTIL_LINUX,
+      wasiTarget,
+      RELEASE_PROGRAMS[FAMILY.UTIL_LINUX],
+    ),
+    [FAMILY.XAN]: {
+      ...singleProgramSpec(FAMILY.XAN, WASI_THREADS_TARGET),
+      crateArchives: xanCrateArchives,
+    },
+    [FAMILY.YQ]: singleProgramSpec(FAMILY.YQ, wasiTarget),
   }
 }
 
