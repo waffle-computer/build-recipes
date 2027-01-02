@@ -46,19 +46,48 @@ try {
 }
 ```
 
-For an interactive session, pass the command's arguments, environment and a PTY to `runtime.spawn`. Give Bash the same `codexEnvironment({ home })`. Use `codexSettings` for a list of system files if you manage the filesystem yourself. The system configuration turns off automatic daemon installation. A plain `codex` or `codex resume --last` can then run in Bash. The explicit commands keep `--no-daemon` to skip daemon discovery too.
+## Settings and sessions
 
-Call `account.prepare()` once when opening a home. It clears unfinished login files. For sign-out, pass `account.signOut` a callback that runs `commands.logout()` and returns a success boolean. Check both `signedOut` and `loginRemoved`. Call `account.removeLogs()` after the last session in the runtime stops.
+Install `@waffle-os/runtime` in the host application. It is a peer dependency. Use the recipe's `config.toml` as supplied. It sets the log directory and turns off automatic daemon installation so plain `codex` and `codex resume --last` work in Bash. The explicit commands keep `--no-daemon` to skip discovery too.
 
-Create one `SignIn` or `mountSignIn` per process. Call `runs` with its PID, `wrote` for its PTY output and `look` after each frame. Only the view may see the link or code. Block copying while the view reports sensitive output or `hasSignIn` matches the screen. Never log the screen or callback URL. Dispose the view and file imports on exit.
+`installSettings` writes your TOML unchanged. If you have a filesystem writer, call `codexSettings` with the same inputs. Create the paths in `directories`, including `/tmp`, remove each path in `absent`, and write each `{ path, content }` in `files`. Omit `harmlessRules` to remove the previous approval rules. Supply the CA bundle unless the guest already has it.
+
+Call `account.prepare()` once when opening a home. It clears unfinished login files. For an interactive session, pass the command's arguments, environment and a PTY to `runtime.spawn`. Give Bash the same `codexEnvironment({ home })`.
+
+Create one `SignIn` or `mountSignIn` per terminal job. Pass `await command.pid` from `runtime.spawn` to `runs`. When launching through Bash, pass the shell's initial PID. Call `wrote` for PTY output and `look` after each frame. Only the view may see the link or code. Block copying while the view reports sensitive output or `hasSignIn(screen, issuer)` matches the screen. Use `DEFAULT_ISSUER` unless you supplied another issuer. Never log the screen or callback URL. Dispose the view on exit.
+
+For sign-out, pass `account.signOut` a callback that runs the command from `commands.logout()` and returns a success boolean. Forward its `env` and `deadlineMs` to `runtime.run` along with the working directory and network egress. Check both `signedOut` and `loginRemoved`. Call `account.removeLogs()` after the last session in the runtime stops.
+
+## Importing files
+
+Use the destination's real absolute path. The writer refuses to follow links. It never overwrites an existing file. Pass the quoted paths to the terminal's paste method so it can apply bracketed paste. Dispose the returned handle when the terminal job ends.
+
+```ts
+import type { RuntimeFilesystem } from "@waffle-os/runtime"
+import { importFiles, saveFiles } from "@waffle-os/codex-browser"
+
+export function attachImports(
+  element: HTMLElement,
+  fs: RuntimeFilesystem,
+  directory: string,
+  terminal: { paste(text: string): void },
+  status: (message: string) => void,
+) {
+  return importFiles(element, {
+    save: (items, signal) => saveFiles(fs, directory, items, signal),
+    paste: (text) => terminal.paste(text),
+    status,
+  })
+}
+```
 
 ## Owning the relay
 
-Pass `codexNetwork(location.origin)` as the browser's network egress and dispose it when the runtime closes. On the server, `startRelay` launches the supplied executable on a system-assigned loopback port. It waits for the relay's ready event and a successful `/readyz` reply. It permits only the Codex destinations. Each start uses a fresh signing secret in the child environment. The private configuration file is removed as soon as startup finishes.
+Install `@types/bun` for the server and include `"bun"` in your TypeScript `compilerOptions.types`. Pass `codexNetwork(location.origin)` as the browser's network egress and dispose it when the runtime closes. On the server, `startRelay` launches the supplied executable on a system-assigned loopback port. It waits for the relay's ready event and a successful `/readyz` reply. It permits only the Codex destinations. Each start uses a fresh signing secret in the child environment. The private configuration file is removed as soon as startup finishes.
 
 Give `origin` the exact public origin the browser sends. Behind a proxy, use a configured value such as `https://shell.example.org`, with the public port if it is nonstandard. Leave off the path and trailing slash. Forward the browser's Origin header and WebSocket upgrades unchanged. Do not derive the allowed origin from request headers.
 
-The owner handles signals. Call `dispose()` when the server stops, including after a failed bind. The `exited` promise gives the exit code and whether disposal requested the stop. On Linux with `/usr/bin/setpriv`, the relay also dies if its parent is killed. On other systems arrange that with the process supervisor.
+The owner handles signals. Call `dispose()` when the server stops, including after a failed bind. The `exited` promise gives the exit code and whether disposal requested the stop. On Linux with `/usr/bin/setpriv` supporting `--pdeathsig`, the relay also dies if its parent is killed. On other systems arrange that with the process supervisor.
 
 ```ts
 import { startRelay, type RelayLane } from "@waffle-os/codex-browser/server"
