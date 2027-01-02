@@ -94,8 +94,12 @@ async function verify(child: Child, signal: AbortSignal, checking: () => void) {
   return port
 }
 
+function hasExited(child: Child) {
+  return child.exitCode !== null || child.signalCode !== null
+}
+
 async function stop(child: Child) {
-  if (child.exitCode !== null || child.signalCode !== null) return
+  if (hasExited(child)) return
   const timer = setTimeout(() => child.kill("SIGKILL"), STOP_MS)
   try {
     child.kill("SIGTERM")
@@ -157,9 +161,9 @@ async function boot({ executable, signal }: StartRelayOptions, secret: string) {
       rmSync(dir, { recursive: true, force: true })
     }
   } catch {
+    const code = child && hasExited(child) ? ` (exit code ${await child.exited})` : ""
     if (child) await stop(child)
     const reason = signal?.aborted ? "cancelled" : "failed"
-    const code = child ? ` (exit code ${await child.exited})` : ""
     throw new Error(`Relay startup ${reason} while ${stage}${code}.`)
   }
 }

@@ -71,3 +71,14 @@ test("cancellation or failure removes partial trees but keeps existing ones", as
     expect(await fs.listFiles("/folders")).toEqual(["/folders/books/old"])
   }
 })
+
+test("a directory created during a folder import wins the race", async () => {
+  async function* children() {
+    yield file("page")
+    await fs.mkdirp("/race/book")
+  }
+  const book = { name: "book", children: children() }
+  await expect(saveFiles(fs, "/race", [book], signal)).rejects.toThrow()
+  expect(await fs.lookup("/race/book")).toBeDefined()
+  expect(await fs.listFiles("/race")).toEqual([])
+})

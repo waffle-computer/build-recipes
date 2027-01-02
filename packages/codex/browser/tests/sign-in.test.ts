@@ -46,7 +46,7 @@ test("only the address that Codex waits for gets through", () => {
   ]
   for (const one of wrong) expect([one, pathBack(one, PORT, BACK)]).toEqual([one, undefined])
 })
-test("the link is the last one that leads back to this port", () => {
+test("the last sign-in link leads back to an allowed port", () => {
   for (const end of ["\u0007", "\u001b\\"])
     expect(
       browserLink(
@@ -54,17 +54,16 @@ test("the link is the last one that leads back to this port", () => {
           link(authorize("&state=2"), end).repeat(3) +
           link("https://example.com/", end),
         ISSUER,
-        PORT,
       ),
-    ).toBe(authorize("&state=2"))
+    ).toEqual({ address: authorize("&state=2"), port: PORT })
   for (const raw of [
-    link(authorize("", 1457)),
+    link(authorize("", 1456)),
     link(authorize("", PORT, "https://example.com")),
     link(authorize("", PORT, "http://auth.openai.com")),
     authorize(),
     link(authorize()).slice(0, 60),
   ])
-    expect(browserLink(raw, ISSUER, PORT)).toBeUndefined()
+    expect(browserLink(raw, ISSUER)).toBeUndefined()
 })
 const over = new AbortController().signal,
   passOn = (route: Parameters<typeof pass>[0], port: number, target: string) =>
@@ -211,12 +210,13 @@ function stage() {
       state = next
     },
   )
-  const listen = (pid: number, generation: number, job = pid) => {
-    listeners.splice(0, listeners.length, {
+  const listen = (pid: number, generation: number, job = pid, port = PORT) => {
+    const previous = listeners.findIndex((one) => one.route.port === port)
+    listeners.splice(previous < 0 ? listeners.length : previous, 1, {
       address: "127.0.0.1",
       family: "IPv4",
       owner: { kind: "process", pid, job },
-      route: { runtimeId: "r", port: PORT, generation },
+      route: { runtimeId: "r", port, generation },
     })
     changed()
   }
@@ -322,5 +322,23 @@ test("a reused port never receives the previous callback", async () => {
   }
   void paste("new")
   expect(asked).toEqual([2])
+  signIn.dispose()
+})
+
+test("the latest link chooses between two listeners in the same shell", async () => {
+  const { listen, signIn, view, asked, waiting } = stage()
+  signIn.runs(5)
+  listen(6, 1, 5)
+  listen(7, 2, 5, 1457)
+  signIn.wrote(bytes(link(authorize("&state=earlier")) + link(authorize("&state=later", 1457))))
+  signIn.look()
+  expect(view().link).toBe(authorize("&state=later", 1457))
+  const answer = signIn.finish(`127.0.0.1:1457${BACK}?code=fixture&state=later`)
+  expect(asked).toEqual([2])
+  waiting[0]!()
+  await answer
+  signIn.wrote(bytes(link(authorize("&state=last"))))
+  signIn.look()
+  expect(view().link).toBe(authorize("&state=last"))
   signIn.dispose()
 })

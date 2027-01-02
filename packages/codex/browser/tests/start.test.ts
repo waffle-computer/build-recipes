@@ -88,7 +88,7 @@ test("failed readiness and premature exit leave no config or process", async () 
   for (const mode of ["exit", "refuse"]) {
     const child = fixture(mode)
     const reason =
-      mode === "exit" ? "waiting for the ready event (exit code 1)" : "checking /readyz (exit code"
+      mode === "exit" ? "waiting for the ready event (exit code 1)" : "checking /readyz."
     await expect(start(child.executable)).rejects.toThrow(reason)
     const { port, dir, pid } = child.read()
     expect(existsSync(dir)).toBe(false)
@@ -103,7 +103,7 @@ test("cancelling startup reaps a child that never reported ready", async () => {
   const launch = startRelay({ executable: child.executable, origin, signal: abort.signal })
   while (!existsSync(child.record)) await Bun.sleep(10)
   abort.abort()
-  await expect(launch).rejects.toThrow("cancelled while waiting for the ready event")
+  await expect(launch).rejects.toThrow("cancelled while waiting for the ready event.")
   const { port, dir } = child.read()
   expect(existsSync(dir)).toBe(false)
   expect(await listening(port)).toBe(false)

@@ -1,8 +1,4 @@
-import type {
-  RuntimeNetwork,
-  RuntimeNetworkListener as Listener,
-  RuntimeNetworkListenerHandle as Handle,
-} from "@waffle-os/runtime"
+import type { RuntimeNetwork, RuntimeNetworkListenerHandle as Handle } from "@waffle-os/runtime"
 import {
   browserLink,
   deviceCode,
@@ -14,7 +10,6 @@ import {
   KEPT_CHARACTERS,
   LOOPBACK,
   PATH,
-  PORTS,
   SAID,
 } from "./sign-in-protocol.ts"
 export { hasSignIn }
@@ -69,9 +64,19 @@ export class SignIn {
   look(): void {
     if (this.over.signal.aborted) return
     const { issuer = DEFAULT_ISSUER } = this.options
-    this.bind(this.listener()?.route)
-    const link = this.bound && browserLink(this.#raw, issuer, this.bound.port)
-    if (link && !this.#spent.has(link)) this.#link = link
+    const listeners = this.options.network.getListenerSnapshot()
+    const link = listeners.length ? browserLink(this.#raw, issuer) : undefined
+    const port = link?.port ?? this.bound?.port
+    const listener = listeners.find(
+      ({ address, owner, route }) =>
+        owner.kind === "process" &&
+        this.job !== undefined &&
+        owner.job === this.job &&
+        address === LOOPBACK &&
+        route.port === port,
+    )
+    this.bind(listener?.route)
+    if (this.bound && link && !this.#spent.has(link.address)) this.#link = link.address
     const address = issuer + PATH.DEVICE,
       screen = this.options.screen(),
       code = deviceCode(screen, address)
@@ -103,18 +108,6 @@ export class SignIn {
     this.render({
       sensitive: hasSignIn(this.options.screen(), this.options.issuer ?? DEFAULT_ISSUER),
     })
-  }
-  private listener(): Listener | undefined {
-    return this.options.network
-      .getListenerSnapshot()
-      .find(
-        ({ address, owner, route }) =>
-          owner.kind === "process" &&
-          this.job !== undefined &&
-          owner.job === this.job &&
-          address === LOOPBACK &&
-          PORTS.includes(route.port),
-      )
   }
   async finish(pasted: string): Promise<void> {
     const {

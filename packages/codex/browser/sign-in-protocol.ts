@@ -34,17 +34,17 @@ export const SAID = {
   DONE: "Codex has the sign-in. Go on in the terminal.",
 } as const
 
-/** The last sign-in address among the links that a program wrote to the terminal, if it leads back to this port. */
-export function browserLink(raw: string, issuer: string, port: number): string | undefined {
-  const leadsBack = (address: string) => {
+/** Keep the port with the latest sign-in link. A shell may own both ports. */
+export function browserLink(raw: string, issuer: string) {
+  const links = Array.from(raw.matchAll(LINK), ([, address]) => address!)
+  for (let i = links.length - 1; i >= 0; i--) {
+    const address = links[i]!
     const url = URL.parse(address)
-    return (
-      url?.origin === issuer &&
-      url.pathname === PATH.AUTHORIZE &&
-      url.searchParams.get("redirect_uri") === `http://${LOOPBACK}:${port}${PATH.CALLBACK}`
-    )
+    if (url?.origin !== issuer || url.pathname !== PATH.AUTHORIZE) continue
+    const redirect = url.searchParams.get("redirect_uri")
+    const port = PORTS.find((one) => redirect === `http://${LOOPBACK}:${one}${PATH.CALLBACK}`)
+    if (port !== undefined) return { address, port }
   }
-  return Array.from(raw.matchAll(LINK), ([, address]) => address!).findLast(leadsBack)
 }
 /** The code of Codex' prompt: the address is a paragraph of its own, then comes one line of text, then the code. On a narrow screen each can go over several rows. */
 export function deviceCode(screen: string, address: string): string | undefined {

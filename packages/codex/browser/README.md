@@ -60,7 +60,7 @@ For sign-out, pass `account.signOut` a callback that runs the command from `comm
 
 ## Importing files
 
-Use the destination's real absolute path. The writer refuses to follow links. It never overwrites an existing file. Pass the quoted paths to the terminal's paste method so it can apply bracketed paste. Dispose the returned handle when the terminal job ends.
+Use the destination's real absolute path. The writer refuses to follow links. It never overwrites an existing file. If a later item fails, earlier items stay in the folder and no paths are pasted. Pass the quoted paths to the terminal's paste method so it can apply bracketed paste. Dispose the returned handle when the terminal job ends.
 
 ```ts
 import type { RuntimeFilesystem } from "@waffle-os/runtime"
