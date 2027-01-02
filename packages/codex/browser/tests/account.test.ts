@@ -2,23 +2,22 @@ import { expect, test } from "bun:test"
 import { codexAccount, codexCommands, codexEnvironment, codexPrograms } from "../index.ts"
 
 test("both programs use the shell's directory and the caller's home", () => {
-  const options = { bin: "/opt/bin/", home: "/homes/a", env: { PATH: "/special:/opt/bin" } }
+  const options = { home: "/homes/a", env: { PATH: "/special:/usr/bin" } }
   const commands = codexCommands(options)
   const env = codexEnvironment(options)
   const programs = codexPrograms({
-    bin: options.bin,
     codex: { wasm: new URL("file:///cli") },
     helper: { wasm: new URL("file:///helper") },
   })
-  expect(programs.map((p) => p.path)).toEqual(["/opt/bin/codex", "/opt/bin/codex-code-mode-host"])
+  expect(programs.map((p) => p.path)).toEqual(["/usr/bin/codex", "/usr/bin/codex-code-mode-host"])
   expect(env).toMatchObject({
-    PATH: "/opt/bin:/special",
+    PATH: "/special:/usr/bin",
     HOME: options.home,
     TOKIO_WORKER_THREADS: "2",
     SSL_CERT_FILE: "/etc/ssl/certs/ca-certificates.crt",
   })
   for (const command of [commands.start("model"), commands.resume(), commands.logout()]) {
-    expect(command.path).toBe(programs[0].path)
+    expect(programs[0].path).toBe(command.path)
     expect(command.env).toEqual(env)
   }
 })

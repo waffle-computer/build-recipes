@@ -1,13 +1,9 @@
 import type { PreparedReceipt } from "@waffle-os/runtime/programs"
 
-export const DEFAULT_BIN = "/usr/bin"
-
-export function codexPaths(bin = DEFAULT_BIN) {
-  if (!bin.startsWith("/") || bin.includes(":") || bin.includes("\0"))
-    throw new Error("Expected an absolute bin directory")
-  const dir = bin.replace(/\/+$/, "")
-  return { bin: dir || "/", codex: dir + "/codex", helper: dir + "/codex-code-mode-host" }
-}
+export const CODEX_PATHS = Object.freeze({
+  codex: "/usr/bin/codex",
+  helper: "/usr/bin/codex-code-mode-host",
+})
 
 type Module = { readonly prepared?: PreparedReceipt } & (
   | { readonly wasm: URL; readonly source?: never }
@@ -21,15 +17,12 @@ type Module = { readonly prepared?: PreparedReceipt } & (
 export function codexPrograms<C extends Module, H extends Module>({
   codex,
   helper,
-  bin,
 }: {
   codex: C
   helper: H
-  bin?: string
 }) {
-  const paths = codexPaths(bin)
   return [
-    { ...codex, path: paths.codex },
-    { ...helper, path: paths.helper },
+    { ...codex, path: CODEX_PATHS.codex },
+    { ...helper, path: CODEX_PATHS.helper },
   ]
 }

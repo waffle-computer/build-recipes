@@ -1,5 +1,4 @@
 import type { RuntimeFilesystem } from "@waffle-os/runtime"
-
 export const CERTIFICATES = "/etc/ssl/certs/ca-certificates.crt"
 export const LOGS = "/var/log/codex"
 
@@ -9,16 +8,24 @@ export interface CodexSettings {
   harmlessRules?: string
 }
 
+export function codexSettings({ config, certificates, harmlessRules }: CodexSettings) {
+  const files: { path: string; content: string | Uint8Array }[] = [
+    { path: "/etc/codex/config.toml", content: `log_dir = "${LOGS}"\n${config}` },
+  ]
+  if (certificates !== undefined) files.push({ path: CERTIFICATES, content: certificates })
+  if (harmlessRules !== undefined)
+    files.push({ path: "/etc/codex/rules/harmless.rules", content: harmlessRules })
+  return files
+}
+
 /** Install once per runtime. Personal settings and saved logins stay in the caller's home. */
-export async function installSettings(fs: RuntimeFilesystem, settings: CodexSettings) {
+export async function installSettings(
+  fs: Pick<RuntimeFilesystem, "mkdirp" | "writeFile">,
+  settings: CodexSettings,
+) {
   await fs.mkdirp("/tmp")
-  await fs.mkdirp("/etc/codex/rules")
-  await fs.writeFile("/etc/codex/config.toml", `log_dir = "${LOGS}"\n${settings.config}`)
-  if (settings.certificates !== undefined) {
-    await fs.mkdirp("/etc/ssl/certs")
-    await fs.writeFile(CERTIFICATES, settings.certificates)
+  for (const { path, content } of codexSettings(settings)) {
+    await fs.mkdirp(path.slice(0, path.lastIndexOf("/")))
+    await fs.writeFile(path, content)
   }
-  const path = "/etc/codex/rules/harmless.rules"
-  if (settings.harmlessRules !== undefined) await fs.writeFile(path, settings.harmlessRules)
-  else if (await fs.lookup(path)) await fs.remove(path)
 }
