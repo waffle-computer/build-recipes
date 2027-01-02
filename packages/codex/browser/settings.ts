@@ -9,8 +9,12 @@ export interface CodexSettings {
 }
 
 export function codexSettings({ config, certificates, harmlessRules }: CodexSettings) {
+  // Bash starts Codex without flags. Use the embedded server for that launch too.
   const files: { path: string; content: string | Uint8Array }[] = [
-    { path: "/etc/codex/config.toml", content: `log_dir = "${LOGS}"\n${config}` },
+    {
+      path: "/etc/codex/config.toml",
+      content: `log_dir = "${LOGS}"\nfeatures.daemon_auto_start = false\n${config}`,
+    },
   ]
   if (certificates !== undefined) files.push({ path: CERTIFICATES, content: certificates })
   if (harmlessRules !== undefined)
