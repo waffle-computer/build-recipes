@@ -54,7 +54,12 @@ Install `@waffle-os/runtime` in the host application. It is a peer dependency. U
 
 Call `account.prepare()` once when opening a home. It clears unfinished login files. For an interactive session, pass the command's arguments, environment and a PTY to `runtime.spawn`. Give Bash the same `codexEnvironment({ home })`.
 
-Create one `SignIn` or `mountSignIn` per terminal job. Pass `await command.pid` from `runtime.spawn` to `runs`. When launching through Bash, pass the shell's initial PID. Call `wrote` for PTY output and `look` after each frame. Only the view may see the link or code. Block copying while the view reports sensitive output or `hasSignIn(screen, issuer)` matches the screen. Use `DEFAULT_ISSUER` unless you supplied another issuer. Never log the screen or callback URL. Dispose the view on exit.
+Create one `SignIn` or `mountSignIn` per terminal. Tell it which process or job owns the sign-in listener.
+
+- If the program or shell has its own `runtime.spawn`, use `runs({ job })`. Set `job` to the initial PID from `await command.pid`. This covers Codex started inside Bash.
+- If several terminals share a job, use `runs({ pid })` with the PID of the foreground Codex process. Call it again when the process changes. This clears the previous link and ignores late answers.
+
+Pass `runs(undefined)` when the process ends or no PID is available. Call `wrote` for this terminal's PTY output and `look` after each frame. Only the view may see the link or code. Block copying while the view reports sensitive output or `hasSignIn(screen, issuer)` matches the screen. Use `DEFAULT_ISSUER` unless you supplied another issuer. Never log the screen or callback URL. Dispose the view on exit.
 
 For sign-out, pass `account.signOut` a callback that runs the command from `commands.logout()` and returns a success boolean. Forward its `env` and `deadlineMs` to `runtime.run` along with the working directory and network egress. Check both `signedOut` and `loginRemoved`. Call `account.removeLogs()` after the last session in the runtime stops.
 

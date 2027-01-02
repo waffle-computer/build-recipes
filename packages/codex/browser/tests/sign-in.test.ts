@@ -169,20 +169,19 @@ test("what goes wrong is said without the address", async () => {
 })
 
 function stage() {
-  let state: SignInState = { sensitive: false }
-  const said: string[] = [],
-    listeners: RuntimeNetworkListener[] = [],
+  const listeners: RuntimeNetworkListener[] = [],
     asked: number[] = [],
     waiting: (() => void)[] = []
-  let changed = () => {}
+  const observers = new Set<() => void>()
+  function changed() {
+    for (const observe of observers) observe()
+  }
   const network: SignInOptions["network"] = {
     getListenerSnapshot: () => listeners,
-    subscribeListeners: (then: () => void) => (
-      (changed = then),
-      () => {
-        changed = () => {}
-      }
-    ),
+    subscribeListeners: (then: () => void) => {
+      observers.add(then)
+      return () => observers.delete(then)
+    },
     resolveListener: (handle) =>
       listeners.some(({ route }) => route.generation === handle.generation)
         ? {
@@ -198,18 +197,29 @@ function stage() {
           }
         : undefined,
   }
-  const signIn = new SignIn(
-    {
-      network,
-      issuer: ISSUER,
-      say: (text) => said.push(text),
-      press: async () => {},
-      screen: () => "",
-    },
-    (next) => {
-      state = next
-    },
-  )
+  function terminal() {
+    let state: SignInState = { sensitive: false }
+    const said: string[] = []
+    const signIn = new SignIn(
+      {
+        network,
+        issuer: ISSUER,
+        say: (text) => said.push(text),
+        press: async () => {},
+        screen: () => "",
+      },
+      (next) => {
+        state = next
+      },
+    )
+    const paste = (nonce = "1", port = PORT) =>
+      signIn.finish(`127.0.0.1:${port}${BACK}?code=fixture&state=${nonce}`)
+    function write(nonce: string, port = PORT) {
+      signIn.wrote(bytes(link(authorize("&state=" + nonce, port))))
+      signIn.look()
+    }
+    return { view: () => state, said, signIn, paste, write }
+  }
   const listen = (pid: number, generation: number, job = pid, port = PORT) => {
     const previous = listeners.findIndex((one) => one.route.port === port)
     listeners.splice(previous < 0 ? listeners.length : previous, 1, {
@@ -220,16 +230,12 @@ function stage() {
     })
     changed()
   }
-  const paste = (nonce = "1") =>
-    signIn.finish(`127.0.0.1:${PORT}${BACK}?code=fixture&state=${nonce}`)
   return {
-    view: () => state,
-    said,
+    ...terminal(),
+    terminal,
     asked,
     waiting,
-    signIn,
     listen,
-    paste,
     closed: () => {
       listeners.length = 0
       changed()
@@ -243,7 +249,7 @@ test("the box belongs to one binding of this run's Codex", async () => {
       signIn.wrote(bytes(link(authorize(state))))
       signIn.look()
     }
-  signIn.runs(7)
+  signIn.runs({ job: 7 })
   listen(8, 1)
   write("&state=1")
   expect(!view().link).toBe(true)
@@ -278,7 +284,7 @@ test("the box belongs to one binding of this run's Codex", async () => {
 })
 test("an answer that comes after the end is not said", async () => {
   const { view, said, waiting, signIn, listen, paste } = stage()
-  signIn.runs(7)
+  signIn.runs({ job: 7 })
   listen(7, 1)
   signIn.wrote(bytes(link(authorize("&state=1"))))
   signIn.look()
@@ -294,7 +300,7 @@ test("an answer that comes after the end is not said", async () => {
 
 test("a child of the shell owns this job's sign-in, even with a different PID", () => {
   const { listen, signIn, view } = stage()
-  signIn.runs(5)
+  signIn.runs({ job: 5 })
   signIn.wrote(bytes(link(authorize("&state=1"))))
   listen(5, 1, 4)
   expect(view().link).toBeUndefined()
@@ -305,7 +311,7 @@ test("a child of the shell owns this job's sign-in, even with a different PID", 
 
 test("a reused port never receives the previous callback", async () => {
   const { listen, signIn, view, asked, said, paste } = stage()
-  signIn.runs(5)
+  signIn.runs({ job: 5 })
   listen(5, 1)
   signIn.wrote(bytes(link(authorize("&state=old"))))
   signIn.look()
@@ -327,7 +333,7 @@ test("a reused port never receives the previous callback", async () => {
 
 test("the latest link chooses between two listeners in the same shell", async () => {
   const { listen, signIn, view, asked, waiting } = stage()
-  signIn.runs(5)
+  signIn.runs({ job: 5 })
   listen(6, 1, 5)
   listen(7, 2, 5, 1457)
   signIn.wrote(bytes(link(authorize("&state=earlier")) + link(authorize("&state=later", 1457))))
@@ -340,5 +346,107 @@ test("the latest link chooses between two listeners in the same shell", async ()
   signIn.wrote(bytes(link(authorize("&state=last"))))
   signIn.look()
   expect(view().link).toBe(authorize("&state=last"))
+  signIn.dispose()
+})
+
+test("two terminals in one job see only their own process and answer", async () => {
+  const first = stage()
+  const second = first.terminal()
+  first.signIn.runs({ pid: 5 })
+  second.signIn.runs({ pid: 7 })
+  first.listen(5, 1, 5)
+  first.listen(7, 2, 5, 1457)
+
+  first.write("other", 1457)
+  second.write("other")
+  expect(first.view().link).toBeUndefined()
+  expect(second.view().link).toBeUndefined()
+  await first.paste("other", 1457)
+  await second.paste("other")
+  expect(first.asked).toEqual([])
+
+  first.write("one")
+  second.write("two", 1457)
+  expect(first.view().link).toBe(authorize("&state=one"))
+  expect(second.view().link).toBe(authorize("&state=two", 1457))
+  const one = first.paste("one")
+  const two = second.paste("two", 1457)
+  expect(first.asked).toEqual([1, 2])
+  const before = first.said.length
+  first.waiting[1]!()
+  await two
+  expect(second.said.at(-1)).toContain("another try")
+  expect(first.said).toHaveLength(before)
+
+  first.signIn.runs(undefined)
+  first.listen(8, 3, 5)
+  first.waiting[0]!()
+  await one
+  expect(first.said).toHaveLength(before)
+  expect(first.view().link).toBeUndefined()
+  expect(second.view().link).toBe(authorize("&state=two", 1457))
+  first.signIn.runs({ pid: 8 })
+  expect(first.view().link).toBeUndefined()
+  first.write("three")
+  const three = first.paste("three")
+  expect(first.asked).toEqual([1, 2, 3])
+  first.waiting[2]!()
+  await three
+  first.signIn.dispose()
+  second.signIn.dispose()
+})
+
+test("changing the foreground PID forgets the link and any pending answer", async () => {
+  const { signIn, listen, view, write, paste, asked, waiting, said } = stage()
+  signIn.runs({ pid: 6 })
+  listen(6, 1, 5)
+  write("one")
+  signIn.runs({ pid: 6 })
+  expect(view().link).toBeDefined()
+  const pending = paste("one")
+  const before = said.length
+  signIn.runs({ pid: 7 })
+  expect(view().link).toBeUndefined()
+  listen(7, 2, 5)
+  expect(view().link).toBeUndefined()
+  waiting[0]!()
+  await pending
+  expect(said).toHaveLength(before)
+  await paste("one")
+  expect(asked).toEqual([1])
+  write("two")
+  expect(view().link).toBe(authorize("&state=two"))
+  signIn.dispose()
+})
+
+test("sign-in requires exactly one process or job ID", () => {
+  const { signIn } = stage()
+  for (const invalid of [
+    5,
+    null,
+    {},
+    { job: 5, pid: 5 },
+    { pid: undefined },
+    { job: "5" },
+    { pid: 5, extra: true },
+  ]) {
+    expect(() => signIn.runs(invalid as never)).toThrow(TypeError)
+  }
+  signIn.dispose()
+})
+
+test("a link written before the listener appears belongs to the old PID", () => {
+  const { signIn, write, listen, view } = stage()
+  signIn.runs({ pid: 6 })
+  write("one")
+  signIn.runs({ pid: 7 })
+  listen(7, 1, 5)
+  expect(view().link).toBeUndefined()
+  write("two")
+  expect(view().link).toBe(authorize("&state=two"))
+  signIn.runs(undefined)
+  expect(view().link).toBeUndefined()
+  signIn.runs({ pid: 7 })
+  expect(view().link).toBeUndefined()
   signIn.dispose()
 })

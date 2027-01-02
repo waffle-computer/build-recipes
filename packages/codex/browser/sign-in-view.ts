@@ -109,7 +109,7 @@ export function mountSignIn(container: HTMLElement, options: SignInViewOptions) 
   copyButton("copycode", () => element("code").textContent ?? "")
   container.append(root)
   return {
-    runs: (pid: number | undefined) => session.runs(pid),
+    runs: session.runs.bind(session),
     wrote: (bytes: Uint8Array) => session.wrote(bytes),
     look: () => session.look(),
     dispose() {

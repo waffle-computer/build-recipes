@@ -15,6 +15,23 @@ import {
 export { hasSignIn }
 export const DEFAULT_ISSUER = "https://auth.openai.com"
 
+export type SignInOwner =
+  | { readonly pid: number; readonly job?: never }
+  | { readonly job: number; readonly pid?: never }
+
+type Owner = { field: keyof SignInOwner; id: number }
+
+function ownerOf(value: SignInOwner | undefined): Owner | undefined {
+  if (value === undefined) return
+  const keys = value && typeof value === "object" ? Reflect.ownKeys(value) : []
+  const field = keys[0]
+  if (keys.length === 1 && (field === "pid" || field === "job")) {
+    const id = value[field]
+    if (id !== undefined && Number.isSafeInteger(id) && id > 0) return { field, id }
+  }
+  throw new TypeError("Expected a process ID or a job ID.")
+}
+
 export interface SignInState {
   readonly link?: string
   readonly device?: { readonly address: string; readonly code: string }
@@ -30,10 +47,10 @@ export interface SignInOptions {
 /** Only the view receives the link and code. Do not log them. */
 export type SignInView = (state: SignInState) => void
 
-/** From the start of one run of Codex to its end. */
+/** One terminal. The foreground process can change. */
 export class SignIn {
   #raw = ""
-  private job: number | undefined
+  private owner: Owner | undefined
   /** Where Codex listens now. The link in the box belongs to it, and so does what somebody pastes. */
   private bound: Handle | undefined
   #link = ""
@@ -41,7 +58,7 @@ export class SignIn {
   private latest: Handle | undefined
   /** The links of bindings that are gone. They stay among the links that Codex wrote. */
   readonly #spent = new Set<string>()
-  private readonly over = new AbortController()
+  private over = new AbortController()
   private readonly decoder = new TextDecoder()
   private readonly leave: () => void
 
@@ -51,9 +68,15 @@ export class SignIn {
   ) {
     this.leave = options.network.subscribeListeners(() => this.look())
   }
-  /** Pass the first PID from runtime.spawn, even if a shell starts Codex. */
-  runs(pid: number | undefined): void {
-    this.job = pid
+  /** Use the foreground PID in a shared job, or the job ID for a separate spawn. */
+  runs(value: SignInOwner | undefined): void {
+    if (this.over.signal.aborted) return
+    const next = ownerOf(value)
+    if (!next || (this.owner && (next.field !== this.owner.field || next.id !== this.owner.id))) {
+      this.clear()
+      this.over = new AbortController()
+    }
+    this.owner = next
     this.look()
   }
   wrote(bytes: Uint8Array): void {
@@ -64,14 +87,15 @@ export class SignIn {
   look(): void {
     if (this.over.signal.aborted) return
     const { issuer = DEFAULT_ISSUER } = this.options
-    const listeners = this.options.network.getListenerSnapshot()
+    const target = this.owner
+    const listeners = target ? this.options.network.getListenerSnapshot() : []
     const link = listeners.length ? browserLink(this.#raw, issuer) : undefined
     const port = link?.port ?? this.bound?.port
     const listener = listeners.find(
       ({ address, owner, route }) =>
         owner.kind === "process" &&
-        this.job !== undefined &&
-        owner.job === this.job &&
+        target !== undefined &&
+        owner[target.field] === target.id &&
         address === LOOPBACK &&
         route.port === port,
     )
@@ -79,7 +103,7 @@ export class SignIn {
     if (this.bound && link && !this.#spent.has(link.address)) this.#link = link.address
     const address = issuer + PATH.DEVICE,
       screen = this.options.screen(),
-      code = deviceCode(screen, address)
+      code = target && deviceCode(screen, address)
     this.render({
       link: this.#link || undefined,
       device: code ? { address, code } : undefined,
@@ -98,13 +122,18 @@ export class SignIn {
     this.bound = now
     this.latest = now ?? this.latest
   }
-  dispose(): void {
-    if (this.over.signal.aborted) return
+  private clear(): void {
     this.over.abort()
-    this.leave()
+    this.decoder.decode()
     this.#raw = this.#link = ""
     this.#spent.clear()
     this.latest = this.bound = undefined
+    this.owner = undefined
+  }
+  dispose(): void {
+    if (this.over.signal.aborted) return
+    this.leave()
+    this.clear()
     this.render({
       sensitive: hasSignIn(this.options.screen(), this.options.issuer ?? DEFAULT_ISSUER),
     })
@@ -136,10 +165,11 @@ export class SignIn {
     if (!signal.aborted && this.latest === bound) this.options.say(said)
   }
   async useCode(): Promise<void> {
-    if (this.over.signal.aborted) return
+    const { signal } = this.over
+    if (!this.owner || signal.aborted) return
     await this.options.press(KEY.ESCAPE)
     await new Promise((next) => setTimeout(next, KEY_GAP_MS))
-    if (this.over.signal.aborted) return
+    if (signal.aborted) return
     await this.options.press(KEY.SECOND_CHOICE)
   }
 }

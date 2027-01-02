@@ -149,7 +149,9 @@ async function test() {
       terminal,
       networkEgress: fixture.egress,
     })
-    sign.runs(await run.pid)
+    const pid = await run.pid
+    if (pid === undefined) throw new Error("Missing process ID")
+    sign.runs(shell ? { job: pid } : { pid })
     let exited = false
     void run.result.then(
       () => {

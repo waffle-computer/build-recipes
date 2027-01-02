@@ -7,6 +7,7 @@ export {
   hasSignIn,
   DEFAULT_ISSUER,
   type SignInOptions,
+  type SignInOwner,
   type SignInState,
   type SignInView,
 } from "./sign-in.ts"
