@@ -48,7 +48,7 @@ test("cleanup is confined to one account and checks the final sync", async () =>
   const result = await account.signOut(async () => {
     throw new Error("private")
   })
-  expect(result).toEqual({ signedOut: false, loginRemoved: false, logsRemoved: false })
+  expect(result).toEqual({ signedOut: false, loginRemoved: false })
   expect(Array.from(files)).toEqual([
     "/a/.codex/.auth-x/nested",
     "/b/.codex/auth.json",

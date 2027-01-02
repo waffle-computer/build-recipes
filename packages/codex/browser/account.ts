@@ -50,11 +50,7 @@ export function codexAccount(fs: Files, home: string) {
       () => true,
       () => false,
     )
-    const logsRemoved = await removeLogs().then(
-      () => true,
-      () => false,
-    )
-    return { signedOut, loginRemoved, logsRemoved }
+    return { signedOut, loginRemoved }
   }
   return {
     prepare,
