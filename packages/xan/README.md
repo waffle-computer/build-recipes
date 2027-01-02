@@ -14,7 +14,7 @@ Use `xan dedup -s name people.csv` to keep the first row for each name if the ke
 
 The on-disk index in `dedup -e` needs Waffle 0.0.215 or later. Avoid it for tens of thousands of distinct keys. In Bun, with a different 33-byte key on each row, the median of three runs rose from 0.37 s for 10,000 rows to 7.5 s for 60,000 and 85 s for 150,000 (5.4 MB). At 150,000 rows, plain `dedup` took 0.27 s and `dedup -S` on sorted input took 0.14 s.
 
-- **Memory:** a program gets at most 256 MiB. `sort` and `dedup` without `-e`, and `view -A`, read the whole file into memory. Sort a large file with `sort -e -m 64`, because `-e` alone uses up to 512 MiB. It keeps a copy of the file in `/tmp` until it has written the result, so there must be room for both. Files in memory have 512 MiB together, unless the page sets another limit. A file of 159 MB fits, one of 326 MB doesn't.
+- **Memory:** a program gets at most 256 MiB. `sort` without `-e` and `view -A` read the whole file into memory. By default, `dedup` stores only distinct keys. `dedup -l` also keeps the last row for each key. Sort a large file with `sort -e -m 64`, because `-e` alone uses up to 512 MiB. It keeps a copy of the file in `/tmp` until it has written the result, so there must be room for both. Files in memory have 512 MiB together, unless the page sets another limit. A file of 159 MB fits, one of 326 MB doesn't.
 - **Threads:** `-p`, and `parallel` without `-t`, use one for each processor that the browser shows, 16 at most. With `-t` a command gets up to 128.
 - **Error numbers** are Waffle's: `No such file or directory (os error 44)`, on Linux `(os error 2)`.
 
