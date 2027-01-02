@@ -248,6 +248,14 @@ export const cases: readonly LinuxCase[] = [
     ],
   },
   {
+    name: "dedup reads its on-disk index to keep the first row for each key",
+    files: { "ages.csv": ages },
+    run: [
+      { argv: ["xan", "dedup", "-e", "-s", "name", "ages.csv"] },
+      { argv: ["xan", "dedup", "-e", "-s", "name", "-o", "unique.csv", "ages.csv"] },
+    ],
+  },
+  {
     name: `${LARGE_ROWS} rows`,
     files: { "large.csv": largeTable() },
     run: [

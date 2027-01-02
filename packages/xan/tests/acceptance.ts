@@ -209,13 +209,6 @@ async function errorNumbers(session: FamilyAcceptanceSession) {
     expectExecution(await run(session, args), 1, "", `xan ${args[0]}: ${message}\n`)
 }
 
-/** A limit that the README names: the index of `dedup -e` is a mapped file that several processes could write to. */
-async function externalDedup(session: FamilyAcceptanceSession) {
-  await session.filesystem.writeFile(`${FOLDER}/a.csv`, "a\n1\n1\n")
-  const message = "xan dedup: Function not implemented (os error 52)\n"
-  expectExecution(await run(session, ["dedup", "-e", "-s", "a", "a.csv"]), 1, "a\n", message)
-}
-
 export const xanAcceptanceCases: readonly FamilyAcceptanceCase[] = [
   linuxAcceptance(FAMILY.XAN, cases, recording, lock.upstream.archive.sha256),
   guestCase("xan fits a table into the terminal", terminalWidth),
@@ -223,5 +216,4 @@ export const xanAcceptanceCases: readonly FamilyAcceptanceCase[] = [
   guestCase("xan answers the same with threads", threads),
   guestCase("xan uses the computer's processors", processors),
   guestCase("xan reports files it can't use", errorNumbers),
-  guestCase("xan refuses dedup on disk", externalDedup),
 ]

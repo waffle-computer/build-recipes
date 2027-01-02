@@ -8,10 +8,11 @@ xan groupby city 'sum(price) as total' sales.csv.gz | xan sort -N -s total -R
 xan plot day price sales.csv
 ```
 
+`xan dedup -e -s name people.csv` keeps the first row for each name. Its on-disk index needs shared file mappings, available in Waffle 0.0.215 and later. If the input is sorted by name, `xan dedup -S -s name people.csv` compares adjacent rows without an index.
+
 ## Differences from Linux
 
 - **Memory:** a program gets at most 256 MiB. `sort` and `dedup` without `-e`, and `view -A`, read the whole file into memory. Sort a large file with `sort -e -m 64`, because `-e` alone uses up to 512 MiB. It keeps a copy of the file in `/tmp` until it has written the result, so there must be room for both. Files in memory have 512 MiB together, unless the page sets another limit. A file of 159 MB fits, one of 326 MB doesn't.
-- **`dedup -e` doesn't work.** It ends with `Function not implemented (os error 52)`, because its index is a mapped file that several processes may write to. `dedup` without `-e` works, and for a sorted file `dedup -S` needs little memory.
 - **Threads:** `-p`, and `parallel` without `-t`, use one for each processor that the browser shows, 16 at most. With `-t` a command gets up to 128.
 - **Error numbers** are Waffle's: `No such file or directory (os error 44)`, on Linux `(os error 2)`.
 
