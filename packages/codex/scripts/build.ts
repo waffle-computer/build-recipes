@@ -99,7 +99,7 @@ function buildProgram(
     env: {
       ...sdk.env,
       ...hiddenCompilerOptions([
-        ...(program.name === HOST ? [cPathMap(SOURCES, "sources")] : []),
+        cPathMap(SOURCES, "sources"),
         cPathMap(sources.workspace, "codex"),
         cPathMap(target, "build"),
         cPathMap(cargoHome(sdk.env), "cargo"),

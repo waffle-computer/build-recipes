@@ -12,7 +12,8 @@
   "type": "module",
   "scripts": {
     "prepare:source": "node scripts/source.ts",
-    "test:source": "node --test tests/source.test.ts tests/shared-memory.test.ts tests/names.test.ts tests/environment.test.ts tests/model-server.test.ts",
+    "test:source": "node --test tests/source.test.ts tests/shared-memory.test.ts tests/names.test.ts tests/fold.test.ts tests/environment.test.ts tests/model-server.test.ts",
+    "test:rust": "node scripts/test-rust.ts",
     "test:wasi": "bun test tests/models-wasi.test.ts tests/asks-wasi.test.ts tests/scripts-wasi.test.ts",
     "typecheck": "tsc -p ."
   }

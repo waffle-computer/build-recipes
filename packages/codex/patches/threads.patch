@@ -16,7 +16,15 @@
   "codex-build-info",
   "codex-cloud-config",
   "codex-config",
-@@ -4226,6 +4228,7 @@
+@@ -3271,6 +3273,7 @@
+  "chrono",
+  "codex-analytics",
+  "codex-app-server-protocol",
++ "codex-async-utils",
+  "codex-config",
+  "codex-connectors",
+  "codex-core-plugin-common",
+@@ -4226,6 +4229,7 @@
   "base64 0.22.1",
   "chrono",
   "codex-agent-identity",
@@ -24,7 +32,7 @@
   "codex-config",
   "codex-http-client",
   "codex-keyring-store",
-@@ -5043,6 +5046,7 @@
+@@ -5043,6 +5047,7 @@
   "base64 0.22.1",
   "bytes",
   "codex-api",
@@ -32,7 +40,7 @@
   "codex-config",
   "codex-exec-server",
   "codex-http-client",
-@@ -5095,6 +5099,7 @@
+@@ -5095,6 +5100,7 @@
   "base64 0.22.1",
   "blake3",
   "chrono",
@@ -40,7 +48,7 @@
   "codex-context-fragments",
   "codex-extension-items",
   "codex-file-search",
-@@ -5441,6 +5446,7 @@
+@@ -5441,6 +5447,7 @@
   "caseless",
   "chrono",
   "codex-app-server-protocol",
@@ -87,23 +95,15 @@ index 5932678..3f86ef4 100644
                  &plugins_input,
                  marketplace_name.as_deref(),
 diff --git a/codex-rs/arg0/src/lib.rs b/codex-rs/arg0/src/lib.rs
-index cb626de..abc068d 100644
+index cb626de..f7bfc34 100644
 --- a/codex-rs/arg0/src/lib.rs
 +++ b/codex-rs/arg0/src/lib.rs
-@@ -306,6 +306,16 @@ fn build_runtime() -> anyhow::Result<tokio::runtime::Runtime> {
+@@ -306,6 +306,8 @@ fn build_runtime() -> anyhow::Result<tokio::runtime::Runtime> {
      let mut builder = tokio::runtime::Builder::new_multi_thread();
      builder.enable_all();
      builder.thread_stack_size(THREAD_STACK_SIZE_BYTES);
-+    // Each Waffle thread instantiates the entire Wasm function table. Keep idle threads
-+    // available between turns so later filesystem bursts can reuse those instances.
-+    #[cfg(target_pointer_width = "32")]
-+    {
-+        const WORKERS: usize = 2;
-+        const BLOCKING_THREADS: usize = 8;
-+        builder.worker_threads(WORKERS);
-+        builder.max_blocking_threads(BLOCKING_THREADS);
-+        builder.thread_keep_alive(std::time::Duration::from_secs(60 * 60));
-+    }
++    #[cfg(target_os = "waffle")]
++    codex_async_utils::configure_waffle_runtime(&mut builder);
      Ok(builder.build()?)
  }
 
@@ -121,19 +121,30 @@ index eee5fb7..cced055 100644
 
  [dev-dependencies]
 diff --git a/codex-rs/async-utils/src/lib.rs b/codex-rs/async-utils/src/lib.rs
-index f449676..73a14c4 100644
+index f449676..694a7eb 100644
 --- a/codex-rs/async-utils/src/lib.rs
 +++ b/codex-rs/async-utils/src/lib.rs
-@@ -15,6 +15,29 @@ pub const THREAD_STACK_SIZE_BYTES: usize = if cfg!(target_pointer_width = "32")
+@@ -15,6 +15,40 @@ pub const THREAD_STACK_SIZE_BYTES: usize = if cfg!(target_pointer_width = "32")
      16 * 1024 * 1024
  };
 
-+#[cfg(not(any(test, target_pointer_width = "32")))]
++/// Each Waffle thread instantiates the Wasm function table. Reuse blocking
++/// threads across turns instead of starting new instances after short pauses.
++#[cfg(any(test, target_os = "waffle"))]
++pub fn configure_waffle_runtime(builder: &mut tokio::runtime::Builder) {
++    const WORKERS: usize = 2;
++    const BLOCKING_THREADS: usize = 8;
++    builder.worker_threads(WORKERS);
++    builder.max_blocking_threads(BLOCKING_THREADS);
++    builder.thread_keep_alive(std::time::Duration::from_secs(60 * 60));
++}
++
++#[cfg(not(any(test, target_os = "waffle")))]
 +pub use tokio::task::spawn_blocking as spawn_independent;
 +
 +/// Start immediately, even if the caller drops the result. A listener or a producer
 +/// waiting for its consumer must leave the bounded pool free for that consumer's I/O.
-+#[cfg(any(test, target_pointer_width = "32"))]
++#[cfg(any(test, target_os = "waffle"))]
 +pub fn spawn_independent<T: Send + 'static>(
 +    work: impl FnOnce() -> T + Send + 'static,
 +) -> impl Future<Output = std::io::Result<T>> {
@@ -154,7 +165,7 @@ index f449676..73a14c4 100644
  #[derive(Debug, PartialEq, Eq)]
  pub enum CancelErr {
      Cancelled,
-@@ -52,6 +75,40 @@ mod tests {
+@@ -52,6 +86,80 @@ mod tests {
      use tokio::task;
      use tokio::time::sleep;
 
@@ -184,12 +195,52 @@ index f449676..73a14c4 100644
 +        })
 +    }
 +
-+    #[tokio::test]
-+    async fn listener_starts_without_polling_its_result() {
-+        let (tx, rx) = tokio::sync::oneshot::channel();
-+        drop(spawn_independent(move || tx.send(42)));
-+        let result = tokio::time::timeout(Duration::from_secs(60), rx).await;
-+        assert_eq!(result.unwrap().unwrap(), 42);
++    #[test]
++    fn waffle_limits_workers_and_blocking_threads() -> std::io::Result<()> {
++        use std::sync::Arc;
++        use std::sync::atomic::AtomicUsize;
++        use std::sync::atomic::Ordering;
++        let mut builder = tokio::runtime::Builder::new_multi_thread();
++        configure_waffle_runtime(&mut builder);
++        // Tokio names each thread synchronously when it allocates a slot.
++        let count = Arc::new(AtomicUsize::new(0));
++        let starts = count.clone();
++        let runtime = builder
++            .thread_name_fn(move || {
++                starts.fetch_add(1, Ordering::Relaxed);
++                "test-worker".into()
++            })
++            .build()?;
++        assert_eq!(runtime.metrics().num_workers(), 2);
++        let mut gates = Vec::new();
++        for _ in 0..9 {
++            let (tx, rx) = std::sync::mpsc::channel::<()>();
++            gates.push(tx);
++            runtime.spawn_blocking(move || rx.recv());
++        }
++        let total = count.load(Ordering::Relaxed);
++        drop(gates);
++        assert_eq!(total, 2 + 8);
++        Ok(())
++    }
++
++    #[test]
++    fn detached_listener_starts_outside_the_pool() -> std::io::Result<()> {
++        let runtime = tokio::runtime::Builder::new_current_thread()
++            .max_blocking_threads(1)
++            .thread_name("blocking-pool")
++            .enable_time()
++            .build()?;
++        runtime.block_on(async {
++            let (tx, rx) = tokio::sync::oneshot::channel();
++            drop(spawn_independent(move || tx.send(std::thread::current())));
++            let listener = tokio::time::timeout(Duration::from_secs(60), rx)
++                .await
++                .unwrap()
++                .unwrap();
++            assert_ne!(listener.name(), Some("blocking-pool"));
++        });
++        Ok(())
 +    }
 +
      #[tokio::test]
@@ -233,6 +284,105 @@ index e458422..9207a65 100644
          manager.upgrade_configured_marketplaces_for_config(
              &plugins_input,
              requested_name.as_deref(),
+diff --git a/codex-rs/core-plugins/Cargo.toml b/codex-rs/core-plugins/Cargo.toml
+index c33d3fb..b380fac 100644
+--- a/codex-rs/core-plugins/Cargo.toml
++++ b/codex-rs/core-plugins/Cargo.toml
+@@ -18,6 +18,7 @@ anyhow = { workspace = true }
+ chrono = { workspace = true }
+ codex-analytics = { workspace = true }
+ codex-app-server-protocol = { workspace = true }
++codex-async-utils = { workspace = true }
+ codex-config = { workspace = true }
+ codex-connectors = { workspace = true }
+ codex-core-plugin-common = { workspace = true }
+diff --git a/codex-rs/core-plugins/src/manager.rs b/codex-rs/core-plugins/src/manager.rs
+index bee040d..9473c00 100644
+--- a/codex-rs/core-plugins/src/manager.rs
++++ b/codex-rs/core-plugins/src/manager.rs
+@@ -836,6 +836,21 @@ fn target_curated_marketplace(auth_mode: Option<AuthMode>) -> TargetCuratedMarke
+     }
+ }
+
++async fn materialize_for_request(
++    home: PathBuf,
++    source: MarketplacePluginSource,
++) -> std::io::Result<Result<crate::loader::MaterializedMarketplacePluginSource, String>> {
++    // Local sources only clone a path. Git and npm may wait indefinitely.
++    if !source.is_install_materialized() {
++        return Ok(materialize_marketplace_plugin_source(&home, &source));
++    }
++    codex_async_utils::spawn_independent(move || {
++        materialize_marketplace_plugin_source(&home, &source)
++    })
++    .await
++    .map_err(std::io::Error::other)
++}
++
+ impl PluginsManager {
+     /// Build remote service state from the request's effective mode and this harness's runtime.
+     pub fn remote_plugin_service_config(
+@@ -2755,11 +2770,18 @@ impl PluginsManager {
+             .manifest_fallback
+             .contents_if_has_metadata()
+             .map(str::to_string);
++        let materialized = materialize_for_request(codex_home, resolved.source)
++            .await
++            .map_err(|source| PluginStoreError::Io {
++                context: "failed to materialize plugin source",
++                source,
++            })?
++            .map_err(PluginStoreError::Invalid)?;
+         let result: StorePluginInstallResult = tokio::task::spawn_blocking(move || {
+-            let materialized =
+-                materialize_marketplace_plugin_source(codex_home.as_path(), &resolved.source)
+-                    .map_err(PluginStoreError::Invalid)?;
+-            let source_path = materialized.path;
++            // Keep the staging guard through publication and rollback, including
++            // when shutdown drops the caller while Tokio joins this worker.
++            let staged = materialized;
++            let source_path = staged.path;
+             match (plugin_version, manifest_fallback_contents.as_deref()) {
+                 (Some(plugin_version), Some(manifest_contents)) => store
+                     .install_with_version_and_fallback_manifest(
+@@ -3177,16 +3199,14 @@ impl PluginsManager {
+         } else {
+             let codex_home = self.codex_home.clone();
+             let source = plugin.source.clone();
+-            let materialized = tokio::task::spawn_blocking(move || {
+-                materialize_marketplace_plugin_source(codex_home.as_path(), &source)
+-            })
+-            .await
+-            .map_err(|err| {
+-                MarketplaceError::InvalidPlugin(format!(
+-                    "failed to materialize plugin source: {err}"
+-                ))
+-            })?
+-            .map_err(MarketplaceError::InvalidPlugin)?;
++            let materialized = materialize_for_request(codex_home, source)
++                .await
++                .map_err(|err| {
++                    MarketplaceError::InvalidPlugin(format!(
++                        "failed to materialize plugin source: {err}"
++                    ))
++                })?
++                .map_err(MarketplaceError::InvalidPlugin)?;
+             materialized.path.clone()
+         };
+         if !source_path.as_path().is_dir() {
+diff --git a/codex-rs/core-plugins/src/marketplace_add.rs b/codex-rs/core-plugins/src/marketplace_add.rs
+index ebdf26f..d5e3516 100644
+--- a/codex-rs/core-plugins/src/marketplace_add.rs
++++ b/codex-rs/core-plugins/src/marketplace_add.rs
+@@ -54,7 +54,7 @@ pub async fn add_marketplace(
+     requirements: ConfigRequirements,
+     request: MarketplaceAddRequest,
+ ) -> Result<MarketplaceAddOutcome, MarketplaceAddError> {
+-    tokio::task::spawn_blocking(move || {
++    codex_async_utils::spawn_independent(move || {
+         add_marketplace_sync(codex_home.as_path(), &requirements, request)
+     })
+     .await
 diff --git a/codex-rs/login/Cargo.toml b/codex-rs/login/Cargo.toml
 index 24a3eb2..20ff831 100644
 --- a/codex-rs/login/Cargo.toml
@@ -305,67 +455,65 @@ index c0edf9d..3515462 100644
  }
 
  #[derive(Debug, Clone, PartialEq, Eq)]
-diff --git a/codex-rs/rmcp-client/src/stdio_server_launcher.rs b/codex-rs/rmcp-client/src/stdio_server_launcher.rs
-index 9db0faa..c71be23 100644
---- a/codex-rs/rmcp-client/src/stdio_server_launcher.rs
-+++ b/codex-rs/rmcp-client/src/stdio_server_launcher.rs
-@@ -136,23 +136,22 @@ struct LocalProcessCleanup {
- }
+diff --git a/codex-rs/rmcp-client/src/rmcp_client.rs b/codex-rs/rmcp-client/src/rmcp_client.rs
+index 20dc9f6..a408df4 100644
+--- a/codex-rs/rmcp-client/src/rmcp_client.rs
++++ b/codex-rs/rmcp-client/src/rmcp_client.rs
+@@ -2638,6 +2638,54 @@ mod tests {
 
- impl LocalProcessCleanup {
--    fn start(&self, runtime: &Handle, reason: StdioTermination) -> &LocalProcessCleanupResult {
-+    fn start(&self, reason: StdioTermination) -> &LocalProcessCleanupResult {
-         self.result.get_or_init(|| {
-             let process = self.process.upgrade();
-             // The owner waits for this worker on shutdown. Its grace periods must also advance
-             // when the caller leaves a current-thread runtime idle.
--            runtime
--                .spawn_blocking(move || {
--                    process
--                        .ok_or_else(|| io::Error::other("MCP stdio process already released"))?
--                        .terminate_and_wait(reason)
--                })
--                .map(|joined| match joined {
--                    Ok(result) => result.map_err(Arc::new),
--                    Err(error) => Err(Arc::new(io::Error::other(error))),
--                })
--                .boxed()
--                .shared()
-+            codex_async_utils::spawn_independent(move || {
-+                process
-+                    .ok_or_else(|| io::Error::other("MCP stdio process already released"))?
-+                    .terminate_and_wait(reason)
-+            })
-+            .map(|joined| match joined {
-+                Ok(result) => result.map_err(Arc::new),
-+                Err(error) => Err(Arc::new(io::Error::other(error))),
-+            })
-+            .boxed()
-+            .shared()
-         })
-     }
- }
-@@ -170,7 +169,7 @@ impl StdioProcessRef {
-         reason: StdioTermination,
-     ) -> Option<impl Future<Output = io::Result<()>>> {
-         let cleanup = self.local_cleanup.as_ref()?;
--        let result = cleanup.start(&Handle::current(), reason).clone();
-+        let result = cleanup.start(reason).clone();
-         Some(async move { result.await.map_err(io::Error::other) })
-     }
+     use super::*;
 
-@@ -254,9 +253,9 @@ impl StdioServerTransport {
-         if let Some(cleanup) = &self.local_cleanup
-             && Arc::strong_count(cleanup) > 1
-             && !self.process.terminated.load(Ordering::Acquire)
--            && let Ok(runtime) = Handle::try_current()
-+            && Handle::try_current().is_ok()
-         {
--            cleanup.start(&runtime, reason);
-+            cleanup.start(reason);
-         }
-     }
-
++    #[cfg(target_os = "linux")]
++    #[test]
++    fn dropping_runtime_finishes_stdio_group_cleanup() -> anyhow::Result<()> {
++        let dir = tempfile::tempdir()?;
++        let runtime = tokio::runtime::Builder::new_current_thread()
++            .enable_all()
++            .build()?;
++        let pid = runtime.block_on(async {
++            let client = RmcpClient::new_stdio_client(
++                "/bin/sh".into(),
++                vec![
++                    "-c".into(),
++                    "trap '' TERM; echo $$ > tmp; mv tmp ready; exec sleep 120".into(),
++                ],
++                None,
++                &[],
++                Some(dir.path().to_string_lossy().into_owned()),
++                Arc::new(crate::LocalStdioServerLauncher::new(dir.path().to_owned())),
++            )
++            .await?;
++            let pid = time::timeout(Duration::from_secs(60), ready_pid(dir.path())).await??;
++            // Retain the retry registration so dropping the pending transport starts
++            // LocalProcessCleanup. No caller polls the shared cleanup result.
++            let _registration = client.stdio_process.clone().unwrap();
++            drop(client);
++            Ok::<_, anyhow::Error>(pid)
++        })?;
++        drop(runtime);
++        // SAFETY: the child is the leader of its own process group. Signal zero probes it.
++        let alive = unsafe { libc::kill(-pid, 0) } == 0;
++        if alive {
++            codex_utils_pty::process_group::kill_process_group(pid as u32)?;
++        }
++        assert!(!alive, "MCP group {pid} survived runtime shutdown");
++        Ok(())
++    }
++
++    #[cfg(target_os = "linux")]
++    async fn ready_pid(dir: &std::path::Path) -> anyhow::Result<i32> {
++        let path = dir.join("ready");
++        while !path.try_exists()? {
++            time::sleep(Duration::from_millis(10)).await;
++        }
++        let pid = std::fs::read_to_string(path)?.trim().parse::<i32>()?;
++        anyhow::ensure!(pid > 1);
++        Ok(pid)
++    }
++
+     #[test]
+     fn client_operation_timeout_rounds_duration() {
+         let error = ClientOperationError::Timeout {
 diff --git a/codex-rs/rollout/Cargo.toml b/codex-rs/rollout/Cargo.toml
 index cf61faa..64ad53b 100644
 --- a/codex-rs/rollout/Cargo.toml
@@ -419,3 +567,19 @@ index 97574b2..4561720 100644
          let _entered = span.enter();
          let read = read_projection_batches(
              &rollout,
+diff --git a/codex-rs/tui/src/recap/history.rs b/codex-rs/tui/src/recap/history.rs
+index d21323b..d1073d2 100644
+--- a/codex-rs/tui/src/recap/history.rs
++++ b/codex-rs/tui/src/recap/history.rs
+@@ -265,7 +265,10 @@ pub(super) async fn collect(
+         Some((id, rollout, thread))
+     });
+     // A large rollout should not block new reads when other workers finish.
+-    let concurrency = std::thread::available_parallelism().map_or(4, |cpus| cpus.get().min(8));
++    // Leave half of Waffle's blocking pool available to interactive work.
++    const MAX_READERS: usize = if cfg!(target_os = "waffle") { 4 } else { 8 };
++    let concurrency =
++        std::thread::available_parallelism().map_or(4, |cpus| cpus.get().min(MAX_READERS));
+     let readers = if duplicates {
+         reads.buffered(concurrency).left_stream()
+     } else {

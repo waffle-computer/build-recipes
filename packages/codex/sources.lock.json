@@ -50,8 +50,8 @@
       },
       {
         "file": "patches/threads.patch",
-        "sha256": "38912820e8de28585bb85dea112fd3e9192e12a88b782345fef0a562e0fcfeb6",
-        "why": "Each thread gets a copy of the WebAssembly function table. Limit the Tokio workers and blocking pool on 32-bit targets and keep listeners, producers and tasks that wait for async work out of that pool."
+        "sha256": "d5143c8cf426e66adb79063dc0dcd08fd51981138989879029f7bdf6c7d9ff03",
+        "why": "Limit Tokio workers, blocking tasks and recap file reads on Waffle. Keep listeners, history producers, Git and npm fetches and tasks that wait on async work out of the pool. Runtime shutdown still waits for MCP cleanup and plugin publication."
       }
     ]
   },

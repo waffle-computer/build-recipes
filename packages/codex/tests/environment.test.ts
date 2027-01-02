@@ -7,13 +7,13 @@ test("what the host sets beside its tools doesn't reach the program", () => {
     PATH: "/usr/bin",
     HOME: "/home/build",
     CARGO_HOME: "/home/build/.cargo",
+    WAFFLE_DEV_SYSROOT: "/local/sysroots",
     WAFFLE_WASI_LIBC_ARCHIVE: "/archives/wasi-libc.tar.gz",
   }
   const extra = {
     GIT_COMMIT: "of-another-repository",
     CODEX_BUILD_COMMIT: "of-another-build",
     CODEX_BUNDLED_STATSIG_CLIENT_KEY: "a-key",
-    WAFFLE_DEV_SYSROOT: "/other/sysroot",
     RUSTFLAGS: "-Copt-level=0",
   }
   const environment = buildEnvironment("pinned", { ...host, ...extra })
