@@ -6,3 +6,7 @@ sandbox_mode = "danger-full-access"
 
 # Waffle has no system keyring. Codex would take one in memory instead, and forget these logins when it ends.
 mcp_oauth_credentials_store = "file"
+
+# Bash launches Codex without flags. Keep the server in this process.
+features.daemon_auto_start = false
+log_dir = "/var/log/codex"
