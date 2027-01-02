@@ -10,6 +10,7 @@ import {
   chmodSync,
   copyFileSync,
   cpSync,
+  globSync,
   mkdirSync,
   mkdtempSync,
   readdirSync,
@@ -168,7 +169,16 @@ async function drive(
   driver.stdout.on("data", (chunk: Buffer) => chunks.push(chunk))
   driver.stderr.on("data", (chunk: Buffer) => chunks.push(chunk))
   await once(driver, "close")
-  return Buffer.concat(chunks).toString("utf8")
+  return {
+    output: Buffer.concat(chunks).toString("utf8"),
+    tests,
+    diffsFor: (test: string) => readDiffs(join(folder, "work"), test),
+  }
+}
+
+function readDiffs(cwd: string, test: string) {
+  const paths = globSync("*/*.diff*", { cwd }).filter((path) => path.startsWith(`${test}.diff`))
+  return new Map(paths.map((path) => [path, readFileSync(join(cwd, path), "utf8")]))
 }
 
 async function main([bundlesDir, ...named]: readonly string[]) {
@@ -204,15 +214,10 @@ async function main([bundlesDir, ...named]: readonly string[]) {
         ),
       ),
     )
-    const output = outputs.join("\n")
-    console.log(output)
+    for (const { output } of outputs) console.log(output)
     if (process.env.KEEP_UPSTREAM_RESULTS)
       cpSync(work, process.env.KEEP_UPSTREAM_RESULTS, { recursive: true })
-    assert.deepEqual(
-      reportResults(output, tests),
-      [],
-      "Upstream's tests fail without a known cause",
-    )
+    assert.deepEqual(reportResults(outputs), [], "Upstream's tests fail without a known cause")
   } finally {
     await server.stop(true)
     await runtime.dispose()
