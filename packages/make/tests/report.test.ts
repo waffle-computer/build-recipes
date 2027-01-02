@@ -1,6 +1,6 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
-import { reportResults } from "./upstream/report.ts"
+import { matchesDashF, reportResults } from "./upstream/report.ts"
 
 /** What the driver prints at the end of each test file. */
 const good: Readonly<Record<string, string>> = {
@@ -47,4 +47,50 @@ test("the report doesn't accept another number of failures in a listed file", ()
   }
   const end = "FAILED (17/19 passed)"
   assert.deepEqual(unexpected({ "features/grouped_targets": end }), ["features/grouped_targets"])
+})
+
+const DASH_F = "options/dash-f"
+const EXTRA_TOUCH = `*** work/options/dash-f.base.24	Sat Jan  2 00:50:23 2027
+--- work/options/dash-f.log.24	Sat Jan  2 00:50:23 2027
+***************
+*** 1,4 ****
+--- 1,5 ----
+  touch bye.mk.src
+  touch bye.mk
++ touch bye.mk
+  hello, world
+  make: 'all' is up to date.
+`
+
+function dashFDiffs(checks: readonly number[], text = EXTRA_TOUCH) {
+  return new Map(checks.map((check) => [`${DASH_F}.diff.${check}`, text]))
+}
+
+test("dash-f accepts exactly one extra touch per affected check", () => {
+  assert.ok(matchesDashF(0, dashFDiffs([])))
+  assert.ok(matchesDashF(2, dashFDiffs([24, 31])))
+  assert.ok(matchesDashF(8, dashFDiffs([24, 25, 26, 27, 28, 29, 30, 31])))
+  assert.ok(!matchesDashF(1, dashFDiffs([5])))
+  assert.ok(!matchesDashF(2, dashFDiffs([24])))
+  assert.ok(!matchesDashF(1, dashFDiffs([24, 31])))
+})
+
+test("dash-f rejects any other change in the output", () => {
+  for (const diff of [
+    EXTRA_TOUCH.replace("+ touch bye.mk", "+ touch hello.mk"),
+    EXTRA_TOUCH.replace("+ touch bye.mk", "+ touch bye.mk\n+ touch bye.mk"),
+    EXTRA_TOUCH.replace("hello, world", "goodbye, world"),
+  ]) {
+    assert.ok(!matchesDashF(1, dashFDiffs([24], diff)))
+  }
+})
+
+test("the report requires a matching diff for every dash-f failure and a completed test", () => {
+  const end = "FAILED (31/32 passed)"
+  const died = "*** Test died (options/dash-f): at line 40."
+  const report = (status: string, checks: readonly number[]) =>
+    reportResults(`${DASH_F} ........ ${status}`, [DASH_F], () => dashFDiffs(checks))
+  assert.deepEqual(report(end, [24]), [])
+  assert.deepEqual(report(end, []), [DASH_F])
+  assert.deepEqual(report(`\n${died}\n${end}`, [24]), [died])
 })

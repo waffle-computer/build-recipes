@@ -14,7 +14,9 @@ When Ctrl-C or another signal comes from outside to its whole process group, mak
 
 ## Run upstream's tests
 
-`bun run --cwd packages/make test:upstream BUNDLES_DIR` runs the tests of GNU make that its Perl driver has for features, functions, options, targets, variables and the rest. The driver runs on Linux and each `make` runs on Waffle, with the bundles of make, dash and coreutils from `BUNDLES_DIR`. 1,397 of 1,422 checks pass. [The report](tests/upstream/report.ts) names the files of the other 25 with their causes, and the command fails when a file has any other number of failures. `features/load`, `features/loadapi` and `functions/guile` are skipped, because this build leaves those parts out.
+`bun run --cwd packages/make test:upstream BUNDLES_DIR` runs the tests of GNU make that its Perl driver has for features, functions, options, targets, variables and the rest. The driver runs on Linux and each `make` runs on Waffle, with the bundles of make, dash and coreutils from `BUNDLES_DIR`. Between 1,389 and 1,397 of 1,422 checks pass. [The report](tests/upstream/report.ts) lists 25 expected failures and rejects any unexplained differences. `features/load`, `features/loadapi` and `functions/guile` are skipped, because this build leaves those parts out.
+
+In a mounted host folder, timestamp rounding can make a freshly touched `bye.mk` look older than its source. Checks 24 through 31 of `options/dash-f` may each print one extra `touch bye.mk` as make rebuilds it.
 
 ## Record Linux results
 

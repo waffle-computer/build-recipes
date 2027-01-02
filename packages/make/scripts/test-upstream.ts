@@ -10,6 +10,7 @@ import {
   chmodSync,
   copyFileSync,
   cpSync,
+  globSync,
   mkdirSync,
   mkdtempSync,
   readdirSync,
@@ -171,6 +172,12 @@ async function drive(
   return Buffer.concat(chunks).toString("utf8")
 }
 
+function readDiffs(work: string, driver: number, test: string) {
+  const cwd = join(work, String(driver), "tests/work")
+  const paths = globSync("*/*.diff*", { cwd }).filter((path) => path.startsWith(`${test}.diff`))
+  return new Map(paths.map((path) => [path, readFileSync(join(cwd, path), "utf8")]))
+}
+
 async function main([bundlesDir, ...named]: readonly string[]) {
   assert.ok(bundlesDir, "Name the folder with the bundles of make, dash and coreutils")
   const source = await prepareSource()
@@ -208,11 +215,10 @@ async function main([bundlesDir, ...named]: readonly string[]) {
     console.log(output)
     if (process.env.KEEP_UPSTREAM_RESULTS)
       cpSync(work, process.env.KEEP_UPSTREAM_RESULTS, { recursive: true })
-    assert.deepEqual(
-      reportResults(output, tests),
-      [],
-      "Upstream's tests fail without a known cause",
+    const unexpected = reportResults(output, tests, (test) =>
+      readDiffs(work, tests.indexOf(test) % DRIVERS, test),
     )
+    assert.deepEqual(unexpected, [], "Upstream's tests fail without a known cause")
   } finally {
     await server.stop(true)
     await runtime.dispose()

@@ -11,7 +11,8 @@ const DIFFERENCES: readonly Difference[] = [
   {
     test: "features/temp_stdin",
     failing: [1],
-    cause: "It starts a copy of make that it then makes unexecutable, and this command always starts the same make",
+    cause:
+      "It starts a copy of make that it then makes unexecutable, and this command always starts the same make",
   },
   { test: "targets/ONESHELL", failing: [6], cause: "Their recipes are Perl programs" },
   { test: "variables/GNUMAKEFLAGS", failing: [2], cause: "They need `grep`" },
@@ -21,6 +22,44 @@ const DIFFERENCES: readonly Difference[] = [
 const LEFT_OUT: readonly string[] = ["features/load", "features/loadapi", "functions/guile"]
 
 const FAILED = "FAILED"
+const MAX_DIFF_LINES = 200
+const DASH_F = "options/dash-f"
+const DASH_F_CHECKS = [24, 25, 26, 27, 28, 29, 30, 31]
+const DASH_F_CAUSE =
+  "On a host mount, rounding can make bye.mk look older than bye.mk.src. Remove this exception when the pinned runtime preserves timestamp order."
+const EXTRA_TOUCH = `***************
+*** 1,4 ****
+--- 1,5 ----
+  touch bye.mk.src
+  touch bye.mk
++ touch bye.mk
+  hello, world
+  make: 'all' is up to date.
+`
+
+type Diffs = ReadonlyMap<string, string>
+
+/** Only the first two lines of each context diff vary with the file names and timestamps. */
+export function matchesDashF(failing: number, diffs: Diffs) {
+  if (diffs.size !== failing) return false
+  for (const [path, text] of diffs) {
+    if (!DASH_F_CHECKS.some((check) => path === `${DASH_F}.diff.${check}`)) return false
+    if (text.split("\n").slice(2).join("\n") !== EXTRA_TOUCH) return false
+  }
+  return true
+}
+
+function printDiffs(test: string, diffs: Diffs) {
+  const lines: string[] = []
+  for (const [path, text] of diffs) {
+    lines.push(path, ...text.trimEnd().split("\n", MAX_DIFF_LINES + 1))
+    if (lines.length > MAX_DIFF_LINES) break
+  }
+  if (!lines.length) return
+  console.error(lines.slice(0, MAX_DIFF_LINES).join("\n"))
+  if (lines.length > MAX_DIFF_LINES)
+    console.error(`${test}: truncated after ${MAX_DIFF_LINES} lines`)
+}
 
 interface Result {
   readonly test: string
@@ -38,12 +77,12 @@ const BROKEN = /^\*{3} (?:Test died|Couldn't parse|Test returned) .*/
 function readResults(output: string) {
   const results: Result[] = []
   const skipped: string[] = []
-  const broken: string[] = []
+  const broken: { test: string; line: string }[] = []
   let test = ""
   for (const line of output.split("\n")) {
     test = NAME.exec(line)?.[1] ?? test
     if (line.endsWith(" N/A")) skipped.push(test)
-    if (BROKEN.test(line)) broken.push(line)
+    if (BROKEN.test(line)) broken.push({ test, line })
     const counts = SUMMARY.exec(line)
     if (!counts) continue
     const [, status, passed, total = passed] = counts
@@ -58,29 +97,46 @@ function readResults(output: string) {
 }
 
 /** Returns whether the result is as expected, and prints it when it isn't the same as on Linux. */
-function isExpected({ test, failed, passed, total }: Result) {
-  const known = DIFFERENCES.find((difference) => difference.test === test)
+function isExpected({ test, failed, passed, total }: Result, diffsFor: (test: string) => Diffs) {
   const failing = total - passed
+  // A file that dies can report failure even when every check passed.
+  const hasFailures = failing > 0
+  if (failed !== hasFailures) return false
+  if (test === DASH_F) {
+    if (!matchesDashF(failing, diffsFor(test))) return false
+    if (failed) console.log(`${test}: ${failing} of ${total} fail. ${DASH_F_CAUSE}`)
+    return true
+  }
+  const known = DIFFERENCES.find((difference) => difference.test === test)
   const expected = known?.failing ?? [0]
   if (failed || known) {
     const cause = known ? ` ${known.cause}` : ""
     console.log(`${test}: ${failing} of ${total} fail, ${expected.join(" or ")} expected.${cause}`)
   }
-  // A test file that dies or returns an error fails even when all checks before that passed.
-  return failed === failing > 0 && expected.includes(failing)
+  return expected.includes(failing)
 }
 
 /** Prints what differs from Linux. Returns the tests that don't end as `DIFFERENCES` and `LEFT_OUT` say. */
-export function reportResults(output: string, tests: readonly string[]) {
+export function reportResults(
+  output: string,
+  tests: readonly string[],
+  diffsFor: (test: string) => Diffs = () => new Map(),
+) {
   const { results, skipped, broken } = readResults(output)
   const missing = tests.filter(
     (test) =>
       !results.some((result) => result.test === test) &&
       !(skipped.includes(test) && LEFT_OUT.includes(test)),
   )
-  const unexpected = results.filter((result) => !isExpected(result)).map(({ test }) => test)
+  const unexpected = results
+    .filter((result) => !isExpected(result, diffsFor))
+    .map(({ test }) => test)
   const passed = results.reduce((sum, result) => sum + result.passed, 0)
   const total = results.reduce((sum, result) => sum + result.total, 0)
   console.log(`${passed} of ${total} checks pass in ${results.length} tests. Skipped: ${skipped}`)
-  return missing.concat(unexpected, broken)
+  const failures = missing.concat(unexpected)
+  for (const test of new Set(failures.concat(broken.map((error) => error.test)))) {
+    printDiffs(test, diffsFor(test))
+  }
+  return failures.concat(broken.map((error) => error.line))
 }
