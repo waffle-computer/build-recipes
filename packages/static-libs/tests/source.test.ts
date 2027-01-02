@@ -142,7 +142,7 @@ describe("static-libs lock", () => {
         pin.selectedFrom ?? pin.spdx,
         copyleft ? LICENSE_POLICY.COPYLEFT_OPT_IN : LICENSE_POLICY.PERMISSIVE,
         `static library ${library}`,
-        library,
+        { upstream: library },
       )
       assert.equal(evaluated.effectiveSpdx, pin.spdx, library)
       const category = copyleft ? LICENSE_CATEGORY.COPYLEFT : LICENSE_CATEGORY.PERMISSIVE
