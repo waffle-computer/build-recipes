@@ -10,6 +10,7 @@ mod client;
 #[cfg(target_os = "wasi")]
 mod sys;
 
+use std::ffi::OsString;
 use std::process::ExitCode;
 
 use crate::dispatch::{EXIT_OK, EXIT_USAGE, HostctlAction, resolve_action};
@@ -17,7 +18,13 @@ use crate::dispatch::{EXIT_OK, EXIT_USAGE, HostctlAction, resolve_action};
 const VERSION_LINE: &str = concat!("waffle-hostctl ", env!("CARGO_PKG_VERSION"));
 
 fn main() -> ExitCode {
-    let raw_args: Vec<String> = std::env::args().collect();
+    let Ok(raw_args) = std::env::args_os()
+        .map(OsString::into_string)
+        .collect::<Result<Vec<_>, _>>()
+    else {
+        eprintln!("hostctl: arguments must be valid UTF-8");
+        return ExitCode::from(EXIT_USAGE as u8);
+    };
     let argv0 = raw_args.first().map(String::as_str).unwrap_or("hostctl");
     let rest = if raw_args.len() > 1 {
         &raw_args[1..]

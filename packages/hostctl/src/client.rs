@@ -36,10 +36,8 @@ enum WriteOutcome {
 }
 
 pub fn invoke_host(cmd: &str, argv: &[String]) -> i32 {
-    let cwd = std::env::current_dir()
-        .map(|p| p.to_string_lossy().into_owned())
-        .unwrap_or_else(|_| String::from("/"));
-    let request = match encode_request(cmd, argv, &cwd) {
+    let cwd = std::env::current_dir().ok();
+    let request = match encode_request(cmd, argv, cwd.as_deref()) {
         Ok(req) => req,
         Err(err) => {
             write_stderr(&format!("{cmd}: {err}\n"));

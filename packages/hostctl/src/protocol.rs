@@ -1,5 +1,7 @@
 //! NDJSON wire protocol over `/run/waffle-host.sock` for `hostctl`.
 
+use std::path::Path;
+
 use crate::json::{JsonValue, parse_json, write_json_string};
 
 pub const MAX_HOSTCTL_FRAME_BYTES: usize = 64 * 1024;
@@ -24,7 +26,7 @@ pub enum HostFrame {
     Error { message: String, code: i32 },
 }
 
-pub fn encode_request(cmd: &str, argv: &[String], cwd: &str) -> Result<String, String> {
+pub fn encode_request(cmd: &str, argv: &[String], cwd: Option<&Path>) -> Result<String, String> {
     let mut out = String::from("{\"cmd\":");
     write_json_string(&mut out, cmd);
     out.push_str(",\"argv\":[");
@@ -34,8 +36,11 @@ pub fn encode_request(cmd: &str, argv: &[String], cwd: &str) -> Result<String, S
         }
         write_json_string(&mut out, arg);
     }
-    out.push_str("],\"cwd\":");
-    write_json_string(&mut out, cwd);
+    out.push(']');
+    if let Some(path) = cwd.and_then(Path::to_str) {
+        out.push_str(",\"cwd\":");
+        write_json_string(&mut out, path);
+    }
     out.push_str("}\n");
     if out.len() > MAX_REQUEST_BYTES {
         return Err(String::from("request exceeds 16 KiB limit"));
@@ -102,9 +107,32 @@ pub fn parse_host_frame(line: &str) -> Result<HostFrame, String> {
 mod tests {
     use super::*;
 
+    #[cfg(unix)]
+    #[test]
+    fn omits_unavailable_paths_without_substituting_another_directory() {
+        use std::ffi::OsStr;
+        use std::os::unix::ffi::OsStrExt;
+
+        let cwd = Path::new(OsStr::from_bytes(b"/home/user/\xff"));
+        let args = [String::from(".")];
+        let expected = "{\"cmd\":\"open\",\"argv\":[\".\"]}\n";
+        assert_eq!(encode_request("open", &args, Some(cwd)).unwrap(), expected);
+        assert_eq!(encode_request("open", &args, None).unwrap(), expected);
+        let valid = Path::new("/home/user/\u{fffd}");
+        assert!(
+            encode_request("open", &args, Some(valid))
+                .unwrap()
+                .contains("/home/user/\u{fffd}")
+        );
+    }
+
     #[test]
     fn encodes_requests_and_parses_all_host_frames() {
-        let req = encode_request("pkg", &[String::from("install"), String::from("jq")], "/home/user");
+        let req = encode_request(
+            "pkg",
+            &[String::from("install"), String::from("jq")],
+            Some(Path::new("/home/user")),
+        );
         assert_eq!(
             req,
             Ok(String::from(
@@ -120,7 +148,10 @@ mod tests {
             parse_host_frame(r#"{"type":"stderr","data":"busy\n"}"#),
             Ok(HostFrame::Stderr(String::from("busy\n")))
         );
-        assert_eq!(parse_host_frame(r#"{"type":"exit","code":0}"#), Ok(HostFrame::Exit(0)));
+        assert_eq!(
+            parse_host_frame(r#"{"type":"exit","code":0}"#),
+            Ok(HostFrame::Exit(0))
+        );
         assert_eq!(
             parse_host_frame(r#"{"type":"error","message":"confirmation declined","code":1}"#),
             Ok(HostFrame::Error {
