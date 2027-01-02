@@ -19,9 +19,14 @@ const DRAG = "data-drop-files"
 /** Raw line breaks and control keys must never reach a terminal, even outside bracketed paste. */
 export function quotePath(path: string): string {
   // oxlint-disable-next-line no-control-regex -- Match the actual terminal control bytes.
-  const safe = path.replace(/['\x00-\x1f\x7f]/g, (c) => {
+  const safe = path.replace(/['\x00-\x1f\x7f-\x9f]/g, (c) => {
     if (c === "'") return "'\\''"
-    return `'$'\\x${c.charCodeAt(0).toString(16).padStart(2, "0")}''`
+    // Bash decodes each hex escape as one byte, including both bytes of a C1 control.
+    const bytes = Array.from(
+      new TextEncoder().encode(c),
+      (byte) => "\\x" + byte.toString(16).padStart(2, "0"),
+    )
+    return `'$'${bytes.join("")}''`
   })
   return `'${safe}'`
 }

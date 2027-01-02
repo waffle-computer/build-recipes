@@ -56,9 +56,18 @@ async function save(
     await write(root, path, item.file, signal)
     return path
   }
-  await root.mkdir(path)
-  for await (const child of item.children) await save(root, path, child, signal)
-  return path
+  // Only publish a complete tree. Never remove a path chosen by somebody else.
+  const staging = (dir ? dir + "/" : "") + ".import-" + crypto.randomUUID()
+  await root.mkdir(staging)
+  try {
+    for await (const child of item.children) await save(root, staging, child, signal)
+    signal.throwIfAborted()
+    await root.rename(staging, path, { noReplace: true })
+    return path
+  } catch (error) {
+    await root.unlink(staging, { recursive: true })
+    throw error
+  }
 }
 export async function saveFiles(
   fs: RuntimeFilesystem,
@@ -68,6 +77,7 @@ export async function saveFiles(
 ) {
   if (!directory.startsWith("/") || directory.split("/").includes(".."))
     throw new Error("Expected an absolute destination")
+  signal.throwIfAborted()
   const folder = directory
     .split("/")
     .filter((part) => part && part !== ".")
