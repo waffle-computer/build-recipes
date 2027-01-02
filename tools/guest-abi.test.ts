@@ -1,10 +1,12 @@
 import { expect, test } from "bun:test"
 import { linkedImports } from "./linked-imports/programs.ts"
-import { CANONICAL_PROGRAMS, FINDUTILS_PROGRAM_IDS } from "./release-schema.ts"
+import { FINDUTILS_PROGRAM_IDS, RELEASE_PROGRAMS } from "./release-schema.ts"
 
 /** Calls of older C libraries. The kernel refuses a program that imports one, or answers only for old programs. */
 const retired = new Set([
   "runtime_fs.cwd_route",
+  "runtime_fs.mmap_shared_attach",
+  "runtime_fs.mmap_shared_detach",
   "runtime_proc.exec_access",
   "runtime_proc.inherited_fd",
   "runtime_proc.interrupted",
@@ -17,8 +19,8 @@ const retired = new Set([
   "runtime_proc.start_status",
 ])
 
-test("release commands omit the retired process imports", () => {
-  const commands = new Set(Object.values(CANONICAL_PROGRAMS).flat())
+test("release commands omit retired filesystem and process imports", () => {
+  const commands = new Set(Object.values(RELEASE_PROGRAMS).flat())
   for (const [key, imports] of linkedImports) {
     const command = key.slice(key.lastIndexOf("/") + 1)
     if (!commands.has(command)) continue
