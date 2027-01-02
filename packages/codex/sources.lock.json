@@ -50,8 +50,8 @@
       },
       {
         "file": "patches/threads.patch",
-        "sha256": "d5143c8cf426e66adb79063dc0dcd08fd51981138989879029f7bdf6c7d9ff03",
-        "why": "Limit Tokio workers, blocking tasks and recap file reads on Waffle. Keep listeners, history producers, Git and npm fetches and tasks that wait on async work out of the pool. Runtime shutdown still waits for MCP cleanup and plugin publication."
+        "sha256": "fb88605ea15526c11a162a51ee1d8b664a6966598a530b5ca1fc1ed6b955404d",
+        "why": "Limit Tokio workers, blocking tasks and recap file reads on Waffle. Keep OAuth listeners and history producers that wait for consumers out of the pool so file operations can finish."
       }
     ]
   },

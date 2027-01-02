@@ -1,30 +1,6 @@
 --- a/codex-rs/Cargo.lock
 +++ b/codex-rs/Cargo.lock
-@@ -2168,6 +2168,7 @@
-  "codex-app-server-remote-client",
-  "codex-app-server-transport",
-  "codex-arg0",
-+ "codex-async-utils",
-  "codex-aws-auth",
-  "codex-backend-client",
-  "codex-chatgpt",
-@@ -2680,6 +2681,7 @@
-  "codex-app-server-protocol",
-  "codex-app-server-test-client",
-  "codex-arg0",
-+ "codex-async-utils",
-  "codex-build-info",
-  "codex-cloud-config",
-  "codex-config",
-@@ -3271,6 +3273,7 @@
-  "chrono",
-  "codex-analytics",
-  "codex-app-server-protocol",
-+ "codex-async-utils",
-  "codex-config",
-  "codex-connectors",
-  "codex-core-plugin-common",
-@@ -4226,6 +4229,7 @@
+@@ -4226,6 +4226,7 @@
   "base64 0.22.1",
   "chrono",
   "codex-agent-identity",
@@ -32,7 +8,7 @@
   "codex-config",
   "codex-http-client",
   "codex-keyring-store",
-@@ -5043,6 +5047,7 @@
+@@ -5043,6 +5044,7 @@
   "base64 0.22.1",
   "bytes",
   "codex-api",
@@ -40,7 +16,7 @@
   "codex-config",
   "codex-exec-server",
   "codex-http-client",
-@@ -5095,6 +5100,7 @@
+@@ -5095,6 +5097,7 @@
   "base64 0.22.1",
   "blake3",
   "chrono",
@@ -48,7 +24,7 @@
   "codex-context-fragments",
   "codex-extension-items",
   "codex-file-search",
-@@ -5441,6 +5447,7 @@
+@@ -5441,6 +5444,7 @@
   "caseless",
   "chrono",
   "codex-app-server-protocol",
@@ -56,44 +32,6 @@
   "codex-extension-items",
   "codex-git-utils",
   "codex-install-context",
-diff --git a/codex-rs/app-server/Cargo.toml b/codex-rs/app-server/Cargo.toml
-index 7b561c1..92febb1 100644
---- a/codex-rs/app-server/Cargo.toml
-+++ b/codex-rs/app-server/Cargo.toml
-@@ -25,6 +25,7 @@ doctest = false
- workspace = true
-
- [dependencies]
-+codex-async-utils = { workspace = true }
- codex-app-server-remote-client = { workspace = true }
- codex-agent-message-board-host = { workspace = true }
- codex-utils-process = { workspace = true }
-diff --git a/codex-rs/app-server/src/request_processors/feedback_processor.rs b/codex-rs/app-server/src/request_processors/feedback_processor.rs
-index abb27ef..0d9606a 100644
---- a/codex-rs/app-server/src/request_processors/feedback_processor.rs
-+++ b/codex-rs/app-server/src/request_processors/feedback_processor.rs
-@@ -403,7 +403,7 @@ impl FeedbackRequestProcessor {
-             "upload"
-         };
-         let share_setups = Arc::clone(&self.share_setups);
--        let upload_result = tokio::task::spawn_blocking(move || {
-+        let upload_result = codex_async_utils::spawn_independent(move || {
-             // Both uploads can outlive the RPC waiter. Hold the slot until both finish.
-             let _permit = permit;
-             if include_logs {
-diff --git a/codex-rs/app-server/src/request_processors/marketplace_processor.rs b/codex-rs/app-server/src/request_processors/marketplace_processor.rs
-index 5932678..3f86ef4 100644
---- a/codex-rs/app-server/src/request_processors/marketplace_processor.rs
-+++ b/codex-rs/app-server/src/request_processors/marketplace_processor.rs
-@@ -76,7 +76,7 @@ impl MarketplaceRequestProcessor {
-         let plugins_input = config.plugins_config_input();
-         let reload_config = plugin_config_reload::global(self.config_manager.clone());
-
--        let outcome = tokio::task::spawn_blocking(move || {
-+        let outcome = codex_async_utils::spawn_independent(move || {
-             plugins_manager.upgrade_configured_marketplaces_for_config(
-                 &plugins_input,
-                 marketplace_name.as_deref(),
 diff --git a/codex-rs/arg0/src/lib.rs b/codex-rs/arg0/src/lib.rs
 index cb626de..f7bfc34 100644
 --- a/codex-rs/arg0/src/lib.rs
@@ -246,143 +184,6 @@ index f449676..694a7eb 100644
      #[tokio::test]
      async fn returns_ok_when_future_completes_first() {
          let token = CancellationToken::new();
-diff --git a/codex-rs/cli/Cargo.toml b/codex-rs/cli/Cargo.toml
-index 3e90f99..fc8aa80 100644
---- a/codex-rs/cli/Cargo.toml
-+++ b/codex-rs/cli/Cargo.toml
-@@ -27,6 +27,7 @@ doctest = false
- workspace = true
-
- [dependencies]
-+codex-async-utils = { workspace = true }
- base64 = { workspace = true }
- codex-utils-process = { workspace = true }
- anyhow = { workspace = true }
-diff --git a/codex-rs/cli/src/main.rs b/codex-rs/cli/src/main.rs
-index 7c7b23b..1e4840d 100644
---- a/codex-rs/cli/src/main.rs
-+++ b/codex-rs/cli/src/main.rs
-@@ -2033,7 +2033,7 @@ async fn dispatch_cli(
-                 root_remote_auth_token_env.as_deref(),
-                 "responses-api-proxy",
-             )?;
--            tokio::task::spawn_blocking(move || codex_responses_api_proxy::run_main(args))
-+            codex_async_utils::spawn_independent(move || codex_responses_api_proxy::run_main(args))
-                 .await??;
-         }
-         Some(Subcommand::ExecServer(mut cmd)) => {
-diff --git a/codex-rs/cli/src/marketplace_cmd.rs b/codex-rs/cli/src/marketplace_cmd.rs
-index e458422..9207a65 100644
---- a/codex-rs/cli/src/marketplace_cmd.rs
-+++ b/codex-rs/cli/src/marketplace_cmd.rs
-@@ -383,7 +383,7 @@ async fn run_upgrade(
-             .map(|config| config.config_layer_stack)
-     });
-     let requested_name = marketplace_name.clone();
--    let outcome = tokio::task::spawn_blocking(move || {
-+    let outcome = codex_async_utils::spawn_independent(move || {
-         manager.upgrade_configured_marketplaces_for_config(
-             &plugins_input,
-             requested_name.as_deref(),
-diff --git a/codex-rs/core-plugins/Cargo.toml b/codex-rs/core-plugins/Cargo.toml
-index c33d3fb..b380fac 100644
---- a/codex-rs/core-plugins/Cargo.toml
-+++ b/codex-rs/core-plugins/Cargo.toml
-@@ -18,6 +18,7 @@ anyhow = { workspace = true }
- chrono = { workspace = true }
- codex-analytics = { workspace = true }
- codex-app-server-protocol = { workspace = true }
-+codex-async-utils = { workspace = true }
- codex-config = { workspace = true }
- codex-connectors = { workspace = true }
- codex-core-plugin-common = { workspace = true }
-diff --git a/codex-rs/core-plugins/src/manager.rs b/codex-rs/core-plugins/src/manager.rs
-index bee040d..9473c00 100644
---- a/codex-rs/core-plugins/src/manager.rs
-+++ b/codex-rs/core-plugins/src/manager.rs
-@@ -836,6 +836,21 @@ fn target_curated_marketplace(auth_mode: Option<AuthMode>) -> TargetCuratedMarke
-     }
- }
-
-+async fn materialize_for_request(
-+    home: PathBuf,
-+    source: MarketplacePluginSource,
-+) -> std::io::Result<Result<crate::loader::MaterializedMarketplacePluginSource, String>> {
-+    // Local sources only clone a path. Git and npm may wait indefinitely.
-+    if !source.is_install_materialized() {
-+        return Ok(materialize_marketplace_plugin_source(&home, &source));
-+    }
-+    codex_async_utils::spawn_independent(move || {
-+        materialize_marketplace_plugin_source(&home, &source)
-+    })
-+    .await
-+    .map_err(std::io::Error::other)
-+}
-+
- impl PluginsManager {
-     /// Build remote service state from the request's effective mode and this harness's runtime.
-     pub fn remote_plugin_service_config(
-@@ -2755,11 +2770,18 @@ impl PluginsManager {
-             .manifest_fallback
-             .contents_if_has_metadata()
-             .map(str::to_string);
-+        let materialized = materialize_for_request(codex_home, resolved.source)
-+            .await
-+            .map_err(|source| PluginStoreError::Io {
-+                context: "failed to materialize plugin source",
-+                source,
-+            })?
-+            .map_err(PluginStoreError::Invalid)?;
-         let result: StorePluginInstallResult = tokio::task::spawn_blocking(move || {
--            let materialized =
--                materialize_marketplace_plugin_source(codex_home.as_path(), &resolved.source)
--                    .map_err(PluginStoreError::Invalid)?;
--            let source_path = materialized.path;
-+            // Keep the staging guard through publication and rollback, including
-+            // when shutdown drops the caller while Tokio joins this worker.
-+            let staged = materialized;
-+            let source_path = staged.path;
-             match (plugin_version, manifest_fallback_contents.as_deref()) {
-                 (Some(plugin_version), Some(manifest_contents)) => store
-                     .install_with_version_and_fallback_manifest(
-@@ -3177,16 +3199,14 @@ impl PluginsManager {
-         } else {
-             let codex_home = self.codex_home.clone();
-             let source = plugin.source.clone();
--            let materialized = tokio::task::spawn_blocking(move || {
--                materialize_marketplace_plugin_source(codex_home.as_path(), &source)
--            })
--            .await
--            .map_err(|err| {
--                MarketplaceError::InvalidPlugin(format!(
--                    "failed to materialize plugin source: {err}"
--                ))
--            })?
--            .map_err(MarketplaceError::InvalidPlugin)?;
-+            let materialized = materialize_for_request(codex_home, source)
-+                .await
-+                .map_err(|err| {
-+                    MarketplaceError::InvalidPlugin(format!(
-+                        "failed to materialize plugin source: {err}"
-+                    ))
-+                })?
-+                .map_err(MarketplaceError::InvalidPlugin)?;
-             materialized.path.clone()
-         };
-         if !source_path.as_path().is_dir() {
-diff --git a/codex-rs/core-plugins/src/marketplace_add.rs b/codex-rs/core-plugins/src/marketplace_add.rs
-index ebdf26f..d5e3516 100644
---- a/codex-rs/core-plugins/src/marketplace_add.rs
-+++ b/codex-rs/core-plugins/src/marketplace_add.rs
-@@ -54,7 +54,7 @@ pub async fn add_marketplace(
-     requirements: ConfigRequirements,
-     request: MarketplaceAddRequest,
- ) -> Result<MarketplaceAddOutcome, MarketplaceAddError> {
--    tokio::task::spawn_blocking(move || {
-+    codex_async_utils::spawn_independent(move || {
-         add_marketplace_sync(codex_home.as_path(), &requirements, request)
-     })
-     .await
 diff --git a/codex-rs/login/Cargo.toml b/codex-rs/login/Cargo.toml
 index 24a3eb2..20ff831 100644
 --- a/codex-rs/login/Cargo.toml
