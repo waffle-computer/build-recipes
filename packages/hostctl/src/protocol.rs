@@ -1,5 +1,7 @@
 //! NDJSON wire protocol over `/run/waffle-host.sock` for `hostctl`.
 
+use std::path::Path;
+
 use crate::json::{JsonValue, parse_json, write_json_string};
 
 pub const MAX_HOSTCTL_FRAME_BYTES: usize = 64 * 1024;
@@ -24,7 +26,10 @@ pub enum HostFrame {
     Error { message: String, code: i32 },
 }
 
-pub fn encode_request(cmd: &str, argv: &[String], cwd: &str) -> Result<String, String> {
+pub fn encode_request(cmd: &str, argv: &[String], cwd: &Path) -> Result<String, String> {
+    let cwd = cwd
+        .to_str()
+        .ok_or_else(|| String::from("working directory must be valid UTF-8"))?;
     let mut out = String::from("{\"cmd\":");
     write_json_string(&mut out, cmd);
     out.push_str(",\"argv\":[");
@@ -102,9 +107,30 @@ pub fn parse_host_frame(line: &str) -> Result<HostFrame, String> {
 mod tests {
     use super::*;
 
+    #[cfg(unix)]
+    #[test]
+    fn rejects_an_unrepresentable_working_directory() {
+        use std::ffi::OsStr;
+        use std::os::unix::ffi::OsStrExt;
+
+        let cwd = Path::new(OsStr::from_bytes(b"/home/user/\xff"));
+        let args = [String::from(".")];
+        assert!(encode_request("open", &args, cwd).is_err());
+        let valid = Path::new("/home/user/\u{fffd}");
+        assert!(
+            encode_request("open", &args, valid)
+                .unwrap()
+                .contains("/home/user/\u{fffd}")
+        );
+    }
+
     #[test]
     fn encodes_requests_and_parses_all_host_frames() {
-        let req = encode_request("pkg", &[String::from("install"), String::from("jq")], "/home/user");
+        let req = encode_request(
+            "pkg",
+            &[String::from("install"), String::from("jq")],
+            Path::new("/home/user"),
+        );
         assert_eq!(
             req,
             Ok(String::from(
@@ -120,7 +146,10 @@ mod tests {
             parse_host_frame(r#"{"type":"stderr","data":"busy\n"}"#),
             Ok(HostFrame::Stderr(String::from("busy\n")))
         );
-        assert_eq!(parse_host_frame(r#"{"type":"exit","code":0}"#), Ok(HostFrame::Exit(0)));
+        assert_eq!(
+            parse_host_frame(r#"{"type":"exit","code":0}"#),
+            Ok(HostFrame::Exit(0))
+        );
         assert_eq!(
             parse_host_frame(r#"{"type":"error","message":"confirmation declined","code":1}"#),
             Ok(HostFrame::Error {

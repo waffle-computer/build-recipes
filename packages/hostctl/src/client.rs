@@ -36,9 +36,13 @@ enum WriteOutcome {
 }
 
 pub fn invoke_host(cmd: &str, argv: &[String]) -> i32 {
-    let cwd = std::env::current_dir()
-        .map(|p| p.to_string_lossy().into_owned())
-        .unwrap_or_else(|_| String::from("/"));
+    let cwd = match std::env::current_dir() {
+        Ok(path) => path,
+        Err(err) => {
+            write_stderr(&format!("{cmd}: cannot read working directory: {err}\n"));
+            return EXIT_ERR;
+        }
+    };
     let request = match encode_request(cmd, argv, &cwd) {
         Ok(req) => req,
         Err(err) => {
