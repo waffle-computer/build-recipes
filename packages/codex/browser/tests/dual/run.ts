@@ -47,8 +47,13 @@ async function login(page: Page) {
         bubbled = true
       }
       document.addEventListener("paste", heard)
-      const paste = new Event("paste", { bubbles: true, cancelable: true })
-      Object.defineProperty(paste, "clipboardData", { value: { getData: () => url.href } })
+      const data = new DataTransfer()
+      data.setData("text/plain", url.href)
+      const paste = new ClipboardEvent("paste", {
+        clipboardData: data,
+        bubbles: true,
+        cancelable: true,
+      })
       field.dispatchEvent(paste)
       document.removeEventListener("paste", heard)
       return !field.value && !bubbled && paste.defaultPrevented
