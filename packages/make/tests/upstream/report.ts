@@ -24,7 +24,8 @@ const LEFT_OUT: readonly string[] = ["features/load", "features/loadapi", "funct
 const FAILED = "FAILED"
 const MAX_DIFF_LINES = 200
 const DASH_F = "options/dash-f"
-const DASH_F_CHECKS = [24, 25, 26, 27, 28, 29, 30, 31]
+// The first check has no suffix. The second has .1.
+const DASH_F_FILE_NUMBERS = [24, 25, 26, 27, 28, 29, 30, 31]
 const DASH_F_CAUSE =
   "On a host mount, rounding can make bye.mk look older than bye.mk.src. Remove this exception when the pinned runtime preserves timestamp order."
 const EXTRA_TOUCH = `***************
@@ -49,7 +50,7 @@ interface DriverReport {
 export function matchesDashF(failing: number, diffs: Diffs) {
   if (diffs.size !== failing) return false
   for (const [path, text] of diffs) {
-    if (!DASH_F_CHECKS.some((check) => path === `${DASH_F}.diff.${check}`)) return false
+    if (!DASH_F_FILE_NUMBERS.some((number) => path === `${DASH_F}.diff.${number}`)) return false
     if (text.split("\n").slice(2).join("\n") !== EXTRA_TOUCH) return false
   }
   return true
@@ -70,12 +71,16 @@ function printDiffs(test: string, diffs: Diffs) {
 interface Result {
   readonly test: string
   readonly failed: boolean
+  readonly commandFailed: boolean
   readonly passed: number
   readonly total: number
 }
 
 const NAME = /^([a-z]+\/[\w+-]+) \.\.\./
 const SUMMARY = /(ok|FAILED) +\((\d+)(?:\/(\d+))? passed\)$/
+// The first error can follow the test name and dots on the same line.
+const COMMAND_ERROR =
+  /(?:Error running .+ \(expected \d+; got -?\d+\)|Caught signal \d+!|Test timed out after \d+ seconds)$/
 /** How the driver reports a test file that didn't get to its end. Its counts can look as usual. */
 const BROKEN = /^\*{3} (?:Test died|Couldn't parse|Test returned) .*/
 
@@ -85,8 +90,14 @@ function readResults(output: string) {
   const skipped: string[] = []
   const broken: { test: string; line: string }[] = []
   let test = ""
+  let commandFailed = false
   for (const line of output.split("\n")) {
-    test = NAME.exec(line)?.[1] ?? test
+    const next = NAME.exec(line)?.[1]
+    if (next) {
+      test = next
+      commandFailed = false
+    }
+    commandFailed ||= COMMAND_ERROR.test(line)
     if (line.endsWith(" N/A")) skipped.push(test)
     if (BROKEN.test(line)) broken.push({ test, line })
     const counts = SUMMARY.exec(line)
@@ -95,6 +106,7 @@ function readResults(output: string) {
     results.push({
       test,
       failed: status === FAILED,
+      commandFailed,
       passed: Number(passed),
       total: Number(total),
     })
@@ -103,13 +115,15 @@ function readResults(output: string) {
 }
 
 /** Returns whether the result is as expected, and prints it when it isn't the same as on Linux. */
-function isExpected({ test, failed, passed, total }: Result, diffsFor: DriverReport["diffsFor"]) {
+function isExpected(result: Result, diffsFor: DriverReport["diffsFor"]) {
+  const { test, failed, passed, total } = result
   const failing = total - passed
   // A file that dies can report failure even when every check passed.
   const hasFailures = failing > 0
   if (failed !== hasFailures) return false
   if (test === DASH_F) {
-    if (!matchesDashF(failing, diffsFor(test))) return false
+    // The driver counts a bad exit and different output together as one failure.
+    if (result.commandFailed || !matchesDashF(failing, diffsFor(test))) return false
     if (failed) console.log(`${test}: ${failing} of ${total} fail. ${DASH_F_CAUSE}`)
     return true
   }

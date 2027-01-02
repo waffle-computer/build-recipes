@@ -64,8 +64,8 @@ const EXTRA_TOUCH = `*** work/options/dash-f.base.24	Sat Jan  2 00:50:23 2027
   make: 'all' is up to date.
 `
 
-function dashFDiffs(checks: readonly number[], text = EXTRA_TOUCH) {
-  return new Map(checks.map((check) => [`${DASH_F}.diff.${check}`, text]))
+function dashFDiffs(fileNumbers: readonly number[], text = EXTRA_TOUCH) {
+  return new Map(fileNumbers.map((number) => [`${DASH_F}.diff.${number}`, text]))
 }
 
 test("dash-f accepts exactly one extra touch per affected check", () => {
@@ -87,11 +87,11 @@ test("dash-f rejects any other change in the output", () => {
   }
 })
 
-function dashFDriver(status: string, checks: readonly number[]) {
+function dashFDriver(status: string, fileNumbers: readonly number[]) {
   return {
     output: `${DASH_F} ........ ${status}`,
     tests: [DASH_F],
-    diffsFor: () => dashFDiffs(checks),
+    diffsFor: () => dashFDiffs(fileNumbers),
   }
 }
 
@@ -107,4 +107,26 @@ test("a matching dash-f diff cannot excuse a test that died", () => {
   const died = "*** Test died (options/dash-f): at line 40."
   const driver = dashFDriver(`\n${died}\nFAILED (31/32 passed)`, [24])
   assert.deepEqual(reportResults([driver]), [died])
+})
+
+const WRONG_STATUS = "Error running /tmp/bin/make (expected 0; got 512)"
+
+test("a matching dash-f diff cannot excuse a command failure", () => {
+  for (const error of [
+    WRONG_STATUS,
+    "\nError running /tmp/bin/make (expected 512; got 0)",
+    "\nCaught signal 9!",
+    "\nTest timed out after 60 seconds",
+  ]) {
+    const driver = dashFDriver(`${error}\nFAILED (31/32 passed)`, [31])
+    assert.deepEqual(reportResults([driver]), [DASH_F])
+  }
+})
+
+test("a status error in another test does not disqualify dash-f", () => {
+  const driver = dashFDriver("FAILED (31/32 passed)", [31])
+  const other = `targets/ONESHELL ........ ${WRONG_STATUS}\nFAILED (5/11 passed)`
+  const output = `${other}\n${driver.output}`
+  const tests = ["targets/ONESHELL", DASH_F]
+  assert.deepEqual(reportResults([{ ...driver, output, tests }]), [])
 })
