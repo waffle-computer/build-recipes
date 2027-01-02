@@ -32,3 +32,65 @@ test("the three routes belong to one origin and one relay", async () => {
   routes.dispose()
   expect((await request("/token"))?.status).toBe(503)
 })
+
+test("DNS and TCP stay on the configured relay and owned connections close", async () => {
+  const relay = Bun.serve({
+    hostname: "127.0.0.1",
+    port: 0,
+    async fetch(request, server) {
+      if (request.headers.get("origin") !== "https://relay.invalid")
+        return new Response(null, { status: 403 })
+      if (new URL(request.url).pathname === "/v1/tcp") {
+        if (server.upgrade(request)) return
+        return new Response(null, { status: 400 })
+      }
+      if (request.headers.get("authorization") !== "Bearer fixture")
+        return new Response(null, { status: 403 })
+      return new Response(await request.arrayBuffer(), {
+        headers: { "content-type": "application/dns-message" },
+      })
+    },
+    websocket: {
+      message(client, message) {
+        client.send(message)
+      },
+    },
+  })
+  const routes = relayRoutes({ port: relay.port!, secret, origin })
+  const web = Bun.serve({
+    hostname: "127.0.0.1",
+    port: 0,
+    websocket: routes.websocket,
+    async fetch(request, server) {
+      const answer = await routes.handle(request, server)
+      return answer === null ? new Response(null, { status: 404 }) : answer
+    },
+  })
+  try {
+    const bytes = new Uint8Array([1, 2, 3])
+    const answer = await fetch(new URL("/v1/dns", web.url), {
+      method: "POST",
+      body: bytes,
+      headers: { origin, authorization: "Bearer fixture" },
+    })
+    expect(answer.status).toBe(200)
+    expect(await answer.bytes()).toEqual(bytes)
+    const Socket = WebSocket as typeof WebSocket & {
+      new (url: string, options: { headers: { origin: string } }): WebSocket
+    }
+    const socket = new Socket("ws://127.0.0.1:" + web.port + "/v1/tcp", { headers: { origin } })
+    const closed = Promise.withResolvers<void>()
+    socket.onclose = () => closed.resolve()
+    const response = Promise.withResolvers<boolean>()
+    socket.onopen = () => socket.send("test")
+    socket.onmessage = (event) => response.resolve(event.data === "test")
+    socket.onerror = () => response.resolve(false)
+    expect(await response.promise).toBe(true)
+    routes.dispose()
+    await closed.promise
+  } finally {
+    routes.dispose()
+    await web.stop(true)
+    await relay.stop(true)
+  }
+})
