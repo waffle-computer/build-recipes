@@ -11,7 +11,15 @@
       "id": "hostctl",
       "target": "wasm32-wasip1",
       "path": "/usr/bin/hostctl",
-      "aliases": ["/usr/bin/pkg", "/usr/bin/status", "/usr/bin/save", "/usr/bin/reset"]
+      "aliases": [
+        "/usr/bin/pkg",
+        "/usr/bin/status",
+        "/usr/bin/save",
+        "/usr/bin/reset",
+        "/usr/bin/waffle",
+        "/usr/bin/open",
+        "/usr/bin/xdg-open"
+      ]
     }
   ]
 }
