@@ -1,0 +1,37 @@
+--- a/src/layer.rs
++++ b/src/layer.rs
+@@ -8,7 +8,7 @@
+ };
+ use std::cell::RefCell;
+ use std::thread;
+-#[cfg(not(all(target_arch = "wasm32", not(target_os = "wasi"))))]
++#[cfg(not(all(target_arch = "wasm32", not(any(target_os = "wasi", target_os = "waffle")))))]
+ use std::time::Instant;
+ use std::{any::TypeId, borrow::Cow};
+ use std::{fmt, vec};
+@@ -21,7 +21,7 @@
+ use tracing_subscriber::layer::Filter;
+ use tracing_subscriber::registry::{ExtensionsMut, LookupSpan};
+ use tracing_subscriber::Layer;
+-#[cfg(all(target_arch = "wasm32", not(target_os = "wasi")))]
++#[cfg(all(target_arch = "wasm32", not(any(target_os = "wasi", target_os = "waffle"))))]
+ use web_time::Instant;
+ 
+ mod filtered;
+--- a/src/lib.rs
++++ b/src/lib.rs
+@@ -200,12 +200,12 @@
+ pub(crate) mod time {
+     use std::time::SystemTime;
+ 
+-    #[cfg(not(all(target_arch = "wasm32", not(target_os = "wasi"))))]
++    #[cfg(not(all(target_arch = "wasm32", not(any(target_os = "wasi", target_os = "waffle")))))]
+     pub(crate) fn now() -> SystemTime {
+         SystemTime::now()
+     }
+ 
+-    #[cfg(all(target_arch = "wasm32", not(target_os = "wasi")))]
++    #[cfg(all(target_arch = "wasm32", not(any(target_os = "wasi", target_os = "waffle"))))]
+     pub(crate) fn now() -> SystemTime {
+         SystemTime::UNIX_EPOCH + std::time::Duration::from_millis(js_sys::Date::now() as u64)
+     }

@@ -160,6 +160,11 @@ describe("CI workflow security and gate invariants", () => {
     const toolsJobStart = ci.indexOf("  tools:")
     const toolsTestStart = ci.indexOf("- name: Run tool, ABI, and SDK tests")
     const rustGuestsStart = ci.indexOf("  rust-guests:")
+    const codexCache = ci.slice(toolsTestStart, ci.indexOf("- name: Check Codex sources"))
+    expect(codexCache).toContain("path: packages/codex/.build/archives")
+    expect(codexCache).toContain(
+      "upstream-archives-codex-${{ hashFiles('packages/codex/sources.lock.json') }}",
+    )
     expect(toolsJobStart).toBeGreaterThan(0)
     expect(toolsTestStart).toBeGreaterThan(toolsJobStart)
     expect(rustGuestsStart).toBeGreaterThan(toolsTestStart)

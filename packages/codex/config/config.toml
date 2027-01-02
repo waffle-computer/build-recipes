@@ -1,0 +1,8 @@
+# Codex on Waffle. Installed as /etc/codex/config.toml. Settings in ~/.codex/config.toml come before these.
+
+# Codex has no sandbox for Waffle, so no other value would be true. Commands can reach everything in the page's Waffle.
+# The terminal UI asks before it runs one. `approval_policy = "never"` switches that off for new tasks.
+sandbox_mode = "danger-full-access"
+
+# Waffle has no system keyring. Codex would take one in memory instead, and forget these logins when it ends.
+mcp_oauth_credentials_store = "file"

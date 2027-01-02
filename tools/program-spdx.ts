@@ -29,6 +29,7 @@ export type LicensePolicy = (typeof LICENSE_POLICY)[keyof typeof LICENSE_POLICY]
 export type LicenseCategory = (typeof LICENSE_CATEGORY)[keyof typeof LICENSE_CATEGORY]
 
 const LIBTIFF = "libtiff"
+const CRATES_IO = "registry+https://github.com/rust-lang/crates.io-index"
 const WEBPKI_ROOTS = new Set(["webpki-roots", "webpki-root-certs"])
 const CDLA_PERMISSIVE = "CDLA-Permissive-2.0"
 const PERMISSIVE_ORDER = [
@@ -330,9 +331,14 @@ export function combineComponentLicenses(components: readonly ComponentLicense[]
   return { selectedBranches, effectiveSpdx: selectedBranches.join(" AND "), category }
 }
 
+export interface CargoLicenseSource {
+  readonly name: string
+  readonly source?: string | null
+}
+
 interface LicenseSource {
   readonly upstream?: string
-  readonly crate?: string
+  readonly crate?: CargoLicenseSource
 }
 
 interface EvaluationScope extends LicenseSource {
@@ -356,7 +362,7 @@ function chooseLeaf(
     return { branches: [id], category: LICENSE_CATEGORY.PERMISSIVE, rank: PERMISSIVE_ORDER.length }
   }
   // The permissive license for Mozilla's CA data requires sharing the agreement with the data.
-  if (id === CDLA_PERMISSIVE && crate && WEBPKI_ROOTS.has(crate)) {
+  if (id === CDLA_PERMISSIVE && crate?.source === CRATES_IO && WEBPKI_ROOTS.has(crate.name)) {
     return { branches: [id], category: LICENSE_CATEGORY.PERMISSIVE, rank: PERMISSIVE_ORDER.length }
   }
   const permissive = permissiveRank.get(id)

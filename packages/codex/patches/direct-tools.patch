@@ -1,0 +1,414 @@
+diff --git a/codex-rs/core/src/context/world_state/direct_tools.rs b/codex-rs/core/src/context/world_state/direct_tools.rs
+new file mode 100644
+index 0000000..4282f18
+--- /dev/null
++++ b/codex-rs/core/src/context/world_state/direct_tools.rs
+@@ -0,0 +1,96 @@
++use super::PreviousSectionState;
++use super::SectionTransition;
++use super::WorldStateSection;
++use super::WorldStateUpdate;
++use crate::context::ContextualUserFragment;
++use codex_protocol::models::ContentItem;
++use codex_protocol::models::ContentItemKind;
++use codex_protocol::models::input_text;
++
++pub(crate) const DIRECT_TOOLS_OPEN_TAG: &str = "<direct_tools>";
++const DIRECT_TOOLS_CLOSE_TAG: &str = "</direct_tools>";
++
++const DIRECT_TOOLS_NOTICE: &str = "`functions.exec` and `ALL_TOOLS` are not available in this session. Where other instructions name them, call the tools you have been given directly instead. If `tool_search` is among them, it finds further tools.";
++// Said after a switch to a model that never had them, too, so it promises nothing.
++const REMOVAL_NOTICE: &str =
++    "The previous note about `functions.exec` and `ALL_TOOLS` no longer applies.";
++
++/// Tells a model that expects to write scripts that this session calls tools directly.
++/// Its own instructions, which the service can supply, still describe the script tool.
++#[derive(Clone, Debug, PartialEq, Eq)]
++pub(crate) struct DirectToolsState {
++    replaces_script_tool: bool,
++}
++
++impl DirectToolsState {
++    pub(crate) fn new(replaces_script_tool: bool) -> Self {
++        Self {
++            replaces_script_tool,
++        }
++    }
++}
++
++#[derive(Clone, Debug, PartialEq, Eq)]
++struct DirectToolsNotice(&'static str);
++
++impl ContextualUserFragment for DirectToolsNotice {
++    fn content_kind(&self) -> ContentItemKind {
++        ContentItemKind("tools.direct_tools".to_string())
++    }
++
++    fn role(&self) -> &'static str {
++        "developer"
++    }
++
++    fn markers(&self) -> (&'static str, &'static str) {
++        Self::type_markers()
++    }
++
++    fn type_markers() -> (&'static str, &'static str) {
++        (DIRECT_TOOLS_OPEN_TAG, DIRECT_TOOLS_CLOSE_TAG)
++    }
++
++    fn body(&self) -> ContentItem {
++        input_text(format!("\n{}\n", self.0))
++    }
++}
++
++impl WorldStateSection for DirectToolsState {
++    const ID: &'static str = "direct_tools";
++    type Snapshot = bool;
++
++    fn has_retained_fragment_matcher() -> bool {
++        true
++    }
++
++    fn matches_retained_fragment(role: &str, text: &str) -> bool {
++        role == "developer" && DirectToolsNotice::matches_text(text)
++    }
++
++    fn render_diff(
++        &self,
++        previous: PreviousSectionState<'_, Self::Snapshot>,
++    ) -> SectionTransition<Self::Snapshot> {
++        let had_notice = match previous {
++            PreviousSectionState::Known(previous) if *previous == self.replaces_script_tool => {
++                return (None, Vec::new());
++            }
++            PreviousSectionState::Known(previous) => *previous,
++            PreviousSectionState::Unknown => true,
++            PreviousSectionState::Absent => false,
++        };
++        let notice = match (self.replaces_script_tool, had_notice) {
++            (true, _) => DIRECT_TOOLS_NOTICE,
++            (false, true) => REMOVAL_NOTICE,
++            (false, false) => return (Some(self.replaces_script_tool), Vec::new()),
++        };
++        (
++            Some(self.replaces_script_tool),
++            vec![WorldStateUpdate::fragment(DirectToolsNotice(notice))],
++        )
++    }
++}
++
++#[cfg(test)]
++#[path = "direct_tools_tests.rs"]
++mod tests;
+diff --git a/codex-rs/core/src/context/world_state/direct_tools_tests.rs b/codex-rs/core/src/context/world_state/direct_tools_tests.rs
+new file mode 100644
+index 0000000..9c0239b
+--- /dev/null
++++ b/codex-rs/core/src/context/world_state/direct_tools_tests.rs
+@@ -0,0 +1,47 @@
++use super::DIRECT_TOOLS_NOTICE;
++use super::DirectToolsNotice;
++use super::DirectToolsState;
++use super::REMOVAL_NOTICE;
++use crate::context::ContextualUserFragment;
++use crate::context::world_state::WorldState;
++use crate::context::world_state::WorldStateSnapshot;
++use pretty_assertions::assert_eq;
++use test_case::test_case;
++
++fn state(replaces_script_tool: bool) -> WorldState {
++    let mut state = WorldState::default();
++    state.add_section(DirectToolsState::new(replaces_script_tool));
++    state
++}
++
++#[test_case(None, false, None; "never without the script tool stays silent")]
++#[test_case(None, true, Some(DIRECT_TOOLS_NOTICE); "first turn")]
++#[test_case(Some(false), true, Some(DIRECT_TOOLS_NOTICE); "the script tool is gone after a resume")]
++#[test_case(Some(true), true, None; "said once")]
++#[test_case(Some(true), false, Some(REMOVAL_NOTICE); "the script tool is back, or another model")]
++fn notice_follows_the_script_tool(
++    previous: Option<bool>,
++    current: bool,
++    expected: Option<&'static str>,
++) {
++    let snapshot: Option<WorldStateSnapshot> = previous.map(|previous| {
++        let (snapshot, _) = state(previous).render_full();
++        serde_json::from_value(serde_json::to_value(snapshot).unwrap()).unwrap()
++    });
++    let history = previous
++        .filter(|previous| *previous)
++        .map(|_| ContextualUserFragment::into(DirectToolsNotice(DIRECT_TOOLS_NOTICE)))
++        .into_iter()
++        .collect::<Vec<_>>();
++    let (_, fragments) = state(current).render_history_fragment_diff(snapshot.as_ref(), &history);
++    assert_eq!(
++        fragments
++            .iter()
++            .map(|fragment| fragment.render())
++            .collect::<Vec<_>>(),
++        expected
++            .map(|notice| DirectToolsNotice(notice).render())
++            .into_iter()
++            .collect::<Vec<_>>()
++    );
++}
+diff --git a/codex-rs/core/src/context/world_state/mod.rs b/codex-rs/core/src/context/world_state/mod.rs
+index 4732142..91224ff 100644
+--- a/codex-rs/core/src/context/world_state/mod.rs
++++ b/codex-rs/core/src/context/world_state/mod.rs
+@@ -5,6 +5,7 @@ mod collaboration_mode;
+ mod command_sessions;
+ mod compact_permissions;
+ mod context_window_guidance;
++mod direct_tools;
+ mod environment;
+ mod environments_instructions;
+ mod managed_developer_instructions;
+@@ -52,6 +53,8 @@ pub(crate) use command_sessions::CommandSessionStatus;
+ pub(crate) use command_sessions::CommandSessionsState;
+ pub(crate) use compact_permissions::CompactPermissionsState;
+ pub(crate) use context_window_guidance::ContextWindowGuidanceState;
++pub(crate) use direct_tools::DIRECT_TOOLS_OPEN_TAG;
++pub(crate) use direct_tools::DirectToolsState;
+ pub(crate) use environment::EnvironmentContextMode;
+ pub(crate) use environment::EnvironmentInfo;
+ pub(crate) use environment::EnvironmentState;
+diff --git a/codex-rs/core/src/event_mapping.rs b/codex-rs/core/src/event_mapping.rs
+index 7af4715..7a8691b 100644
+--- a/codex-rs/core/src/event_mapping.rs
++++ b/codex-rs/core/src/event_mapping.rs
+@@ -31,6 +31,7 @@ use uuid::Uuid;
+ use crate::context::APPROVED_COMMAND_PREFIX_SAVED_MESSAGE_PREFIX;
+ use crate::context::is_contextual_user_fragment;
+ use crate::context::parse_visible_hook_prompt_message;
++use crate::context::world_state::DIRECT_TOOLS_OPEN_TAG;
+ use crate::web_search::web_search_action_detail;
+ 
+ const CONTEXTUAL_DEVELOPER_PREFIXES: &[&str] = &[
+@@ -55,6 +56,7 @@ const CONTEXTUAL_DEVELOPER_PREFIXES: &[&str] = &[
+     "<token_budget>",
+     CONTEXT_WINDOW_OPEN_TAG,
+     CONTEXT_WINDOW_GUIDANCE_OPEN_TAG,
++    DIRECT_TOOLS_OPEN_TAG,
+     "<rollout_budget>",
+ ];
+ 
+diff --git a/codex-rs/core/src/session/world_state.rs b/codex-rs/core/src/session/world_state.rs
+index a96b6dd..6d37225 100644
+--- a/codex-rs/core/src/session/world_state.rs
++++ b/codex-rs/core/src/session/world_state.rs
+@@ -15,6 +15,7 @@ use crate::context::world_state::AppsInstructionsState;
+ use crate::context::world_state::CollaborationModeState;
+ use crate::context::world_state::CompactPermissionsState;
+ use crate::context::world_state::ContextWindowGuidanceState;
++use crate::context::world_state::DirectToolsState;
+ use crate::context::world_state::EnvironmentContextMode;
+ use crate::context::world_state::EnvironmentsInstructionsState;
+ use crate::context::world_state::EnvironmentsState;
+@@ -303,6 +304,10 @@ impl Session {
+             .and_then(|config| config.guidance_message.as_deref())
+             .filter(|_| token_budget_enabled);
+         world_state.add_section(ContextWindowGuidanceState::new(guidance));
++        world_state.add_section(DirectToolsState::new(crate::tools::replaces_script_tool(
++            turn_context,
++            &step_context.settings.model_info,
++        )));
+         let realtime = &step_context.realtime;
+         world_state.add_section(RealtimeState::new(
+             realtime.active,
+diff --git a/codex-rs/core/src/tools/code_mode/mod.rs b/codex-rs/core/src/tools/code_mode/mod.rs
+index f30c092..12d7fe3 100644
+--- a/codex-rs/core/src/tools/code_mode/mod.rs
++++ b/codex-rs/core/src/tools/code_mode/mod.rs
+@@ -124,15 +124,17 @@ impl CodeModeService {
+     pub(crate) fn take_unavailable_warning(&self, tool_mode: ToolMode) -> Option<String> {
+         let error = self.availability.as_ref().err()?;
+         let behavior = match tool_mode {
+-            ToolMode::Direct => "Falling back to direct tools",
+-            ToolMode::CodeMode | ToolMode::CodeModeOnly => "Code mode will fail closed",
++            ToolMode::Direct => "Falling back to direct tools.",
++            ToolMode::CodeMode | ToolMode::CodeModeOnly => {
++                "Code mode will fail closed; enable `features.code_mode_host` and install `codex-code-mode-host`."
++            }
+         };
+         (!self
+             .unavailable_warning_emitted
+             .swap(true, Ordering::Relaxed))
+         .then(|| {
+             format!(
+-                "Code Mode is unavailable because {error}. {behavior}; enable `features.code_mode_host` and install `codex-code-mode-host`."
++                "Code Mode is unavailable because {error}. {behavior}"
+             )
+         })
+     }
+diff --git a/codex-rs/core/src/tools/mod.rs b/codex-rs/core/src/tools/mod.rs
+index d5517eb..3cf4d6c 100644
+--- a/codex-rs/core/src/tools/mod.rs
++++ b/codex-rs/core/src/tools/mod.rs
+@@ -92,17 +92,20 @@ pub(crate) fn requested_tool_mode(turn_context: &TurnContext, model_info: &Model
+ }
+ 
+ pub(crate) fn effective_tool_mode(turn_context: &TurnContext, model_info: &ModelInfo) -> ToolMode {
+-    let requested_tool_mode = requested_tool_mode(turn_context, model_info);
+-    if !turn_context.code_mode_available
+-        && requested_tool_mode == ToolMode::CodeMode
+-        && !turn_context.config.code_mode.disable_in_process_fallback
+-    {
++    if replaces_script_tool(turn_context, model_info) {
+         ToolMode::Direct
+     } else {
+-        requested_tool_mode
++        requested_tool_mode(turn_context, model_info)
+     }
+ }
+ 
++/// Whether the model expects to write scripts, but nothing here can run them.
++pub(crate) fn replaces_script_tool(turn_context: &TurnContext, model_info: &ModelInfo) -> bool {
++    !turn_context.code_mode_available
++        && requested_tool_mode(turn_context, model_info) != ToolMode::Direct
++        && !turn_context.config.code_mode.disable_in_process_fallback
++}
++
+ /// Format the combined exec output for sending back to the model.
+ /// Includes exit code and duration metadata; truncates large bodies safely.
+ pub fn format_exec_output_for_model(
+diff --git a/codex-rs/core/tests/suite/code_mode.rs b/codex-rs/core/tests/suite/code_mode.rs
+index 773b002..8933b79 100644
+--- a/codex-rs/core/tests/suite/code_mode.rs
++++ b/codex-rs/core/tests/suite/code_mode.rs
+@@ -402,11 +402,11 @@ async fn missing_process_host_falls_back_to_direct_tools_and_warns_once() -> Res
+ }
+ 
+ #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+-async fn missing_process_host_keeps_code_mode_only_and_fails_closed() -> Result<()> {
++async fn missing_process_host_gives_code_mode_only_models_direct_tools() -> Result<()> {
+     skip_if_no_network!(Ok(()));
+ 
+     let server = responses::start_mock_server().await;
+-    let builder = test_codex()
++    let mut builder = test_codex()
+         .with_model("test-gpt-5.1-codex")
+         .with_code_mode_host_program("codex-code-mode-host-does-not-exist".into())
+         .with_config(|config| {
+@@ -415,29 +415,27 @@ async fn missing_process_host_keeps_code_mode_only_and_fails_closed() -> Result<
+                 .enable(Feature::CodeModeOnly)
+                 .expect("code mode should be enabled");
+         });
+-    let (_test, follow_up_mock) = run_code_mode_turn_with_builder(
+-        &server,
+-        "Run required code mode",
+-        "text('unreachable')",
+-        builder,
+-    )
+-    .await?;
+-    let request = follow_up_mock.single_request();
+-    let tools = tool_names(&request.body_json());
++    let test = builder.build_with_auto_env(&server).await?;
++    let (body, warnings) = run_unavailable_code_mode_turn(&server, &test).await?;
++    let tools = tool_names(&body);
+     assert!(
+-        tools.iter().any(|name| name == "exec") && tools.iter().any(|name| name == "wait"),
+-        "code-mode-only must retain code-mode tools: {tools:?}"
++        tools.iter().all(|name| name != "exec" && name != "wait"),
++        "a missing host must not leave code-mode tools behind: {tools:?}"
+     );
+     assert!(
+-        tools
++        tools.iter().any(|name| name == "exec_command"),
++        "the model must be able to run commands: {tools:?}"
++    );
++    assert_eq!(
++        body.to_string().matches("<direct_tools>").count(),
++        1,
++        "the model must learn once that its script tool is missing"
++    );
++    assert!(
++        warnings
+             .iter()
+-            .all(|name| !matches!(name.as_str(), "shell" | "exec_command")),
+-        "code-mode-only must never expose direct shell tools: {tools:?}"
+-    );
+-    let (output, _) = custom_tool_output_body_and_success(&request, "call-1");
+-    assert!(
+-        output.contains("codex-code-mode-host-does-not-exist"),
+-        "code-mode-only must report the host failure: {output}"
++            .any(|warning| warning.ends_with("Falling back to direct tools.")),
++        "the warning should name the fallback: {warnings:?}"
+     );
+ 
+     Ok(())
+@@ -447,14 +445,21 @@ async fn missing_process_host_keeps_code_mode_only_and_fails_closed() -> Result<
+ async fn missing_process_host_fails_closed_when_direct_fallback_is_disabled() -> Result<()> {
+     skip_if_no_network!(Ok(()));
+ 
++    for feature in [Feature::CodeMode, Feature::CodeModeOnly] {
++        assert_fails_closed_without_direct_fallback(feature).await?;
++    }
++    Ok(())
++}
++
++async fn assert_fails_closed_without_direct_fallback(feature: Feature) -> Result<()> {
+     let server = responses::start_mock_server().await;
+     let builder = test_codex()
+         .with_model("test-gpt-5.1-codex")
+         .with_code_mode_host_program("codex-code-mode-host-does-not-exist".into())
+-        .with_config(|config| {
++        .with_config(move |config| {
+             config
+                 .features
+-                .enable(Feature::CodeMode)
++                .enable(feature)
+                 .expect("code mode should be enabled");
+             config.code_mode.disable_in_process_fallback = true;
+         });
+diff --git a/codex-rs/core/tests/suite/model_runtime_selectors.rs b/codex-rs/core/tests/suite/model_runtime_selectors.rs
+index af7be5d..7c65f77 100644
+--- a/codex-rs/core/tests/suite/model_runtime_selectors.rs
++++ b/codex-rs/core/tests/suite/model_runtime_selectors.rs
+@@ -231,7 +231,7 @@ async fn remote_tool_mode_selector_overrides_feature_flags() -> Result<()> {
+ }
+ 
+ #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+-async fn remote_code_mode_only_selector_fails_closed_when_host_is_disabled() -> Result<()> {
++async fn remote_code_mode_only_selector_gets_direct_tools_when_host_is_disabled() -> Result<()> {
+     skip_if_no_network!(Ok(()));
+ 
+     let mut model = remote_model("test-tool-mode-code-mode-only-host-disabled");
+@@ -245,28 +245,24 @@ async fn remote_code_mode_only_selector_fails_closed_when_host_is_disabled() ->
+     .await?;
+ 
+     let tools = tool_names(&response.body);
+-    assert!(!tools.iter().any(|name| name == "message_user"));
+     assert!(
+-        tools
+-            .iter()
+-            .any(|name| name == codex_code_mode::PUBLIC_TOOL_NAME)
+-            && tools
+-                .iter()
+-                .any(|name| name == codex_code_mode::WAIT_TOOL_NAME),
+-        "code-mode-only must retain code-mode tools: {tools:?}"
++        tools.iter().all(|name| {
++            name != codex_code_mode::PUBLIC_TOOL_NAME && name != codex_code_mode::WAIT_TOOL_NAME
++        }),
++        "without a host there must be no code-mode tools: {tools:?}"
+     );
+     assert!(
+         tools
+             .iter()
+-            .all(|name| { !matches!(name.as_str(), "shell" | "shell_command" | "exec_command") }),
+-        "code-mode-only must never expose direct shell tools: {tools:?}"
++            .any(|name| { matches!(name.as_str(), "shell" | "shell_command" | "exec_command") }),
++        "the model must be able to run commands: {tools:?}"
+     );
+     assert!(
+         response
+             .warnings
+             .iter()
+-            .any(|warning| warning.contains("Code mode will fail closed")),
+-        "code-mode-only should explain that it fails closed: {:?}",
++            .any(|warning| warning.ends_with("Falling back to direct tools.")),
++        "the warning should name the fallback: {:?}",
+         response.warnings
+     );
+ 

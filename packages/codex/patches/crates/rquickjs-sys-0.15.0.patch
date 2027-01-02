@@ -1,0 +1,23 @@
+--- a/build.rs
++++ b/build.rs
+@@ -200,7 +200,7 @@
+     let target_arch = env::var("CARGO_CFG_TARGET_ARCH").unwrap();
+     let is_wasm_unknown = target_arch == "wasm32" && target_os == "unknown";
+
+-    if target_os == "wasi" || is_wasm_unknown {
++    if matches!(target_os.as_str(), "wasi" | "waffle") || is_wasm_unknown {
+         // pretend we're emscripten - there are already ifdefs that match
+         // also, wasi doesn't ahve FE_DOWNWARD or FE_UPWARD
+         defines.push(("EMSCRIPTEN".into(), Some("1")));
+@@ -317,7 +317,10 @@
+     K: AsRef<str> + 'a,
+     V: AsRef<str> + 'a,
+ {
+-    let target = env::var("TARGET").unwrap();
++    let mut target = env::var("TARGET").unwrap();
++    if target == "wasm32-unknown-waffle-threads" {
++        target = "wasm32-wasip1".into();
++    }
+
+     if !Path::new("./")
+         .join("src")

@@ -665,19 +665,16 @@ function verifyComponentLicenseRefs(
   }
 }
 
-function rederiveFamilyLicenseClassification(
-  bundle: VerifiedFamilyBundle,
+export function rederiveFamilyLicenseClassification(
+  family: KnownFamily,
+  publicDigestMap: ReadonlyMap<string, string>,
   spdx: PackageSpdxClosure,
 ): FamilyLicenseClassification {
-  const family = bundle.manifest.family
   const expectedPolicy = COPYLEFT_OPT_IN_SET.has(family)
     ? SPDX_POLICY.COPYLEFT_OPT_IN
     : SPDX_POLICY.PERMISSIVE
   assert.equal(spdx.policy, expectedPolicy, `${family}: SPDX policy mismatch`)
   assert.ok(spdx.components.length > 0, `${family}: SPDX closure has no components`)
-  const publicDigestMap = new Map(
-    bundle.manifest.publicFiles.map((file) => [file.filename, file.sha256]),
-  )
   const admittedLicenseFilenames = admittedLicenseFilenamesForFamily(family)
   const licenseTextMap = verifyVerifiedLicenseTextMap(
     family,
@@ -695,7 +692,7 @@ function rederiveFamilyLicenseClassification(
       `${family}:${component.name}`,
       {
         upstream: component.role === SPDX_COMPONENT_ROLE.UPSTREAM ? component.name : undefined,
-        crate: component.role === SPDX_COMPONENT_ROLE.CARGO_DEPENDENCY ? component.name : undefined,
+        crate: component.role === SPDX_COMPONENT_ROLE.CARGO_DEPENDENCY ? component : undefined,
       },
     )
     assert.equal(
@@ -755,9 +752,10 @@ function buildLicenseGate(
   bundles: readonly VerifiedFamilyBundle[],
   spdxByFamily: ReadonlyMap<KnownFamily, PackageSpdxClosure>,
 ): Readonly<Record<string, unknown>> {
-  const classifications = bundles.map((bundle) =>
-    rederiveFamilyLicenseClassification(bundle, spdxByFamily.get(bundle.manifest.family)!),
-  )
+  const classifications = bundles.map(({ manifest: { family, publicFiles } }) => {
+    const digests = new Map(publicFiles.map((file) => [file.filename, file.sha256]))
+    return rederiveFamilyLicenseClassification(family, digests, spdxByFamily.get(family)!)
+  })
   validateBaseLicensePolicy(classifications)
   return {
     passed: true,

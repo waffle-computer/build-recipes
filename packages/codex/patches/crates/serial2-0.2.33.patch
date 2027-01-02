@@ -1,0 +1,105 @@
+--- a/src/sys/unix/mod.rs
++++ b/src/sys/unix/mod.rs
+@@ -1,5 +1,6 @@
+ use cfg_if::cfg_if;
+ use std::io::{IoSlice, IoSliceMut};
++#[cfg(not(target_os = "waffle"))]
+ use std::os::raw::c_int;
+ use std::os::unix::io::AsRawFd;
+ use std::path::Path;
+@@ -315,30 +316,37 @@
+ 		}
+ 	}
+ 
++	#[cfg(not(target_os = "waffle"))]
+ 	pub fn set_rts(&self, state: bool) -> std::io::Result<()> {
+ 		set_pin(&self.file, libc::TIOCM_RTS, state)
+ 	}
+ 
++	#[cfg(not(target_os = "waffle"))]
+ 	pub fn read_cts(&self) -> std::io::Result<bool> {
+ 		read_pin(&self.file, libc::TIOCM_CTS)
+ 	}
+ 
++	#[cfg(not(target_os = "waffle"))]
+ 	pub fn set_dtr(&self, state: bool) -> std::io::Result<()> {
+ 		set_pin(&self.file, libc::TIOCM_DTR, state)
+ 	}
+ 
++	#[cfg(not(target_os = "waffle"))]
+ 	pub fn read_dsr(&self) -> std::io::Result<bool> {
+ 		read_pin(&self.file, libc::TIOCM_DSR)
+ 	}
+ 
++	#[cfg(not(target_os = "waffle"))]
+ 	pub fn read_ri(&self) -> std::io::Result<bool> {
+ 		read_pin(&self.file, libc::TIOCM_RI)
+ 	}
+ 
++	#[cfg(not(target_os = "waffle"))]
+ 	pub fn read_cd(&self) -> std::io::Result<bool> {
+ 		read_pin(&self.file, libc::TIOCM_CD)
+ 	}
+ 
++	#[cfg(not(target_os = "waffle"))]
+ 	pub fn set_break(&self, enable: bool) -> std::io::Result<()> {
+ 		unsafe {
+ 			if enable {
+@@ -349,6 +357,41 @@
+ 			Ok(())
+ 		}
+ 	}
++
++	#[cfg(target_os = "waffle")]
++	pub fn set_rts(&self, _state: bool) -> std::io::Result<()> {
++		Err(std::io::Error::from_raw_os_error(libc::ENOTTY))
++	}
++
++	#[cfg(target_os = "waffle")]
++	pub fn read_cts(&self) -> std::io::Result<bool> {
++		Err(std::io::Error::from_raw_os_error(libc::ENOTTY))
++	}
++
++	#[cfg(target_os = "waffle")]
++	pub fn set_dtr(&self, _state: bool) -> std::io::Result<()> {
++		Err(std::io::Error::from_raw_os_error(libc::ENOTTY))
++	}
++
++	#[cfg(target_os = "waffle")]
++	pub fn read_dsr(&self) -> std::io::Result<bool> {
++		Err(std::io::Error::from_raw_os_error(libc::ENOTTY))
++	}
++
++	#[cfg(target_os = "waffle")]
++	pub fn read_ri(&self) -> std::io::Result<bool> {
++		Err(std::io::Error::from_raw_os_error(libc::ENOTTY))
++	}
++
++	#[cfg(target_os = "waffle")]
++	pub fn read_cd(&self) -> std::io::Result<bool> {
++		Err(std::io::Error::from_raw_os_error(libc::ENOTTY))
++	}
++
++	#[cfg(target_os = "waffle")]
++	pub fn set_break(&self, _enable: bool) -> std::io::Result<()> {
++		Err(std::io::Error::from_raw_os_error(libc::ENOTTY))
++	}
+ }
+ 
+ /// Wait for a file to be readable or writable.
+@@ -364,6 +407,7 @@
+ 	}
+ }
+ 
++#[cfg(not(target_os = "waffle"))]
+ fn set_pin(file: &std::fs::File, pin: c_int, state: bool) -> std::io::Result<()> {
+ 	unsafe {
+ 		if state {
+@@ -375,6 +419,7 @@
+ 	}
+ }
+ 
++#[cfg(not(target_os = "waffle"))]
+ fn read_pin(file: &std::fs::File, pin: c_int) -> std::io::Result<bool> {
+ 	unsafe {
+ 		let mut bits: c_int = 0;

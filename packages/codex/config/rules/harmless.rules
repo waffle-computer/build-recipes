@@ -1,0 +1,6 @@
+# Installed as /etc/codex/rules/harmless.rules. Codex runs these without asking. They only print, whatever their arguments are.
+prefix_rule(
+    pattern = [["cat", "echo", "grep", "head", "ls", "pwd", "tail", "true", "wc"]],
+    match = ["ls -la src", "cat README.md"],
+    not_match = ["rm -rf src", "git status", "find . -delete", "sed -i s/a/b/ file"],
+)

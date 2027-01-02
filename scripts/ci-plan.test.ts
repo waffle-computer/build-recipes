@@ -55,6 +55,38 @@ describe("ci-plan matrix selection", () => {
     expect(plan.has_wink).toBe(true)
   })
 
+  test("a Codex-only pull request runs its checks in tools without scheduling builds", () => {
+    const plan = planCiMatrix({
+      eventName: CI_EVENTS.pullRequest,
+      changedFiles: ["./packages/codex/patches/threads.patch", "packages/codex/tests/guest.ts"],
+    })
+    expect(plan.selection_reason).toBe(SELECTION_REASONS.scopedCodex)
+    expect(plan.has_tools).toBe(true)
+    expect(formatGithubOutputs(plan)).toContain("has_codex_checks=true\n")
+    expect(plan.has_families).toBe(false)
+    expect(plan.has_browser).toBe(false)
+    expect(plan.has_rust_guests).toBe(false)
+    expect(plan.has_static_libs).toBe(false)
+    expect(plan.has_webgpu_sdk).toBe(false)
+    expect(plan.has_blender).toBe(false)
+    expect(plan.has_blender_checks).toBe(false)
+  })
+
+  test("Codex checks compose with family selection and survive shared inputs in either order", () => {
+    const plan = (...changedFiles: string[]) =>
+      planCiMatrix({ eventName: CI_EVENTS.pullRequest, changedFiles })
+    const codex = "packages/codex/sources.lock.json"
+    const dash = "packages/dash/package.json"
+    expect(plan(dash).has_codex_checks).toBe(false)
+    expect(plan(dash, codex).has_codex_checks).toBe(true)
+    expect(plan(dash, codex).families.family).toEqual([FAMILY.DASH])
+    expect(plan("bun.lock", codex).has_codex_checks).toBe(true)
+    expect(plan(codex, "bun.lock").families.family).toEqual(CANONICAL_FAMILIES)
+    expect(plan("packages/codex-other/README.md").selection_reason).toBe(
+      SELECTION_REASONS.unknownPath,
+    )
+  })
+
   test("a btop profile change selects btop and all browser engines", () => {
     const plan = planCiMatrix({
       eventName: CI_EVENTS.pullRequest,
@@ -409,6 +441,13 @@ describe("ci-plan matrix selection", () => {
     })
     expect(withFamily.selection_reason).toBe(SELECTION_REASONS.scopedFamilies)
     expect(withFamily.families.family).toEqual(["jq"])
+  })
+
+  test("a Codex-only push keeps the full main matrix", () => {
+    const push = (path: string) => planCiMatrix({ eventName: CI_EVENTS.push, changedFiles: [path] })
+    expect(push("packages/codex/sources.lock.json")).toEqual(
+      push("packages/dash/sources.lock.json"),
+    )
   })
 
   test("runs full matrix on push to main and workflow_dispatch", () => {

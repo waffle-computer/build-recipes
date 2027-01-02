@@ -1,0 +1,327 @@
+--- a/codex-rs/Cargo.lock
++++ b/codex-rs/Cargo.lock
+@@ -4226,6 +4226,7 @@
+  "base64 0.22.1",
+  "chrono",
+  "codex-agent-identity",
++ "codex-async-utils",
+  "codex-config",
+  "codex-http-client",
+  "codex-keyring-store",
+@@ -5043,6 +5044,7 @@
+  "base64 0.22.1",
+  "bytes",
+  "codex-api",
++ "codex-async-utils",
+  "codex-config",
+  "codex-exec-server",
+  "codex-http-client",
+@@ -5095,6 +5097,7 @@
+  "base64 0.22.1",
+  "blake3",
+  "chrono",
++ "codex-async-utils",
+  "codex-context-fragments",
+  "codex-extension-items",
+  "codex-file-search",
+@@ -5441,6 +5444,7 @@
+  "caseless",
+  "chrono",
+  "codex-app-server-protocol",
++ "codex-async-utils",
+  "codex-extension-items",
+  "codex-git-utils",
+  "codex-install-context",
+diff --git a/codex-rs/arg0/src/lib.rs b/codex-rs/arg0/src/lib.rs
+index cb626de..f7bfc34 100644
+--- a/codex-rs/arg0/src/lib.rs
++++ b/codex-rs/arg0/src/lib.rs
+@@ -306,6 +306,8 @@ fn build_runtime() -> anyhow::Result<tokio::runtime::Runtime> {
+     let mut builder = tokio::runtime::Builder::new_multi_thread();
+     builder.enable_all();
+     builder.thread_stack_size(THREAD_STACK_SIZE_BYTES);
++    #[cfg(target_os = "waffle")]
++    codex_async_utils::configure_waffle_runtime(&mut builder);
+     Ok(builder.build()?)
+ }
+
+diff --git a/codex-rs/async-utils/Cargo.toml b/codex-rs/async-utils/Cargo.toml
+index eee5fb7..cced055 100644
+--- a/codex-rs/async-utils/Cargo.toml
++++ b/codex-rs/async-utils/Cargo.toml
+@@ -9,7 +9,7 @@ workspace = true
+
+ [dependencies]
+ rand = { workspace = true }
+-tokio = { workspace = true, features = ["macros", "rt", "rt-multi-thread", "time"] }
++tokio = { workspace = true, features = ["macros", "rt", "rt-multi-thread", "sync", "time"] }
+ tokio-util.workspace = true
+
+ [dev-dependencies]
+diff --git a/codex-rs/async-utils/src/lib.rs b/codex-rs/async-utils/src/lib.rs
+index f449676..694a7eb 100644
+--- a/codex-rs/async-utils/src/lib.rs
++++ b/codex-rs/async-utils/src/lib.rs
+@@ -15,6 +15,40 @@ pub const THREAD_STACK_SIZE_BYTES: usize = if cfg!(target_pointer_width = "32")
+     16 * 1024 * 1024
+ };
+
++/// Each Waffle thread instantiates the Wasm function table. Reuse blocking
++/// threads across turns instead of starting new instances after short pauses.
++#[cfg(any(test, target_os = "waffle"))]
++pub fn configure_waffle_runtime(builder: &mut tokio::runtime::Builder) {
++    const WORKERS: usize = 2;
++    const BLOCKING_THREADS: usize = 8;
++    builder.worker_threads(WORKERS);
++    builder.max_blocking_threads(BLOCKING_THREADS);
++    builder.thread_keep_alive(std::time::Duration::from_secs(60 * 60));
++}
++
++#[cfg(not(any(test, target_os = "waffle")))]
++pub use tokio::task::spawn_blocking as spawn_independent;
++
++/// Start immediately, even if the caller drops the result. A listener or a producer
++/// waiting for its consumer must leave the bounded pool free for that consumer's I/O.
++#[cfg(any(test, target_os = "waffle"))]
++pub fn spawn_independent<T: Send + 'static>(
++    work: impl FnOnce() -> T + Send + 'static,
++) -> impl Future<Output = std::io::Result<T>> {
++    let runtime = tokio::runtime::Handle::current();
++    let (send, receive) = tokio::sync::oneshot::channel();
++    let started = std::thread::Builder::new()
++        .stack_size(THREAD_STACK_SIZE_BYTES)
++        .spawn(move || {
++            let _entered = runtime.enter();
++            let _ = send.send(work());
++        });
++    async move {
++        drop(started?);
++        receive.await.map_err(std::io::Error::other)
++    }
++}
++
+ #[derive(Debug, PartialEq, Eq)]
+ pub enum CancelErr {
+     Cancelled,
+@@ -52,6 +86,80 @@ mod tests {
+     use tokio::task;
+     use tokio::time::sleep;
+
++    #[test]
++    fn producer_leaves_the_only_blocking_slot_available() -> std::io::Result<()> {
++        let runtime = tokio::runtime::Builder::new_current_thread()
++            .max_blocking_threads(1)
++            .enable_time()
++            .build()?;
++        runtime.block_on(async {
++            let (tx, mut rx) = tokio::sync::mpsc::channel(1);
++            let producer = spawn_independent(move || {
++                let _runtime = tokio::runtime::Handle::current();
++                tx.blocking_send(1).unwrap();
++                tx.blocking_send(2).unwrap();
++                tx.blocking_send(3).unwrap();
++            });
++            assert_eq!(rx.recv().await, Some(1));
++            let io = task::spawn_blocking(|| std::fs::metadata("Cargo.toml"));
++            let result = tokio::time::timeout(Duration::from_secs(60), io).await;
++            // Drain before checking the timeout so even a failing test releases the producer.
++            assert_eq!(rx.recv().await, Some(2));
++            assert_eq!(rx.recv().await, Some(3));
++            producer.await?;
++            assert!(result.unwrap().unwrap()?.is_file());
++            Ok(())
++        })
++    }
++
++    #[test]
++    fn waffle_limits_workers_and_blocking_threads() -> std::io::Result<()> {
++        use std::sync::Arc;
++        use std::sync::atomic::AtomicUsize;
++        use std::sync::atomic::Ordering;
++        let mut builder = tokio::runtime::Builder::new_multi_thread();
++        configure_waffle_runtime(&mut builder);
++        // Tokio names each thread synchronously when it allocates a slot.
++        let count = Arc::new(AtomicUsize::new(0));
++        let starts = count.clone();
++        let runtime = builder
++            .thread_name_fn(move || {
++                starts.fetch_add(1, Ordering::Relaxed);
++                "test-worker".into()
++            })
++            .build()?;
++        assert_eq!(runtime.metrics().num_workers(), 2);
++        let mut gates = Vec::new();
++        for _ in 0..9 {
++            let (tx, rx) = std::sync::mpsc::channel::<()>();
++            gates.push(tx);
++            runtime.spawn_blocking(move || rx.recv());
++        }
++        let total = count.load(Ordering::Relaxed);
++        drop(gates);
++        assert_eq!(total, 2 + 8);
++        Ok(())
++    }
++
++    #[test]
++    fn detached_listener_starts_outside_the_pool() -> std::io::Result<()> {
++        let runtime = tokio::runtime::Builder::new_current_thread()
++            .max_blocking_threads(1)
++            .thread_name("blocking-pool")
++            .enable_time()
++            .build()?;
++        runtime.block_on(async {
++            let (tx, rx) = tokio::sync::oneshot::channel();
++            drop(spawn_independent(move || tx.send(std::thread::current())));
++            let listener = tokio::time::timeout(Duration::from_secs(60), rx)
++                .await
++                .unwrap()
++                .unwrap();
++            assert_ne!(listener.name(), Some("blocking-pool"));
++        });
++        Ok(())
++    }
++
+     #[tokio::test]
+     async fn returns_ok_when_future_completes_first() {
+         let token = CancellationToken::new();
+diff --git a/codex-rs/login/Cargo.toml b/codex-rs/login/Cargo.toml
+index 24a3eb2..20ff831 100644
+--- a/codex-rs/login/Cargo.toml
++++ b/codex-rs/login/Cargo.toml
+@@ -8,6 +8,7 @@ license.workspace = true
+ workspace = true
+
+ [dependencies]
++codex-async-utils = { workspace = true }
+ codex-utils-process = { workspace = true }
+ anyhow = { workspace = true }
+ base64 = { workspace = true }
+diff --git a/codex-rs/login/src/oauth_session_callback.rs b/codex-rs/login/src/oauth_session_callback.rs
+index 25f7675..e9b358d 100644
+--- a/codex-rs/login/src/oauth_session_callback.rs
++++ b/codex-rs/login/src/oauth_session_callback.rs
+@@ -36,7 +36,7 @@ impl CallbackListener {
+
+         let (sender, receiver) = oneshot::channel();
+         let callback_server = Arc::clone(&server);
+-        tokio::task::spawn_blocking(move || {
++        drop(codex_async_utils::spawn_independent(move || {
+             while let Ok(request) = callback_server.recv() {
+                 let Ok(callback) = Url::parse(&format!("http://127.0.0.1{}", request.url())) else {
+                     let _ = request.respond(
+@@ -88,7 +88,7 @@ impl CallbackListener {
+                 let _ = sender.send(result);
+                 break;
+             }
+-        });
++        }));
+
+         Ok(Self {
+             server,
+diff --git a/codex-rs/rmcp-client/Cargo.toml b/codex-rs/rmcp-client/Cargo.toml
+index e349c8a..5711d87 100644
+--- a/codex-rs/rmcp-client/Cargo.toml
++++ b/codex-rs/rmcp-client/Cargo.toml
+@@ -8,6 +8,7 @@ license.workspace = true
+ workspace = true
+
+ [dependencies]
++codex-async-utils = { workspace = true }
+ anyhow = "1"
+ axum = { workspace = true, default-features = false, features = [
+     "http1",
+diff --git a/codex-rs/rmcp-client/src/perform_oauth_login.rs b/codex-rs/rmcp-client/src/perform_oauth_login.rs
+index c0edf9d..3515462 100644
+--- a/codex-rs/rmcp-client/src/perform_oauth_login.rs
++++ b/codex-rs/rmcp-client/src/perform_oauth_login.rs
+@@ -373,9 +373,10 @@ fn spawn_callback_server(
+     expected_callback_path: String,
+     closed: tokio_util::sync::CancellationToken,
+ ) {
+-    tokio::task::spawn_blocking(move || {
++    let guard = closed.drop_guard();
++    drop(codex_async_utils::spawn_independent(move || {
+         // Drop the listener before publishing closure, including if this task unwinds.
+-        let _closed = closed.drop_guard();
++        let _closed = guard;
+         let listener = server;
+         while let Ok(request) = listener.recv() {
+             let path = request.url().to_string();
+@@ -422,7 +423,7 @@ fn spawn_callback_server(
+                 }
+             }
+         }
+-    });
++    }));
+ }
+
+ #[derive(Debug, Clone, PartialEq, Eq)]
+diff --git a/codex-rs/rollout/Cargo.toml b/codex-rs/rollout/Cargo.toml
+index cf61faa..64ad53b 100644
+--- a/codex-rs/rollout/Cargo.toml
++++ b/codex-rs/rollout/Cargo.toml
+@@ -13,6 +13,7 @@ path = "src/lib.rs"
+ workspace = true
+
+ [dependencies]
++codex-async-utils = { workspace = true }
+ codex-utils-process = { workspace = true }
+ anyhow = { workspace = true }
+ base64 = { workspace = true }
+diff --git a/codex-rs/rollout/src/session_index.rs b/codex-rs/rollout/src/session_index.rs
+index e8b3fce..f92fc0a 100644
+--- a/codex-rs/rollout/src/session_index.rs
++++ b/codex-rs/rollout/src/session_index.rs
+@@ -256,8 +256,9 @@ pub async fn find_thread_meta_candidates_by_name_str(
+     let name = name.to_string();
+     // Stream matching ids newest-first instead of stopping at the first name hit: the newest entry
+     // may point at a thread whose rollout was never materialized.
+-    let scan =
+-        tokio::task::spawn_blocking(move || stream_thread_ids_from_end_by_name(&path, &name, tx));
++    let scan = codex_async_utils::spawn_independent(move || {
++        stream_thread_ids_from_end_by_name(&path, &name, tx)
++    });
+
+     let mut candidates = Vec::new();
+     while let Some(thread_id) = rx.recv().await {
+diff --git a/codex-rs/thread-store/Cargo.toml b/codex-rs/thread-store/Cargo.toml
+index 3d59035..2939075 100644
+--- a/codex-rs/thread-store/Cargo.toml
++++ b/codex-rs/thread-store/Cargo.toml
+@@ -13,6 +13,7 @@ doctest = false
+ workspace = true
+
+ [dependencies]
++codex-async-utils = { workspace = true }
+ caseless = { workspace = true }
+ chrono = { workspace = true, features = ["serde"] }
+ codex-app-server-protocol = { workspace = true }
+diff --git a/codex-rs/thread-store/src/local/thread_history_materialization_pipeline.rs b/codex-rs/thread-store/src/local/thread_history_materialization_pipeline.rs
+index 97574b2..4561720 100644
+--- a/codex-rs/thread-store/src/local/thread_history_materialization_pipeline.rs
++++ b/codex-rs/thread-store/src/local/thread_history_materialization_pipeline.rs
+@@ -38,7 +38,7 @@ pub(super) async fn read_and_apply(
+     let (stop, keep_running) = tokio::sync::oneshot::channel::<()>();
+     let rollout_path = rollout.path.clone();
+     let span = tracing::Span::current();
+-    let worker = tokio::task::spawn_blocking(move || {
++    let worker = codex_async_utils::spawn_independent(move || {
+         let _entered = span.enter();
+         let read = read_projection_batches(
+             &rollout,
+diff --git a/codex-rs/tui/src/recap/history.rs b/codex-rs/tui/src/recap/history.rs
+index d21323b..d1073d2 100644
+--- a/codex-rs/tui/src/recap/history.rs
++++ b/codex-rs/tui/src/recap/history.rs
+@@ -265,7 +265,10 @@ pub(super) async fn collect(
+         Some((id, rollout, thread))
+     });
+     // A large rollout should not block new reads when other workers finish.
+-    let concurrency = std::thread::available_parallelism().map_or(4, |cpus| cpus.get().min(8));
++    // Leave half of Waffle's blocking pool available to interactive work.
++    const MAX_READERS: usize = if cfg!(target_os = "waffle") { 4 } else { 8 };
++    let concurrency =
++        std::thread::available_parallelism().map_or(4, |cpus| cpus.get().min(MAX_READERS));
+     let readers = if duplicates {
+         reads.buffered(concurrency).left_stream()
+     } else {

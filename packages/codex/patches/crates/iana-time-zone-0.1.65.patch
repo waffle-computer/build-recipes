@@ -1,0 +1,11 @@
+--- a/src/lib.rs
++++ b/src/lib.rs
+@@ -35,7 +35,7 @@
+ mod ffi_utils;
+ 
+ #[cfg_attr(
+-    any(all(target_os = "linux", not(target_env = "ohos")), target_os = "hurd"),
++    any(all(target_os = "linux", not(target_env = "ohos")), target_os = "hurd", target_os = "waffle"),
+     path = "tz_linux.rs"
+ )]
+ #[cfg_attr(all(target_os = "linux", target_env = "ohos"), path = "tz_ohos.rs")]

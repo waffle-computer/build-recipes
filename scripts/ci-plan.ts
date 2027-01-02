@@ -53,6 +53,7 @@ export const SELECTION_REASONS = {
   scopedWink: "scoped-wink",
   scopedStaticLibs: "scoped-static-libs",
   scopedBlender: "scoped-blender",
+  scopedCodex: "scoped-codex",
 } as const
 
 export type SelectionReason = (typeof SELECTION_REASONS)[keyof typeof SELECTION_REASONS]
@@ -97,6 +98,7 @@ const WINK_PREFIX = "packages/wink/"
  */
 const BLENDER_IS_OUT = true
 
+const CODEX_PREFIX = "packages/codex/"
 const BLENDER_PREFIX = "packages/blender/"
 const STATIC_LIBS_PREFIX = `${STATIC_LIBS_PACKAGE_DIR}/`
 const STATIC_LIBS_LIBRARY_PREFIX = `${STATIC_LIBS_PREFIX}libraries/`
@@ -136,6 +138,7 @@ export type CiPlanResult = {
   readonly blender_is_out: boolean
   /** Typecheck the Blender package, check its source pin and license closure, run its unit tests. */
   readonly has_blender_checks: boolean
+  readonly has_codex_checks: boolean
   readonly has_static_libs: boolean
   /** Run the parts of OpenEXR's tests, each in its own job, against the image group's store. */
   readonly has_openexr_tests: boolean
@@ -238,6 +241,7 @@ type PlanSelection = {
   readonly families: readonly CanonicalFamily[]
   readonly guests: boolean
   readonly tools: boolean
+  readonly codex: boolean
   readonly webGpuSdk: boolean
   readonly wink: boolean
   readonly staticLibGroups: readonly StaticLibraryGroup[]
@@ -253,6 +257,7 @@ function fullSelection(onboarded: Onboarded): PlanSelection {
     families: filterCanonicalFamilies(new Set(CANONICAL_FAMILIES), onboarded.families),
     guests: true,
     tools: true,
+    codex: true,
     webGpuSdk: true,
     wink: true,
     staticLibGroups: ALL_STATIC_LIBRARY_GROUPS,
@@ -284,6 +289,7 @@ function buildPlan(
     has_blender: blender.job,
     blender_is_out: BLENDER_IS_OUT,
     has_blender_checks: blender.checks,
+    has_codex_checks: selection.codex,
     has_static_libs: selection.staticLibGroups.length > 0,
     has_openexr_tests: openExrTests,
     has_browser: browsers.length > 0,
@@ -299,6 +305,7 @@ type ScopedChanges = {
   webGpuSdk: boolean
   wink: boolean
   blender: boolean
+  codex: boolean
 }
 
 const SCOPED_PATH = {
@@ -331,6 +338,10 @@ function classifyPath(filePath: string, changes: ScopedChanges): ScopedPathResul
     changes.wink = true
     return SCOPED_PATH.matched
   }
+  if (filePath.startsWith(CODEX_PREFIX)) {
+    changes.codex = true
+    return SCOPED_PATH.matched
+  }
   if (filePath.startsWith(BLENDER_PREFIX)) {
     changes.blender = true
     return SCOPED_PATH.matched
@@ -357,6 +368,7 @@ function scopedReason(
   if (changes.webGpuSdk) return SELECTION_REASONS.scopedWebGpuSdk
   if (changes.wink) return SELECTION_REASONS.scopedWink
   if (changes.blender) return SELECTION_REASONS.scopedBlender
+  if (changes.codex) return SELECTION_REASONS.scopedCodex
   return SELECTION_REASONS.scopedFamilies
 }
 
@@ -395,6 +407,7 @@ export function planCiMatrix(input: CiPlanInput): CiPlanResult {
     webGpuSdk: false,
     wink: false,
     blender: false,
+    codex: false,
   }
   let allDocsOnly = true
   for (const rawPath of input.changedFiles) {
@@ -414,6 +427,7 @@ export function planCiMatrix(input: CiPlanInput): CiPlanResult {
       families: [],
       guests: false,
       tools: true,
+      codex: false,
       webGpuSdk: false,
       wink: false,
       staticLibGroups: [],
@@ -443,6 +457,7 @@ export function planCiMatrix(input: CiPlanInput): CiPlanResult {
     families,
     guests: families.includes(FAMILY.COREUTILS),
     tools: true,
+    codex: changes.codex,
     // The GPU stack job builds Wink and tests libepoxy over it, so a Wink change runs it.
     webGpuSdk: changes.webGpuSdk || changes.wink,
     // wink_waffle.c compiles against the WebGPU SDK headers.
@@ -528,6 +543,7 @@ export function formatGithubOutputs(plan: CiPlanResult): string {
     `has_blender=${String(plan.has_blender)}`,
     `blender_is_out=${String(plan.blender_is_out)}`,
     `has_blender_checks=${String(plan.has_blender_checks)}`,
+    `has_codex_checks=${String(plan.has_codex_checks)}`,
     `has_static_libs=${String(plan.has_static_libs)}`,
     `has_openexr_tests=${String(plan.has_openexr_tests)}`,
     `has_browser=${String(plan.has_browser)}`,

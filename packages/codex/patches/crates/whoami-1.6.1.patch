@@ -1,0 +1,173 @@
+--- a/src/conversions.rs
++++ b/src/conversions.rs
+@@ -7,8 +7,8 @@
+ 
+ pub(crate) fn string_from_os(string: OsString) -> Result<String> {
+     #[cfg(any(
+-        all(not(target_os = "windows"), not(target_arch = "wasm32")),
+-        all(target_arch = "wasm32", target_os = "wasi"),
++        all(not(target_os = "windows"), not(all(target_arch = "wasm32", not(target_os = "waffle")))),
++        all(all(target_arch = "wasm32", not(target_os = "waffle")), target_os = "wasi"),
+     ))]
+     {
+         #[cfg(not(target_os = "wasi"))]
+@@ -22,7 +22,7 @@
+ 
+     #[cfg(any(
+         target_os = "windows",
+-        all(target_arch = "wasm32", not(target_os = "wasi")),
++        all(all(target_arch = "wasm32", not(target_os = "waffle")), not(target_os = "wasi")),
+     ))]
+     {
+         string.into_string().map_err(|_| {
+--- a/src/os/unix.rs
++++ b/src/os/unix.rs
+@@ -1,7 +1,7 @@
+ #[cfg(target_os = "illumos")]
+ use std::convert::TryInto;
+ #[cfg(any(
+-    target_os = "linux",
++    any(target_os = "linux", target_os = "waffle"),
+     target_os = "dragonfly",
+     target_os = "freebsd",
+     target_os = "netbsd",
+@@ -35,7 +35,7 @@
+     Arch, DesktopEnv, Platform, Result,
+ };
+ 
+-#[cfg(any(target_os = "linux", target_os = "hurd"))]
++#[cfg(any(any(target_os = "linux", target_os = "waffle"), target_os = "hurd"))]
+ #[repr(C)]
+ struct PassWd {
+     pw_name: *const c_void,
+@@ -94,7 +94,7 @@
+ }
+ 
+ #[cfg(any(
+-    target_os = "linux",
++    any(target_os = "linux", target_os = "waffle"),
+     target_os = "macos",
+     target_os = "dragonfly",
+     target_os = "freebsd",
+@@ -248,7 +248,7 @@
+     // Get PassWd `struct`.
+     let passwd = unsafe {
+         #[cfg(any(
+-            target_os = "linux",
++            any(target_os = "linux", target_os = "waffle"),
+             target_os = "macos",
+             target_os = "dragonfly",
+             target_os = "freebsd",
+@@ -397,7 +397,7 @@
+     machine: [c_char; 32],
+ }
+ 
+-#[cfg(any(target_os = "linux", target_os = "android",))]
++#[cfg(any(any(target_os = "linux", target_os = "waffle"), target_os = "android",))]
+ #[repr(C)]
+ struct UtsName {
+     sysname: [c_char; 65],
+@@ -429,7 +429,7 @@
+ unsafe fn uname(buf: *mut UtsName) -> c_int {
+     extern "C" {
+         #[cfg(any(
+-            target_os = "linux",
++            any(target_os = "linux", target_os = "waffle"),
+             target_os = "macos",
+             target_os = "dragonfly",
+             target_os = "netbsd",
+@@ -497,7 +497,7 @@
+         }
+ 
+         #[cfg(any(
+-            target_os = "linux",
++            any(target_os = "linux", target_os = "waffle"),
+             target_os = "dragonfly",
+             target_os = "freebsd",
+             target_os = "netbsd",
+@@ -592,7 +592,7 @@
+         }
+ 
+         #[cfg(any(
+-            target_os = "linux",
++            any(target_os = "linux", target_os = "waffle"),
+             target_os = "dragonfly",
+             target_os = "freebsd",
+             target_os = "netbsd",
+@@ -639,7 +639,7 @@
+ 
+         // FIXME: WhoAmI 2.0: use `let else`
+         #[cfg(any(
+-            target_os = "linux",
++            any(target_os = "linux", target_os = "waffle"),
+             target_os = "dragonfly",
+             target_os = "freebsd",
+             target_os = "netbsd",
+@@ -649,7 +649,7 @@
+         ))]
+         let env = env::var_os("DESKTOP_SESSION");
+         #[cfg(any(
+-            target_os = "linux",
++            any(target_os = "linux", target_os = "waffle"),
+             target_os = "dragonfly",
+             target_os = "freebsd",
+             target_os = "netbsd",
+@@ -684,7 +684,7 @@
+ 
+     #[inline(always)]
+     fn platform(self) -> Platform {
+-        #[cfg(target_os = "linux")]
++        #[cfg(any(target_os = "linux", target_os = "waffle"))]
+         {
+             Platform::Linux
+         }
+--- a/src/os.rs
++++ b/src/os.rs
+@@ -1,10 +1,10 @@
+ #![allow(unsafe_code)]
+ 
+ // Daku
+-#[cfg_attr(all(target_arch = "wasm32", daku), path = "os/daku.rs")]
++#[cfg_attr(all(all(target_arch = "wasm32", not(target_os = "waffle")), daku), path = "os/daku.rs")]
+ // Redox
+ #[cfg_attr(
+-    all(target_os = "redox", not(target_arch = "wasm32")),
++    all(target_os = "redox", not(all(target_arch = "wasm32", not(target_os = "waffle")))),
+     path = "os/redox.rs"
+ )]
+ // Unix
+@@ -18,21 +18,21 @@
+             target_os = "netbsd",
+             target_os = "openbsd",
+             target_os = "illumos",
+-            target_os = "hurd",
++            any(target_os = "hurd", target_os = "waffle"),
+         ),
+-        not(target_arch = "wasm32")
++        not(all(target_arch = "wasm32", not(target_os = "waffle")))
+     ),
+     path = "os/unix.rs"
+ )]
+ // Wasi
+ #[cfg_attr(
+-    all(target_arch = "wasm32", target_os = "wasi"),
++    all(all(target_arch = "wasm32", not(target_os = "waffle")), target_os = "wasi"),
+     path = "os/wasi.rs"
+ )]
+ // Web
+ #[cfg_attr(
+     all(
+-        target_arch = "wasm32",
++        all(target_arch = "wasm32", not(target_os = "waffle")),
+         not(target_os = "wasi"),
+         not(daku),
+         feature = "web",
+@@ -41,7 +41,7 @@
+ )]
+ // Windows
+ #[cfg_attr(
+-    all(target_os = "windows", not(target_arch = "wasm32")),
++    all(target_os = "windows", not(all(target_arch = "wasm32", not(target_os = "waffle")))),
+     path = "os/windows.rs"
+ )]
+ mod target;

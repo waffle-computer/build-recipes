@@ -24,7 +24,12 @@ import {
   requiredGatesForFamily,
 } from "../tools/family-spec.ts"
 import { admitProgramArtifacts } from "../tools/program-admission.ts"
-import { collectFamilySpdxClosure } from "../tools/program-license-closure.ts"
+import {
+  collectFamilySpdxClosure,
+  SPDX_CLOSURE_SCHEMA,
+  SPDX_COMPONENT_ROLE,
+} from "../tools/program-license-closure.ts"
+import { LICENSE_CATEGORY, LICENSE_POLICY } from "../tools/program-spdx.ts"
 import { wasiLibcNotices } from "../tools/notices/library-notices.ts"
 import { sourceDirections } from "../tools/notices/public-notices.ts"
 import { fetchLibcSource } from "../tools/offline/libc-source-fixture.ts"
@@ -83,7 +88,7 @@ import {
   selectAssembleArtifacts,
   selectAssembledArtifactForPublish,
 } from "./download-release-artifacts.ts"
-import { assembleProgramRelease } from "./program-release.ts"
+import { assembleProgramRelease, rederiveFamilyLicenseClassification } from "./program-release.ts"
 import { computeReleaseSums, releaseFiles } from "./program-registry.ts"
 import {
   parseReleaseFamiliesSelection,
@@ -1675,6 +1680,40 @@ async function runAssemblyDeterminismAndTamperChecks(): Promise<void> {
 }
 
 describe("program-release preflight, artifact selection, and deterministic assembly", () => {
+  test("assembly rechecks the WebPKI crate name and registry in the component record", () => {
+    const license = "CDLA-Permissive-2.0"
+    const path = "ripgrep-NOTICES.txt"
+    const body = "Fixture notice"
+    const sha256 = sha256Hex(body)
+    const files = new Map([[path, sha256]])
+    const terms = {
+      declaredSpdx: license,
+      selectedBranches: [license],
+      effectiveSpdx: license,
+      category: LICENSE_CATEGORY.PERMISSIVE,
+      licenseTexts: [{ path, sha256, bytes: Buffer.byteLength(body) }],
+    }
+    const classify = (name: string, source: string | null) =>
+      rederiveFamilyLicenseClassification(FAMILY.RIPGREP, files, {
+        ...terms,
+        schema: SPDX_CLOSURE_SCHEMA,
+        policy: LICENSE_POLICY.PERMISSIVE,
+        inBaseClosure: true,
+        artifacts: [],
+        components: [
+          { ...terms, name, version: "1.0.10", role: SPDX_COMPONENT_ROLE.CARGO_DEPENDENCY, source },
+        ],
+      })
+    const registry = "registry+https://github.com/rust-lang/crates.io-index"
+    expect(classify("webpki-roots", registry).expression).toBe(license)
+    expect(classify("webpki-root-certs", registry).expression).toBe(license)
+    expect(() => classify("another-crate", registry)).toThrow(/disallowed/)
+    expect(() => classify("webpki-roots", null)).toThrow(/disallowed/)
+    expect(() => classify("webpki-roots", "registry+https://example.org/index")).toThrow(
+      /disallowed/,
+    )
+  })
+
   test("parses tags and enforces full-set selection for live publish", () => {
     expect(parseReleaseTagVersion("programs-v0.0.32")).toBe("0.0.32")
     assert.throws(() => parseReleaseTagVersion("v0.0.32"), /Invalid release tag/)

@@ -1,0 +1,36 @@
+--- a/src/fs/manually/open.rs
++++ b/src/fs/manually/open.rs
+@@ -148,9 +148,9 @@
+             //
+             // Android and Emscripten lack `AT_EACCESS`.
+             // <https://android.googlesource.com/platform/bionic/+/master/libc/bionic/faccessat.cpp>
+-            #[cfg(any(target_os = "emscripten", target_os = "android"))]
++            #[cfg(any(any(target_os = "emscripten", target_os = "waffle"), target_os = "android"))]
+             let at_flags = rustix::fs::AtFlags::empty();
+-            #[cfg(not(any(target_os = "emscripten", target_os = "android")))]
++            #[cfg(not(any(any(target_os = "emscripten", target_os = "waffle"), target_os = "android")))]
+             let at_flags = rustix::fs::AtFlags::EACCESS;
+ 
+             // Always use `CurDir`, even though this code is used to check
+--- a/src/rustix/fs/dir_utils.rs
++++ b/src/rustix/fs/dir_utils.rs
+@@ -126,7 +126,7 @@
+ pub(crate) const fn target_o_path() -> OFlags {
+     #[cfg(any(
+         target_os = "android",
+-        target_os = "emscripten",
++        any(target_os = "emscripten", target_os = "waffle"),
+         target_os = "freebsd",
+         target_os = "fuchsia",
+         target_os = "linux",
+--- a/src/rustix/fs/is_file_read_write_impl.rs
++++ b/src/rustix/fs/is_file_read_write_impl.rs
+@@ -25,7 +25,7 @@
+     #[cfg(any(
+         target_os = "linux",
+         target_os = "android",
+-        target_os = "emscripten",
++        any(target_os = "emscripten", target_os = "waffle"),
+         target_os = "fuchsia"
+     ))]
+     if mode.contains(OFlags::PATH) {

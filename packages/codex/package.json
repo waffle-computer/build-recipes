@@ -1,0 +1,23 @@
+{
+  "name": "@waffle-os/codex",
+  "version": "0.0.0",
+  "private": true,
+  "description": "OpenAI's Codex command-line agent for Waffle runtimes.",
+  "license": "Apache-2.0",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/waffle-computer/build-recipes.git",
+    "directory": "packages/codex"
+  },
+  "type": "module",
+  "scripts": {
+    "check:licenses": "bun scripts/proof/inventory.ts",
+    "archive:source": "bun scripts/proof/archive.ts create",
+    "verify:source": "bun scripts/proof/archive.ts verify",
+    "prepare:source": "node scripts/source.ts",
+    "test:source": "bun test tests/archives.test.ts && node --test tests/source.test.ts tests/shared-memory.test.ts tests/names.test.ts tests/fold.test.ts tests/environment.test.ts tests/model-server.test.ts",
+    "test:rust": "bun scripts/test-rust.ts",
+    "test:wasi": "bun test tests/models-wasi.test.ts tests/asks-wasi.test.ts tests/scripts-wasi.test.ts",
+    "typecheck": "tsc -p ."
+  }
+}

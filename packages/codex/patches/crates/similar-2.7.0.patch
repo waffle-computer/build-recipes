@@ -1,0 +1,20 @@
+--- a/src/deadline_support.rs
++++ b/src/deadline_support.rs
+@@ -15,7 +15,7 @@
+     #[allow(unreachable_code)]
+     match deadline {
+         Some(deadline) => {
+-            #[cfg(all(target_arch = "wasm32", not(feature = "wasm32_web_time")))]
++            #[cfg(all(target_arch = "wasm32", not(target_os = "waffle"), not(feature = "wasm32_web_time")))]
+             {
+                 return false;
+             }
+@@ -29,7 +29,7 @@
+ #[allow(unused)]
+ pub fn duration_to_deadline(add: Duration) -> Option<Instant> {
+     #[allow(unreachable_code)]
+-    #[cfg(all(target_arch = "wasm32", not(feature = "wasm32_web_time")))]
++    #[cfg(all(target_arch = "wasm32", not(target_os = "waffle"), not(feature = "wasm32_web_time")))]
+     {
+         return None;
+     }

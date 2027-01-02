@@ -1,0 +1,543 @@
+{
+  "upstream": {
+    "name": "codex",
+    "version": "0.180.0",
+    "tag": "rust-v0.180.0",
+    "commit": "cc8ab2ea5654c15673ca3095fee461c88429a0c3",
+    "sourceDateEpoch": 1797984339,
+    "spdx": "Apache-2.0",
+    "archive": {
+      "label": "Codex 0.180.0",
+      "url": "https://codeload.github.com/openai/codex/tar.gz/cc8ab2ea5654c15673ca3095fee461c88429a0c3",
+      "sha256": "d99c99c008e5d5614a81bc0495a4c80a97d1c1dc6ab884bf44245ea526756245",
+      "bytes": 26381618
+    },
+    "patches": [
+      {
+        "file": "patches/commands.patch",
+        "sha256": "8d0be5d399c66c2fb33f35f30393faa5b2c5a5aca6e5ab8607698b68eab14b83",
+        "why": "Starts commands with posix_spawn, in a new session, on a terminal or in a process group. Upstream forks and runs its own code before exec."
+      },
+      {
+        "file": "patches/compile.patch",
+        "sha256": "fda43caf1978125e3dc0f1b3f47d27f60bb2215de2b22f11adf755bf375353ae",
+        "why": "The Unix process hardening code uses an exit code that upstream defines only on a subset of Unix targets. Define it wherever that code compiles."
+      },
+      {
+        "file": "patches/ask-first.patch",
+        "sha256": "bc476643dd368f037d7c74681cac41886bbd416a47ba358de677f919adcf0e5e",
+        "why": "Codex has no sandbox for Waffle and does not say so. Every approval policy but never asks before a command or an edit then. The core decides it, so it holds for a saved task, a review and a change of model too. codex exec says that nobody can answer, and stays as it is upstream."
+      },
+      {
+        "file": "patches/direct-tools.patch",
+        "sha256": "0732ed4440a52f02639788c629ef6f578a86d7cd492bef7fd743a8122dc5b67a",
+        "why": "If the script helper is absent, models get ordinary tools and a note that the script tool is missing. Upstream leaves these models without tools."
+      },
+      {
+        "file": "patches/stacks.patch",
+        "sha256": "8f15cebc43728f578f53c940b9a59e224bfe7c8efa7847b02307ba70e63f70fb",
+        "why": "Each of about 40 threads gets a stack of 16 MiB. A program has 1 GiB at most on Waffle, and with a login Codex used all of it at the start and ended. 8 MiB hold about as many calls where pointers have 32 bits."
+      },
+      {
+        "file": "patches/quickjs.patch",
+        "sha256": "098b9ea3710c78dcd5db66fc9eff71f0b6d06d17f722da809f79bc496cce209a",
+        "why": "Runs each script in QuickJS on Waffle. The upstream host keeps its sessions and gRPC protocol. V8 and its UI sandbox are unavailable on this target."
+      },
+      {
+        "file": "patches/lockfile.patch",
+        "sha256": "656f69ecc52e16fce17acebb4f45c17118a60e994f4f1420466ad17abdf6dd32",
+        "why": "Locks the crate versions that the Rust SDK ports to Waffle, and the crates patched here."
+      },
+      {
+        "file": "patches/threads.patch",
+        "sha256": "6da5908d1292d52474ce1d3d00da8eb5bb78ae553b5617f2162b7cc0c392d4a3",
+        "why": "Limit Tokio workers, blocking tasks and recap file reads on Waffle. Keep OAuth listeners and history producers that wait for consumers out of the pool so file operations can finish."
+      }
+    ]
+  },
+  "openssl": {
+    "name": "openssl-src",
+    "version": "300.6.1+3.6.3",
+    "spdx": "Apache-2.0",
+    "archive": {
+      "label": "OpenSSL 3.6.3",
+      "url": "https://static.crates.io/crates/openssl-src/openssl-src-300.6.1%2B3.6.3.crate",
+      "sha256": "46eb8fb9fb3b61ce1c0f8a026c4c1a0714d3a9e138e7fbde78753ce2babc3846",
+      "bytes": 7195821
+    }
+  },
+  "mxc": {
+    "name": "mxc-sdk",
+    "commit": "d666552e8d88074f337ac522973341221f5f15cb",
+    "spdx": "MIT",
+    "repository": "https://github.com/microsoft/mxc",
+    "directory": "src/mxc-sdk",
+    "why": "Leaves out a module on unknown systems and then uses it.",
+    "archive": {
+      "label": "mxc",
+      "url": "https://codeload.github.com/microsoft/mxc/tar.gz/d666552e8d88074f337ac522973341221f5f15cb",
+      "sha256": "e4aea83f10689fb810b1b0df463906dc4b7c857176768c7456ac7311a7155670",
+      "bytes": 9699151
+    },
+    "patch": {
+      "file": "patches/mxc.patch",
+      "sha256": "a468de1974e97ef549d2214939656daadd14306ce9998b494b7b0f363890984b"
+    }
+  },
+  "crates": [
+    {
+      "name": "allocative",
+      "version": "0.3.6",
+      "why": "Its build script asks a nightly compiler for a feature that this one has changed. Fails on Linux too.",
+      "archive": {
+        "label": "allocative 0.3.6",
+        "url": "https://static.crates.io/crates/allocative/allocative-0.3.6.crate",
+        "sha256": "d8cf9afc79c83d514444b55df3935d317da54b1ce3b17a133c646889cc260de8",
+        "bytes": 30445
+      },
+      "patch": {
+        "file": "patches/crates/allocative-0.3.6.patch",
+        "sha256": "6bd19cad56da5b73f58addb6d9ab0f20e0fd7b75fa26991c0703fd4332178ca6"
+      }
+    },
+    {
+      "name": "cap-primitives",
+      "version": "3.4.6",
+      "why": "Lists the systems it knows. Waffle has O_PATH, as Linux does.",
+      "archive": {
+        "label": "cap-primitives 3.4.6",
+        "url": "https://static.crates.io/crates/cap-primitives/cap-primitives-3.4.6.crate",
+        "sha256": "8e0bf07d379916947be6c4a07f43684153d710a2896c31f9e97781362895596c",
+        "bytes": 93250
+      },
+      "patch": {
+        "file": "patches/crates/cap-primitives-3.4.6.patch",
+        "sha256": "01105e6f5ef504ce383afcce3ac7031c29bf192f68516d2ee5ad5d75f60a83f7"
+      }
+    },
+    {
+      "name": "chrono",
+      "version": "0.4.43",
+      "why": "Reads local time from /etc/localtime as on Unix, not from a browser.",
+      "archive": {
+        "label": "chrono 0.4.43",
+        "url": "https://static.crates.io/crates/chrono/chrono-0.4.43.crate",
+        "sha256": "fac4744fb15ae8337dc853fee7fb3f4e48c0fbaa23d0afe49c447b4fab126118",
+        "bytes": 240392
+      },
+      "patch": {
+        "file": "patches/crates/chrono-0.4.43.patch",
+        "sha256": "68fcf5b5d289e02fc78ba967a844d8bd7b9516e655ceb7d7bcf21af8926f9e02"
+      }
+    },
+    {
+      "name": "dirs",
+      "version": "6.0.0",
+      "why": "Finds the home folder, which it leaves out in a browser. Without it Codex does not start unless CODEX_HOME is set.",
+      "archive": {
+        "label": "dirs 6.0.0",
+        "url": "https://static.crates.io/crates/dirs/dirs-6.0.0.crate",
+        "sha256": "c3e8aa94d75141228480295a7d0e7feb620b1a5ad9f12bc40be62411e38cce4e",
+        "bytes": 14190
+      },
+      "patch": {
+        "file": "patches/crates/dirs-6.0.0.patch",
+        "sha256": "31128a67ec56be6c053ddc64039a7335355cab7278880938e54c46cc02e772bd"
+      }
+    },
+    {
+      "name": "dirs-next",
+      "version": "2.0.0",
+      "why": "Finds the home folder, which it leaves out in a browser.",
+      "archive": {
+        "label": "dirs-next 2.0.0",
+        "url": "https://static.crates.io/crates/dirs-next/dirs-next-2.0.0.crate",
+        "sha256": "b98cf8ebf19c3d1b223e151f99a4f9f0690dca41414773390fc824184ac833e1",
+        "bytes": 11689
+      },
+      "patch": {
+        "file": "patches/crates/dirs-next-2.0.0.patch",
+        "sha256": "0fa7de235cc131822f3d1fab7525a601771e86d7e6cd45111537191145d5ff3b"
+      }
+    },
+    {
+      "name": "dns-lookup",
+      "version": "3.0.1",
+      "why": "Waffle has no raw sockets.",
+      "archive": {
+        "label": "dns-lookup 3.0.1",
+        "url": "https://static.crates.io/crates/dns-lookup/dns-lookup-3.0.1.crate",
+        "sha256": "6e39034cee21a2f5bbb66ba0e3689819c4bb5d00382a282006e802a7ffa6c41d",
+        "bytes": 15555
+      },
+      "patch": {
+        "file": "patches/crates/dns-lookup-3.0.1.patch",
+        "sha256": "c5ebf7009574f9a46a387426a026d7f8b735399fe0b626b0522c0c0e78edf224"
+      }
+    },
+    {
+      "name": "iana-time-zone",
+      "version": "0.1.65",
+      "why": "Reads the name of the time zone from /etc as on Linux.",
+      "archive": {
+        "label": "iana-time-zone 0.1.65",
+        "url": "https://static.crates.io/crates/iana-time-zone/iana-time-zone-0.1.65.crate",
+        "sha256": "e31bc9ad994ba00e440a8aa5c9ef0ec67d5cb5e5cb0cc7f8b744a35b389cc470",
+        "bytes": 34079
+      },
+      "patch": {
+        "file": "patches/crates/iana-time-zone-0.1.65.patch",
+        "sha256": "4507aa82010ea24e9c5072b17956f426efcaa9847cce91ee9bd1d2ae15aa85c2"
+      }
+    },
+    {
+      "name": "jsonwebtoken",
+      "version": "9.3.1",
+      "why": "Uses the system clock and random numbers, not a browser.",
+      "archive": {
+        "label": "jsonwebtoken 9.3.1",
+        "url": "https://static.crates.io/crates/jsonwebtoken/jsonwebtoken-9.3.1.crate",
+        "sha256": "5a87cc7a48537badeae96744432de36f4be2b4a34a05a5ef32e9dd8a1c169dde",
+        "bytes": 49398
+      },
+      "patch": {
+        "file": "patches/crates/jsonwebtoken-9.3.1.patch",
+        "sha256": "da33256db3277a676530ddd19ea23c0ea861045a2f92c976f4a90eb297da1842"
+      }
+    },
+    {
+      "name": "nix",
+      "version": "0.28.0",
+      "why": "Lists the systems it knows: error numbers, signals, and calls that Waffle lacks.",
+      "archive": {
+        "label": "nix 0.28.0",
+        "url": "https://static.crates.io/crates/nix/nix-0.28.0.crate",
+        "sha256": "ab2156c4fce2f8df6c499cc1c763e4394b7482525bf2a9701c9d79d215f519e4",
+        "bytes": 311086
+      },
+      "patch": {
+        "file": "patches/crates/nix-0.28.0.patch",
+        "sha256": "e439dc4d170b265df927a2129e12e90bff674cef6b26a825de5d9d879a28ffb0"
+      }
+    },
+    {
+      "name": "nix",
+      "version": "0.29.0",
+      "why": "Lists the systems it knows: error numbers, signals, and calls that Waffle lacks.",
+      "archive": {
+        "label": "nix 0.29.0",
+        "url": "https://static.crates.io/crates/nix/nix-0.29.0.crate",
+        "sha256": "71e2746dc3a24dd78b3cfcb7be93368c6de9963d30f43a6a73998a9cf4b17b46",
+        "bytes": 318248
+      },
+      "patch": {
+        "file": "patches/crates/nix-0.29.0.patch",
+        "sha256": "d9affd2810e1d4c28adc86d055b2bb2834631f572b8b3a3c4570dae0ec4c9dc7"
+      }
+    },
+    {
+      "name": "nix",
+      "version": "0.32.0",
+      "why": "Lists the systems it knows: error numbers, signals, and calls that Waffle lacks.",
+      "archive": {
+        "label": "nix 0.32.0",
+        "url": "https://static.crates.io/crates/nix/nix-0.32.0.crate",
+        "sha256": "77730ed34f01f4990cb2ea67fec715ecebc6fab9a6396cf83c5529b13f581bdc",
+        "bytes": 349366
+      },
+      "patch": {
+        "file": "patches/crates/nix-0.32.0.patch",
+        "sha256": "7c77ecffa0d1060b0da79e87a3bba6cb7a972d4918c1dd0dc784eb094f00609c"
+      }
+    },
+    {
+      "name": "opentelemetry",
+      "version": "0.31.0",
+      "why": "Uses the system clock and threads, not a browser.",
+      "archive": {
+        "label": "opentelemetry 0.31.0",
+        "url": "https://static.crates.io/crates/opentelemetry/opentelemetry-0.31.0.crate",
+        "sha256": "b84bcd6ae87133e903af7ef497404dda70c60d0ea14895fc8a5e6722754fc2a0",
+        "bytes": 87368
+      },
+      "patch": {
+        "file": "patches/crates/opentelemetry-0.31.0.patch",
+        "sha256": "37e88f5793e15f33c001b766b1bb29624d04740650b08bd214e8d3da963b616b"
+      }
+    },
+    {
+      "name": "opentelemetry-http",
+      "version": "0.31.0",
+      "why": "Uses the native HTTP client, not a browser's fetch.",
+      "archive": {
+        "label": "opentelemetry-http 0.31.0",
+        "url": "https://static.crates.io/crates/opentelemetry-http/opentelemetry-http-0.31.0.crate",
+        "sha256": "d7a6d09a73194e6b66df7c8f1b680f156d916a1a942abf2de06823dd02b7855d",
+        "bytes": 17959
+      },
+      "patch": {
+        "file": "patches/crates/opentelemetry-http-0.31.0.patch",
+        "sha256": "306058ad63220f1c2350d3806360cd1af63fedcdcefa449122b0a3e82ffea43d"
+      }
+    },
+    {
+      "name": "quinn-udp",
+      "version": "0.5.16",
+      "why": "Lists the systems it knows. Same socket options as OpenBSD.",
+      "archive": {
+        "label": "quinn-udp 0.5.16",
+        "url": "https://static.crates.io/crates/quinn-udp/quinn-udp-0.5.16.crate",
+        "sha256": "af66907df18639dcf4db56ca65490cabc4b27a97dbadd96f2926cca73298f016",
+        "bytes": 33232
+      },
+      "patch": {
+        "file": "patches/crates/quinn-udp-0.5.16.patch",
+        "sha256": "f03fb0896331113740149e3d925f95ffd5ba2d53595d46eb05b9d1b48142cec2"
+      }
+    },
+    {
+      "name": "rama-net",
+      "version": "0.3.0-alpha.4",
+      "why": "Waffle has no raw sockets. It has no urgent data either, so asking for that fails.",
+      "archive": {
+        "label": "rama-net 0.3.0-alpha.4",
+        "url": "https://static.crates.io/crates/rama-net/rama-net-0.3.0-alpha.4.crate",
+        "sha256": "b28ee9e1e5d39264414b71f5c33e7fbb66b382c3fac456fe0daad39cf5509933",
+        "bytes": 181067
+      },
+      "patch": {
+        "file": "patches/crates/rama-net-0.3.0-alpha.4.patch",
+        "sha256": "5b10e0c8dc1646a17c14267b4975a07301fcebc63fdc91571350d79090661bc8"
+      }
+    },
+    {
+      "name": "reqwest",
+      "version": "0.12.28",
+      "why": "Uses the native HTTP client, not a browser's fetch.",
+      "archive": {
+        "label": "reqwest 0.12.28",
+        "url": "https://static.crates.io/crates/reqwest/reqwest-0.12.28.crate",
+        "sha256": "eddd3ca559203180a307f12d114c268abf583f59b03cb906fd0b3ff8646c1147",
+        "bytes": 157031
+      },
+      "patch": {
+        "file": "patches/crates/reqwest-0.12.28.patch",
+        "sha256": "64e3a47eeb9475a0cba758233561b93a4c187e6d602cd5735d4792f9d5cbae0f"
+      }
+    },
+    {
+      "name": "ring",
+      "version": "0.17.14",
+      "why": "Takes random numbers from getrandom, as on Redox.",
+      "archive": {
+        "label": "ring 0.17.14",
+        "url": "https://static.crates.io/crates/ring/ring-0.17.14.crate",
+        "sha256": "a4689e6c2294d81e88dc6261c768b63bc4fcdb852be6d1352498b114f61383b7",
+        "bytes": 1502610
+      },
+      "patch": {
+        "file": "patches/crates/ring-0.17.14.patch",
+        "sha256": "23562843e27793f1a3193aad0ad6940a368eab52ef87d3e8fe0384b7635287b1"
+      }
+    },
+    {
+      "name": "rquickjs-sys",
+      "spdx": "MIT",
+      "version": "0.15.0",
+      "why": "Waffle uses the wasm32 WASI bindings and compiler flags. The Rust SDK supplies its C toolchain.",
+      "archive": {
+        "label": "rquickjs-sys 0.15.0",
+        "url": "https://static.crates.io/crates/rquickjs-sys/rquickjs-sys-0.15.0.crate",
+        "sha256": "a0204d8d85764c3e52c58764a91cfcd962d4f3eeb7cba6f37f570e86d4c3a940",
+        "bytes": 2170927
+      },
+      "patch": {
+        "file": "patches/crates/rquickjs-sys-0.15.0.patch",
+        "sha256": "55905245120fb0da76bf4c7d38d3c64eabda6d9ccd6d603277de96c22eaa1ce1"
+      }
+    },
+    {
+      "name": "rustix",
+      "version": "1.1.4",
+      "why": "The port in the Rust SDK covers files and terminals. Codex also needs sockets, events, processes and clocks. This patch contains both and takes its place.",
+      "archive": {
+        "label": "rustix 1.1.4",
+        "url": "https://static.crates.io/crates/rustix/rustix-1.1.4.crate",
+        "sha256": "b6fe4565b9518b83ef4f91bb47ce29620ca828bd32cb7e408f0062e9930ba190",
+        "bytes": 425241
+      },
+      "patch": {
+        "file": "patches/crates/rustix-1.1.4.patch",
+        "sha256": "11e8c6a11be1a45b3b6124c8100314bbf28b93a6bea69ee16bb5bac1bd46dda9"
+      }
+    },
+    {
+      "name": "serial2",
+      "version": "0.2.33",
+      "why": "A Waffle terminal has no modem lines. The calls fail with ENOTTY, as Linux answers for such a terminal.",
+      "archive": {
+        "label": "serial2 0.2.33",
+        "url": "https://static.crates.io/crates/serial2/serial2-0.2.33.crate",
+        "sha256": "8cc76fa68e25e771492ca1e3c53d447ef0be3093e05cd3b47f4b712ba10c6f3c",
+        "bytes": 34092
+      },
+      "patch": {
+        "file": "patches/crates/serial2-0.2.33.patch",
+        "sha256": "3b3180e00ba9af1ebb2b2b082dd14221785f6e2ec5b995a70d45575a73c0c776"
+      }
+    },
+    {
+      "name": "similar",
+      "version": "2.7.0",
+      "why": "Stops a diff at its time limit. In a browser it has no clock and no limit.",
+      "archive": {
+        "label": "similar 2.7.0",
+        "url": "https://static.crates.io/crates/similar/similar-2.7.0.crate",
+        "sha256": "bbbb5d9659141646ae647b42fe094daf6c6192d1620870b449d9557f748b2daa",
+        "bytes": 53928
+      },
+      "patch": {
+        "file": "patches/crates/similar-2.7.0.patch",
+        "sha256": "9c75ff26d4ddd2e18a381a810cbb1fccc44613d7e4145d7fd78df3e2ccce41ac"
+      }
+    },
+    {
+      "name": "tar",
+      "version": "0.4.45",
+      "why": "Keeps permissions and links, which it leaves out in a browser.",
+      "archive": {
+        "label": "tar 0.4.45",
+        "url": "https://static.crates.io/crates/tar/tar-0.4.45.crate",
+        "sha256": "22692a6476a21fa75fdfc11d452fda482af402c008cdbaf3476414e122040973",
+        "bytes": 67847
+      },
+      "patch": {
+        "file": "patches/crates/tar-0.4.45.patch",
+        "sha256": "3a08ae807ff745d7a82dcadc2ee013a365312656295caf886ac2c9f1070d05f9"
+      }
+    },
+    {
+      "name": "time",
+      "version": "0.3.55",
+      "why": "Uses the system clock and the local time of the C library, not a browser.",
+      "archive": {
+        "label": "time 0.3.55",
+        "url": "https://static.crates.io/crates/time/time-0.3.55.crate",
+        "sha256": "cdb87b95ec50ddfa440816d227a17b2ccbdda963a316a727fda0fc4334f7d134",
+        "bytes": 279955
+      },
+      "patch": {
+        "file": "patches/crates/time-0.3.55.patch",
+        "sha256": "c44f7d0387a43997f9cdc1ae4bac79d562ccfac682ac873ceb1bb7ac3c28a9bb"
+      }
+    },
+    {
+      "name": "tokio-util",
+      "version": "0.7.18",
+      "why": "Has its file and network parts, which it leaves out in a browser.",
+      "archive": {
+        "label": "tokio-util 0.7.18",
+        "url": "https://static.crates.io/crates/tokio-util/tokio-util-0.7.18.crate",
+        "sha256": "9ae9cec805b01e8fc3fd2fe289f89149a9b66dd16786abd8b19cfa7b48cb0098",
+        "bytes": 140550
+      },
+      "patch": {
+        "file": "patches/crates/tokio-util-0.7.18.patch",
+        "sha256": "fe2645d76cb4fa42d52f9d158f47c0d83fcb2ddee54c8aae782dd69127b0c995"
+      }
+    },
+    {
+      "name": "tracing-opentelemetry",
+      "version": "0.32.1",
+      "why": "Uses the system clock, not a browser.",
+      "archive": {
+        "label": "tracing-opentelemetry 0.32.1",
+        "url": "https://static.crates.io/crates/tracing-opentelemetry/tracing-opentelemetry-0.32.1.crate",
+        "sha256": "1ac28f2d093c6c477eaa76b23525478f38de514fa9aeb1285738d4b97a9552fc",
+        "bytes": 156912
+      },
+      "patch": {
+        "file": "patches/crates/tracing-opentelemetry-0.32.1.patch",
+        "sha256": "582c0e44bec57c75e514872749f833370c8da30de04988495a84885be6553bae"
+      }
+    },
+    {
+      "name": "wayland-backend",
+      "version": "0.3.12",
+      "why": "Lists the systems it knows; Waffle has epoll and memfd as Linux does.",
+      "archive": {
+        "label": "wayland-backend 0.3.12",
+        "url": "https://static.crates.io/crates/wayland-backend/wayland-backend-0.3.12.crate",
+        "sha256": "fee64194ccd96bf648f42a65a7e589547096dfa702f7cadef84347b66ad164f9",
+        "bytes": 77037
+      },
+      "patch": {
+        "file": "patches/crates/wayland-backend-0.3.12.patch",
+        "sha256": "8949b8c86ddb9204f5137ff1efddc9a7a4874c5e5d452c76d5985f1b1c8e7fd3"
+      }
+    },
+    {
+      "name": "webbrowser",
+      "version": "1.2.4",
+      "why": "Starts the command in BROWSER. In a browser it calls the page, which ends Codex at a login.",
+      "archive": {
+        "label": "webbrowser 1.2.4",
+        "url": "https://static.crates.io/crates/webbrowser/webbrowser-1.2.4.crate",
+        "sha256": "62c35be770821a214dbc362fc26908c853e776c0004294d0b10b8a6bad582f94",
+        "bytes": 60809
+      },
+      "patch": {
+        "file": "patches/crates/webbrowser-1.2.4.patch",
+        "sha256": "f9d17a33d19ffa5be1a8239f7ac201d7dba1c64ae273ef4ff41fc9289a1bf0d2"
+      }
+    },
+    {
+      "name": "whoami",
+      "version": "1.6.1",
+      "why": "Asks the system for names, not a browser.",
+      "archive": {
+        "label": "whoami 1.6.1",
+        "url": "https://static.crates.io/crates/whoami/whoami-1.6.1.crate",
+        "sha256": "5d4a4db5077702ca3015d3d02d74974948aba2ad9e12ab7df718ee64ccd7e97d",
+        "bytes": 24975
+      },
+      "patch": {
+        "file": "patches/crates/whoami-1.6.1.patch",
+        "sha256": "5f16a27501df1c0eaa5493115527ff6d70f12a17cb4eb6d9ce0d87bd34e167ea"
+      }
+    }
+  ],
+  "optimizer": {
+    "name": "Binaryen",
+    "version": "133",
+    "spdx": "Apache-2.0",
+    "archive": "binaryen-version_133-x86_64-linux.tar.gz",
+    "archiveSha256": "2dc9c7813f5375db93d96ead4b78222fcc3e2677bbb832297af4797782a37489",
+    "linuxX64Sha256": "8f25e9fd5db0fc5f210003aaa432922feb2e52d309e430def2f929e34da9466b",
+    "why": "The size profile leaves many small functions. Combine identical bodies, inline small single-use functions, then combine newly identical bodies in a separate invocation. Keep names through both passes for profiles.",
+    "flags": [
+      "-g",
+      "--enable-threads",
+      "--enable-bulk-memory",
+      "--enable-mutable-globals",
+      "--enable-sign-ext",
+      "--enable-nontrapping-float-to-int",
+      "--enable-multivalue",
+      "--enable-reference-types",
+      "--enable-simd",
+      "--enable-extended-const",
+      "--enable-exception-handling"
+    ],
+    "passes": [
+      [
+        "--duplicate-function-elimination",
+        "--inlining",
+        "--one-caller-inline-max-function-size=400",
+        "--flexible-inline-max-function-size=0",
+        "--always-inline-max-function-size=0",
+        "--remove-unused-module-elements"
+      ],
+      ["--duplicate-function-elimination"]
+    ]
+  }
+}
