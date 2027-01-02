@@ -56,7 +56,6 @@ function compileWasi(
     `--target=${config.target}`,
     `--sysroot=${config.sysroot}`,
     "-Oz",
-    "-DNDEBUG",
     // tree asks glibc's name for a 64-bit `off_t`. Otherwise it prints inode numbers as a 32-bit long.
     "-D__USE_FILE_OFFSET64",
     cPathMap(source, family),

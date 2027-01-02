@@ -24,7 +24,7 @@ For programs from `programs-v0.0.41` and `programs-v0.0.42`, checking `waffleHos
 
 A release catalog lists two groups of families that belong together. A family can be in both.
 
-The groups are part of `waffle-program-release/7`. Releases up to `programs-v0.0.44` have an older catalog version without `shellFamilies`, and with `findutils`, `grep` and `sed` in `baseFamilies`. The GNU versions of these programs are under the GPL, so they now belong only to the shell group.
+The groups are part of `waffle-program-release/7`.
 
 - `baseFamilies`: coreutils and ripgrep. All their licenses are permissive, and the release gate checks that.
 - `shellFamilies`: a normal Unix shell, with what a person or an ordinary script expects to find. Some of these programs are under the GPL.
@@ -77,7 +77,7 @@ Each family has a source archive, `<family>-source-<SHA-256>.tar.gz`, in the sam
 - [tree](packages/tree/README.md) draws a folder as a tree, and also writes JSON, XML and HTML. It requires copyleft opt-in.
 - The [util-linux recipe](packages/util-linux/README.md) installs only `/usr/bin/column` and `/usr/bin/rev`.
 - [xan](packages/xan/README.md) installs the CSV tool at `/usr/bin/xan`, as one program with threads.
-- [yq](packages/yq/README.md) installs at `/usr/bin/yq`. It is the unmodified Go program, and needs a runtime that packs Go programs.
+- [yq](packages/yq/README.md) installs at `/usr/bin/yq`. It is the unmodified Go program.
 - Releases from `programs-v0.0.41` on carry the copyright and license notices of the code compiled into their programs. Earlier releases lack some of them.
 - No npm JavaScript program wrapper packages are published from this repository.
 - Kernel primitives belong in [`waffle-computer/kernel`](https://github.com/waffle-computer/kernel) and [`waffle-computer/wasi-libc`](https://github.com/waffle-computer/wasi-libc), never downstream shims here.

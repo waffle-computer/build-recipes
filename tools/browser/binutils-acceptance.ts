@@ -1,7 +1,7 @@
 import sources from "../../packages/binutils/sources.lock.json" with { type: "json" }
 import { cases } from "../../packages/binutils/tests/linux-cases.ts"
 import recording from "../../packages/binutils/tests/linux-recording.json" with { type: "json" }
-import { linuxAcceptance, type LinuxRecording } from "../acceptance/linux-cases.ts"
+import { linuxAcceptance } from "../acceptance/linux-cases.ts"
 import {
   assert,
   commandRequest,
@@ -86,13 +86,7 @@ async function runDifferences(session: FamilyAcceptanceSession): Promise<void> {
 }
 
 export const binutilsAcceptanceCases: readonly FamilyAcceptanceCase[] = [
-  linuxAcceptance(
-    FAMILY.BINUTILS,
-    cases,
-    // TypeScript gives every recorded folder the file names of all of them, as names that may be absent.
-    recording as unknown as LinuxRecording,
-    sources.upstream.archiveSha256,
-  ),
+  linuxAcceptance(FAMILY.BINUTILS, cases, recording, sources.upstream.archiveSha256),
   {
     name: "strings where it differs from 64-bit Linux with glibc",
     family: FAMILY.BINUTILS,

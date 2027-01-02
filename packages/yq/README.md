@@ -23,7 +23,7 @@ yq and its 25 Go modules are compiled from their unmodified releases with the of
 - `syscall/syscall_wasip1.go`
 - `time/zoneinfo_wasip1.go`
 
-The SDK comes with `@waffle-os/runtime`, and `installGo` in its tooling prepares the six files. The recipe needs a runtime that has the SDK and packs Go programs.
+The SDK comes with `@waffle-os/runtime`, and `installGo` in its tooling prepares the six files.
 
 The program is large: 26.3 MB, and 4.8 MB to download with Brotli. The first start compiles it and took 0.5 to 0.7 s on a desktop, later starts 12 to 19 ms (medians in Chromium, Firefox and WebKit).
 

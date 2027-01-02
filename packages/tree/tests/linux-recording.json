@@ -498,7 +498,7 @@
     },
     {
       "name": "links and loops",
-      "definition": "628b8a9680746c9e9cb00ba33259d7699d795497413c8ef95101fa457f680461",
+      "definition": "2503bca73887891d4aa737f2073016d6f55bbe819c848afdb58e52d8738bab0e",
       "run": [
         {
           "argv": ["tree"],
@@ -561,12 +561,6 @@
           "stderr": ""
         },
         {
-          "argv": ["tree", "--prune", "-l"],
-          "status": 0,
-          "stdout": ".\n|-- broken -> nowhere\n|-- here\n|   |-- file\n|   `-- other -> ../there\n|       `-- data\n|-- self -> self\n|-- there\n|   `-- data\n`-- to-file -> here/file\n\n4 directories, 6 files\n",
-          "stderr": ""
-        },
-        {
           "argv": ["tree", "to-folder", "broken"],
           "status": 0,
           "stdout": "to-folder\n|-- back -> ../here\n`-- data\nbroken  [error opening dir]\n\n2 directories, 2 files\n",
@@ -593,6 +587,25 @@
         ["there/data", "file 644 time 1767323045000000000 \"data\""],
         ["to-file", "symlink 777 time 1767323045000000000 \"here/file\""],
         ["to-folder", "symlink 777 time 1767323045000000000 \"there\""]
+      ]
+    },
+    {
+      "name": "pruning follows a link out of the tree and stops at the link back",
+      "definition": "25cb7dd1bd945acdd627670be5b5bd27400ba23ddfb2db2a53e04d4c28b5a458",
+      "run": [
+        {
+          "argv": ["tree", "--prune", "-l", "start"],
+          "status": 0,
+          "stdout": "start\n`-- out -> ../other\n    `-- data\n\n2 directories, 1 file\n",
+          "stderr": ""
+        }
+      ],
+      "files": [
+        ["other", "directory 755 time 1767323045000000000"],
+        ["other/back", "symlink 777 time 1767323045000000000 \"../start\""],
+        ["other/data", "file 644 time 1767323045000000000 \"data\""],
+        ["start", "directory 755 time 1767323045000000000"],
+        ["start/out", "symlink 777 time 1767323045000000000 \"../other\""]
       ]
     },
     {

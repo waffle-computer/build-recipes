@@ -1720,7 +1720,7 @@ describe("program-release preflight, artifact selection, and deterministic assem
     expect(verifiedSubset.map((entry) => entry.family)).toEqual(Array.from(subset))
     expect(verifiedSubset.map((entry) => entry.programId)).toEqual(["awk", "grep", "sed"])
 
-    // All 13 canonical families round-trip cleanly in canonical order.
+    // The full set round-trips in canonical order.
     const serializedAll = JSON.stringify(
       CANONICAL_FAMILIES.map((family) => makeFamilyConsumerReceipt(family)),
     )
@@ -1731,14 +1731,16 @@ describe("program-release preflight, artifact selection, and deterministic assem
     )
     expect(verifiedAll.map((entry) => entry.family)).toEqual(Array.from(CANONICAL_FAMILIES))
 
-    // Omitting either shell's consumer probe fails full-release qualification.
-    for (const omittedShell of [FAMILY.DASH, FAMILY.BASH] as const) {
-      const missingShell = CANONICAL_FAMILIES.filter((family) => family !== omittedShell).map(
-        (family) => makeFamilyConsumerReceipt(family),
-      )
+    // The full set fails when one probe is missing.
+    for (const [omitted, engine] of [
+      [FAMILY.BASH, "chromium"],
+      [FAMILY.DASH, "chromium"],
+      [FAMILY.TAR, "webkit"],
+    ] as const) {
+      const incomplete = verifiedAll.filter((entry) => entry.family !== omitted)
       assert.throws(
-        () => verifyConsumerQualificationEntries(missingShell, "chromium", CANONICAL_FAMILIES),
-        new RegExp(`missing required probes: ${omittedShell}/smoke`),
+        () => verifyConsumerQualificationEntries(incomplete, engine, CANONICAL_FAMILIES),
+        new RegExp(`missing required probes: ${omitted}/smoke`),
       )
     }
 
