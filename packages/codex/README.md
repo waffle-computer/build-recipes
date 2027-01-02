@@ -91,3 +91,7 @@ To run the helper and runtime tests on Linux, apply the Codex patches in [lock o
 ```sh
 cargo test -p codex-code-mode-runtime -p codex-code-mode-host --no-default-features --features quickjs
 ```
+
+## Browser integration
+
+[Use the browser modules](browser/README.md) to install the two programs, mount a sign-in view or connect a terminal to the file system. Run `bun scripts/pack-browser.ts` in this directory to create a private source archive under `.build`. Supply the Wasm files and receipts separately.
