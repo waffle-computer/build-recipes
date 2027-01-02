@@ -18,6 +18,9 @@
     "test:source": "bun test tests/archives.test.ts && node --test tests/source.test.ts tests/shared-memory.test.ts tests/names.test.ts tests/fold.test.ts tests/environment.test.ts tests/model-server.test.ts",
     "test:rust": "bun scripts/test-rust.ts",
     "test:wasi": "bun test tests/models-wasi.test.ts tests/asks-wasi.test.ts tests/scripts-wasi.test.ts",
-    "typecheck": "tsc -p ."
+    "typecheck": "tsc -p .",
+    "pack:browser": "bun scripts/pack-browser.ts",
+    "test:browser": "bun test browser/tests",
+    "test:terminals": "node browser/tests/dual/run.ts"
   }
 }

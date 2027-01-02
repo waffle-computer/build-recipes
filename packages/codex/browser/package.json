@@ -1,0 +1,26 @@
+{
+  "name": "@waffle-os/codex-browser",
+  "version": "0.0.0",
+  "private": true,
+  "license": "MIT",
+  "files": [
+    "*.ts",
+    "server",
+    "config",
+    "README.md",
+    "LICENSE"
+  ],
+  "type": "module",
+  "exports": {
+    ".": "./index.ts",
+    "./server": "./server/index.ts",
+    "./config.toml": "./config/config.toml",
+    "./harmless.rules": "./config/rules/harmless.rules"
+  },
+  "dependencies": {
+    "@waffle-os/relay": "0.0.212"
+  },
+  "peerDependencies": {
+    "@waffle-os/runtime": ">=0.0.215 <0.1.0"
+  }
+}

@@ -38,7 +38,7 @@ For a browser, prepare each program with `withPinnedProgramPreparation` from [th
 
 ## Checks
 
-Hosted CI runs the type, lint, format, source and native Rust checks. The full build takes over an hour and needs about 12 GB for a single crate, so the build and the Waffle tests run separately.
+Hosted CI runs the type, lint, format, source and native Rust checks. It also runs the browser module tests with Bun. The full build takes over an hour and needs about 12 GB for a single crate, so the build and the Waffle tests run separately.
 
 - `bun run test:source` caches the 31 pinned archives in `.build/archives`, checks their sizes and hashes, and applies the patches offline. Set `WAFFLE_UPSTREAM_ARCHIVE_DIR` to use an existing archive directory without downloading anything. The tests also check the declared licenses and exercise function folding with the pinned `wasm-opt`.
 - `bun run test:rust --sdk "$sdk"` tests the worker limits and independent threads. It copies the patched `async-utils` crate into a temporary workspace so Cargo can skip V8 and its submodules. It checks the resolved packages against the patched Codex lock before compiling.
@@ -91,3 +91,9 @@ To run the helper and runtime tests on Linux, apply the Codex patches in [lock o
 ```sh
 cargo test -p codex-code-mode-runtime -p codex-code-mode-host --no-default-features --features quickjs
 ```
+
+## Browser integration
+
+[Use the browser modules](browser/README.md) to install the two programs, mount a sign-in view or connect a terminal to the file system. Run `bun scripts/pack-browser.ts` in this directory to create a private source archive under `.build`. Supply the Wasm files and receipts separately.
+
+Run `bun run test:browser` for the module tests. The two-terminal test uses Vite and Playwright. Set `CODEX` and `HELPER` to the prepared Wasm paths, with a matching `.json` receipt beside each file. Set `BASH_WASM` to Bash. For prepared Bash, set `BASH_RECEIPT` and keep `bash.fork.wasm` and `bash.fork-rest.wasm` beside the module. Run `bun run test:terminals` with `BROWSER_NAME=chromium` or `BROWSER_NAME=webkit`. Both the issuer and the model run in memory.

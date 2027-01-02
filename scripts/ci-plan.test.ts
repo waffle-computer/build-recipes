@@ -78,6 +78,7 @@ describe("ci-plan matrix selection", () => {
     const codex = "packages/codex/sources.lock.json"
     const dash = "packages/dash/package.json"
     expect(plan(dash).has_codex_checks).toBe(false)
+    expect(plan("packages/codex/browser/sign-in.ts").has_codex_checks).toBe(true)
     expect(plan(dash, codex).has_codex_checks).toBe(true)
     expect(plan(dash, codex).families.family).toEqual([FAMILY.DASH])
     expect(plan("bun.lock", codex).has_codex_checks).toBe(true)
