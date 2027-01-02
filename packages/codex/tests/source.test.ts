@@ -14,8 +14,8 @@ test("the lock names every patch, and gives a reason for each", () => {
     .map((name) => `patches/${name}`)
     .filter((name) => name.endsWith(".patch"))
   assert.deepEqual(listed.toSorted(), present.toSorted())
-  for (const { why } of [mxc].concat(crates as never[], upstream.patches as never[]))
-    assert.match(why, /\.$/)
+  const adaptations: readonly { why: string }[] = crates
+  for (const { why } of adaptations.concat(mxc, upstream.patches)) assert.match(why, /\w.+\.$/)
 })
 
 test("the pinned sources have the licenses that the lock names, and every patch applies", async () => {

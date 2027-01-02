@@ -48,14 +48,17 @@ export const builtInModels = (
 /** A Waffle with the built program, the settings that the recipe ships and a model service of the test. */
 export async function guestWithCodex({ helper = true } = {}): Promise<Runtime> {
   const ready = process.env.CODEX_PREPARED_WASM
-  const preparedReceipts = ready ? [JSON.parse(readFileSync(ready + ".json", "utf8"))] : []
+  const readyHost = helper ? process.env.CODEX_PREPARED_HOST_WASM : undefined
+  const preparedReceipts = [ready, readyHost].flatMap((file) =>
+    file ? [JSON.parse(readFileSync(file + ".json", "utf8"))] : [],
+  )
   const runtime = createRuntime({ preparedReceipts })
   const wasm = pathToFileURL(ready ?? join(root, ".build/codex.wasm"))
   const programs = [{ path: CODEX, wasm }]
   if (helper)
     programs.push({
       path: HOST,
-      wasm: pathToFileURL(join(root, ".build/codex-code-mode-host.wasm")),
+      wasm: pathToFileURL(readyHost ?? join(root, ".build/codex-code-mode-host.wasm")),
     })
   await runtime.programs.onDemand(defineProgramPackage({ name: "codex", programs }))
   for (const folder of ["/tmp", WORK, `${HOME}/.codex`, "/etc/codex/rules"])

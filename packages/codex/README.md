@@ -1,14 +1,14 @@
 # Codex
 
-[Codex](https://github.com/openai/codex) 0.180.0 is OpenAI's coding agent for the terminal. This recipe builds the whole `codex` program for Waffle from pinned source: the terminal UI, `codex exec` and `codex resume`.
+This recipe builds [OpenAI Codex](https://github.com/openai/codex) 0.180.0 for Waffle. It produces the terminal CLI, including `codex exec` and `codex resume`, and a separate helper that runs JavaScript tools. Codex is outside the published program catalog.
 
-**It is tested against a fake model service only.** Nobody has signed in to a real one with this build yet.
-
-This recipe is outside the set of programs that CI publishes.
+**Codex has no sandbox on Waffle.** Commands can access everything in the guest. Read [how approvals work](#expect-these-differences) before running a task.
 
 ## Build
 
-Run `bun install --frozen-lockfile` at the repository root. Put the Linux x86-64 `wasm-opt` from [Binaryen 133](https://github.com/WebAssembly/binaryen/releases/tag/version_133) on `PATH` or set `WASM_OPT` to its path. The build checks it against the SDK's pinned hash. From `packages/codex`, install the Rust SDK bundled with `@waffle-os/runtime` 0.0.215 and pass its root to the build.
+On Linux x86-64, install [the pinned tools](../../REBUILDING.md#tools), rustup, Git, Perl and patch. Set `WASI_SDK_PATH` to the root of wasi-sdk 35.0 and `WASM_OPT` to the `wasm-opt` executable from Binaryen 133. The build checks the executable against the SDK's pinned hash.
+
+Run `bun install --frozen-lockfile` at the repository root. From `packages/codex`, install the Rust SDK bundled with `@waffle-os/runtime` 0.0.215 and pass its root to the build.
 
 ```sh
 sdk=$(bun -e 'import { installRustSdk } from "@waffle-os/runtime/tooling"; console.log((await installRustSdk({ directory: ".build/sdk" })).root)')
@@ -16,6 +16,10 @@ node scripts/build.ts --sdk "$sdk"
 ```
 
 The build writes both programs to `.build` and keeps a `.named.wasm` copy of each for profiles and crash reports. Pass `--helper-only` to build just the script helper without `wasm-opt`.
+
+The largest crate needs about 12 GB of memory. If Cargo runs out of memory compiling several crates at once, set `CARGO_BUILD_JOBS=1`. The final link can then exceed the SDK's 30-minute limit. Unset the variable and repeat the build to reuse the compiled crates.
+
+## Install in a guest
 
 Install both programs in the same guest directory and copy the [settings](config) to `/etc/codex`.
 
@@ -26,37 +30,41 @@ Install both programs in the same guest directory and copy the [settings](config
 | [`config/config.toml`](config/config.toml)                   | `/etc/codex/config.toml`          |
 | [`config/rules/harmless.rules`](config/rules/harmless.rules) | `/etc/codex/rules/harmless.rules` |
 
-Without the settings Codex shows a sandbox that it doesn't have, asks also before it lists a folder, and keeps logins to MCP servers in memory only.
+The settings make the access level visible, allow a few common commands without a prompt and keep MCP logins across sessions.
 
-Prepare each program before you put it on a server, with `withPinnedProgramPreparation` from [`tools/wafflify-cli.ts`](../../tools/wafflify-cli.ts), and give its receipt to the page. Otherwise every page prepares it itself at the first start. In WebKit on a Mac that took 3.4 to 4.1 GB of memory, against 1.4 GB with the prepared program, and about twice as long. Safari on an iPhone ended such a page.
+For a browser, prepare each program with `withPinnedProgramPreparation` from [the Wafflify tools](../../tools/wafflify-cli.ts) and pass both receipts to the runtime. Otherwise the page does that work on first use.
 
-The build passes only a few variables of the host on, and sets the commit that Codex shows to the pinned one. It needs Linux, Perl, Make and about 12 GB of memory for the largest crate. By default Cargo compiles the next large crate beside it, and then 15 GB were not enough. `CARGO_BUILD_JOBS=1` prevents that, but it also leaves one thread for the last step, which puts the whole program together. That step then takes over 30 minutes, and the SDK stops it. What has compiled stays in the target folder, so run the build again without the variable.
+## Checks
 
-`bun run test:source` downloads the sources, checks them against their pins, applies the patches and checks function folding with the pinned `wasm-opt`. Run `bun run test:rust --sdk "$sdk"` to test the Waffle pool limits and independent threads with the native Rust toolchain.
+Hosted CI runs the type, lint, format, source and native Rust checks. The full build takes over an hour and needs about 12 GB for a single crate, so the build and the Waffle tests run separately.
 
-Build the [dash shell](../dash) with `bun run --cwd ../dash build` before running `bun run test:wasi`. The tests check the tools offered to every bundled model and two entries from the fake service. They run shell and patch calls in scripts for `gpt-6.3-astra` and `gpt-6-sol`, stop a loop, then read a value saved by an earlier script. They also check the fallback without a helper and approval prompts after resuming a task in the terminal UI.
+- `bun run test:source` caches the 31 pinned archives in `.build/archives`, checks their sizes and hashes, and applies the patches offline. Set `WAFFLE_UPSTREAM_ARCHIVE_DIR` to use an existing archive directory without downloading anything. The tests also check the declared licenses and exercise function folding with the pinned `wasm-opt`.
+- `bun run test:rust --sdk "$sdk"` tests the worker limits and independent threads. It copies the patched `async-utils` crate into a temporary workspace so Cargo can skip V8 and its submodules. It checks the resolved packages against the patched Codex lock before compiling.
+- `bun run test:wasi` needs both programs and the [dash shell](../dash). Build dash first with `bun run --cwd ../dash build`. To use prepared programs, set `CODEX_PREPARED_WASM` and `CODEX_PREPARED_HOST_WASM` to the CLI and helper paths. Each receipt goes beside its program with `.json` appended to the filename.
 
-To test a prepared CLI, set `CODEX_PREPARED_WASM` to its path. The receipt goes beside it with `.json` appended to the file name.
+The Waffle tests use a local model service. They check the tools offered to every bundled model and two extra models, run shell commands and edits through scripts, interrupt a loop and read a saved value afterward. They also check the fallback when the helper is missing and approvals after resuming a task. Device-code sign-in with a real account reached the prompt in a browser in a separate trial.
 
-## What is changed
+The source checks cover the archives the recipe downloads directly. A release still needs license texts and SPDX closure for the full dependency graph and an offline rebuild from a corresponding-source archive.
+
+## How the build works
 
 [The source lock](sources.lock.json) names every patch with its reason.
 
 - [`commands.patch`](patches/commands.patch) starts shell commands with `posix_spawn`. Upstream forks first, and a fork copies the whole memory of the program on Waffle.
-- [`ask-first.patch`](patches/ask-first.patch) makes the terminal UI ask before each command, because Codex has no sandbox for Waffle. The core decides that, and not the saved task. So it also holds for a task that `codex exec` began, and after a change to a model that would bring its own approval settings. Input to a program that is already running needs a yes too. A review can't pass questions on. So where you would be asked, it gets only the commands that a rule allows.
+- [`ask-first.patch`](patches/ask-first.patch) makes the terminal UI ask before each command, because Codex has no sandbox for Waffle. The same policy applies when you resume a task started by `codex exec`, change models or send input to a running program. A review cannot prompt you, so it can run only commands that a rule allows.
 - [`quickjs.patch`](patches/quickjs.patch) runs scripts in [QuickJS-NG](https://github.com/quickjs-ng/quickjs) through [rquickjs](https://github.com/DelSkayn/rquickjs). Codex and the helper use the upstream gRPC protocol over pipes.
 - [`direct-tools.patch`](patches/direct-tools.patch) supplies ordinary tools and a notice when Codex cannot find the helper. Set `features.code_mode_host.disable_in_process_fallback = true` to refuse this fallback.
 - [`compile.patch`](patches/compile.patch) defines the exit code that the Unix process hardening code needs on Waffle.
-- [`stacks.patch`](patches/stacks.patch) gives threads 8 MiB of stack where pointers have 32 bits, and not 16. Most of a stack is pointers and lengths, so the calls go about as deep as elsewhere. With 16 MiB each, about 40 threads and a login took the whole 1 GiB before the first message, and Codex ended.
-- [`threads.patch`](patches/threads.patch) limits the Waffle runtime to two Tokio workers and eight blocking threads. Each WebKit thread gets its own copy of the program's function table. Reusing the pool between turns saves those copies. OAuth listeners and history producers that wait for consumers run on separate threads. Recap reads use at most four slots. Tokio waits for MCP cleanup, plugin installation and marketplace changes at shutdown.
+- [`stacks.patch`](patches/stacks.patch) sets the thread stack to 8 MiB on 32-bit targets. With upstream's 16 MiB stacks, a signed-in session could exhaust the 1 GiB address space before the first message.
+- [`threads.patch`](patches/threads.patch) limits the Waffle runtime to two Tokio workers and eight blocking threads. Each WebKit thread gets its own copy of the program's function table. Reusing the pool between turns saves those copies. OAuth listeners and history producers that wait for consumers run on separate threads. Recap reads use at most four slots. Tokio waits for MCP cleanup, plugin installation and marketplace changes at shutdown. A stalled download can delay shutdown. If all eight slots are busy, file operations have to wait.
 - [`lockfile.patch`](patches/lockfile.patch) selects the crate versions that the Rust SDK ports to Waffle.
-- The patches in [`patches/crates`](patches/crates) mostly add Waffle to lists of systems that a crate knows. Without them, several crates take Waffle for a browser. Some of those compile and then do nothing: Codex found no home folder, for example. Others end the program when they ask the browser for something, such as the date. The build refuses a program that still has such a call. After an update, search the new crates for `target_arch = "wasm32"` and `target_family = "wasm"`.
+- The [crate patches](patches/crates) mostly add Waffle to lists of supported systems. Otherwise some crates select browser code on every Wasm target. That can leave Codex without a home directory or make it call JavaScript for the current date. The build rejects binaries that contain the wasm-bindgen failure message. After an update, search the new crates for `target_arch = "wasm32"` and `target_family = "wasm"`.
 
 Cargo builds the CLI and the helper separately so their features and optimization settings stay independent. The CLI uses `opt-level = "z"`. After linking, `wasm-opt` combines identical functions, inlines small functions with one caller, and combines any further duplicates. The [source lock](sources.lock.json) records the optimizer, its checksums and both invocations. Functions that merge share one name in profiles and crash reports, even when they have separate exports. The helper keeps Cargo's default release optimizations.
 
-After linking, the build raises the CLI's memory to 1 GiB. It begins with 272 MiB, because the runtime gives a program more than 256 MiB only if it begins with more. About 254 MiB of that stay unused, because malloc uses only the memory that the program had when it was linked, and what it asks for later. The SDK lets no program choose that size.
+After linking, the build sets the CLI's initial memory to 272 MiB and its maximum to 1 GiB. Waffle allows growth beyond 256 MiB only when the program starts above that threshold. The allocator cannot use the roughly 254 MiB added after linking.
 
-SQLite gets one option. For WASI it locks a database with a folder beside it, and that folder can stay behind when Codex ends. The build chooses the locks of `fcntl`, which end with the process.
+SQLite uses `fcntl` locks, which the system releases when the process exits. The default WASI database lock uses a directory that can remain after a crash.
 
 ## Expect these differences
 

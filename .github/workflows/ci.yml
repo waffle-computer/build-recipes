@@ -41,6 +41,7 @@ jobs:
       has_blender: ${{ steps.plan.outputs.has_blender }}
       blender_is_out: ${{ steps.plan.outputs.blender_is_out }}
       has_blender_checks: ${{ steps.plan.outputs.has_blender_checks }}
+      has_codex_checks: ${{ steps.plan.outputs.has_codex_checks }}
       has_browser: ${{ steps.plan.outputs.has_browser }}
       selection_reason: ${{ steps.plan.outputs.selection_reason }}
     steps:
@@ -123,6 +124,15 @@ jobs:
 
       - name: Run tool, ABI, and SDK tests
         run: bun run test:tools
+
+      - name: Check Codex sources and run tests that need no built program
+        if: needs.plan.outputs.has_codex_checks == 'true'
+        run: |
+          set -euo pipefail
+          bun run --cwd packages/codex typecheck
+          bun run --cwd packages/codex test:source
+          sdk=$(bun -e 'import { installRustSdk } from "@waffle-os/runtime/tooling"; console.log((await installRustSdk({ directory: ".build/sdk" })).root)')
+          bun run --cwd packages/codex test:rust --sdk "$sdk"
 
       - name: Compile Wink's Waffle backend and run its host ASan/UBSan unit tests
         if: needs.plan.outputs.has_wink == 'true'
